@@ -13,7 +13,7 @@ const composeMinFps = 12;
 const composeMaxFps = 60;
 const composeMinDimension = 160;
 const composeMaxDimension = 3840;
-const composeMaxOpsPerFrame = 256;
+const composeMaxOpsPerFrame = 1024;
 const composeMaxAudioEvents = 2048;
 
 class ComposeException implements Exception {
@@ -211,24 +211,28 @@ class ComposeFramePlan {
 
 const _knownDrawOps = <String>{
   'clear',
-  'ambientBg',
-  'drawVideo',
-  'drawImage',
-  'fillRRect',
-  'strokeRRect',
-  'fillOval',
-  'strokeOval',
-  'drawLine',
-  'glow',
-  'rimLight',
-  'tapRipple',
-  'drawText',
-  'splitTitle',
-  'energySlash',
   'save',
   'restore',
+  'translate',
+  'rotate',
+  'scale',
+  'skew',
+  'transform',
+  'clipRect',
   'clipRRect',
+  'clipPath',
   'saveLayer',
+  'drawRect',
+  'drawRRect',
+  'drawOval',
+  'drawLine',
+  'drawPath',
+  'drawText',
+  'drawVideo',
+  'drawImage',
+  'drawShader',
+  'drawParticles',
+  'drawVertices',
 };
 
 class ComposeAudioPlan {

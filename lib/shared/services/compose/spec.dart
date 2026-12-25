@@ -1,4 +1,4 @@
-// 职责: 提供 Run compose spec 的按主题内置语法与 API 规范文本。
+// 职责: 提供 Run compose spec 的按主题内置语法与 API 规范文本（覆盖 Layer 1 正交原语与 Layer 2 JS 标准库）。
 // 关联文件:
 //   lib/shared/services/compose/prelude.dart
 //   lib/shared/services/compose/draw_list.dart
@@ -25,7 +25,11 @@ const _topics = <String, String>{
   'core': '''# Reveric Compose JS Specification (Core)
 
 A compose script is a self-contained JavaScript program executed inside Reveric's sandboxed QuickJS runtime.
-Export a global object via `compose({ config, renderFrame, renderAudio })`:
+Architecture is strictly two-layered:
+- **Layer 1 (`ctx.*`)**: Orthogonal GPU canvas primitives (transforms, SVG paths, gradients, masks, rich text, media, composable post-process shader chains, particles, vertices).
+- **Layer 2 (`std.*`, `Sequence`, `spring`, `interpolate`, `mat4`, `colorMatrix`)**: Pure-JS motion-graphics standard library built on top of Layer 1.
+
+Export a composition via `compose({ config, renderFrame, renderAudio })`:
 
 ```js
 compose({
@@ -41,7 +45,8 @@ compose({
     },
   },
   renderFrame(ctx, frame, t) {
-    // Emit declarative draw operations for frame (0..durationFrames-1), t = frame / fps.
+    // ctx.frame, ctx.fps, ctx.t, ctx.width, ctx.height, ctx.durationFrames are available.
+    // Use ctx.sequence(from, durationInFrames, (localFrame, localT, progress) => { ... }) for scenes.
   },
   renderAudio(audio) {
     // Optional: schedule source audio clips, speed ramps, synth SFX and limiter.
@@ -50,68 +55,111 @@ compose({
 ```
 
 Limits:
-- Source size <= 256 KiB; width/height even integers in 160..3840; fps in 12..60; durationFrames in 1..3600.
+- Source size <= 256 KiB; width/height even integers in 160..3840; fps in 12..60; durationFrames in 1..3600; <= 1024 draw ops/frame.
 - No network, filesystem, or DOM access inside the script.
-- Use `Run compose spec` with `topic` = `drawing`, `motion`, `shaders`, `audio`, or `examples` for details.
+- Use `Run compose spec` with `topic` = `drawing`, `stdlib`, `motion`, `shaders`, `audio`, or `examples`.
 ''',
-  'drawing': '''# Drawing Context (`ctx`) API
+  'drawing': '''# Layer 1 Drawing Primitives (`ctx`)
 
-All coordinates are in output canvas pixels (origin top-left).
-`rect` is `[x, y, width, height]`. Color is `#RRGGBB` or `#AARRGGBB` or `rgba(r,g,b,a)`.
+All coordinates are in logical output canvas pixels (origin top-left).
+`rect` is `[x, y, width, height]`. Color is `#RGB`, `#RRGGBB`, `#AARRGGBB`, `rgb(r,g,b)`, or `rgba(r,g,b,a)`.
 
+## State & 2D/2.5D Transform Stack
 - `ctx.clear(color)`
-- `ctx.ambientBg({ base, glows: [{ x, y, radius, strength, color }], grain, seed })`
-  Renders GPU radial glow background with deterministic film grain.
-- `ctx.drawVideo(sourceKey, timeSec, opts)` / `ctx.drawImage(sourceKey, opts)`
-  - `srcRect`: `[sx, sy, sw, sh]` in source pixels (optional, defaults to full frame)
-  - `dstRect`: `[dx, dy, dw, dh]` in canvas pixels (required)
-  - `radius`: corner radius in canvas px
-  - `opacity`: 0..1 (default 1)
-  - `blendMode`: `srcOver` | `plus` | `screen` | `multiply` | `overlay`
-  - `blur`: Gaussian blur sigma in px
-  - `border`: `{ color, width }`
-  - `effects: [{type, ...}]`
-    - `lumaKey`: `{ gain, lift: [r,g,b], mode: 'max'|'luma' }` — removes dark UI background cleanly
-    - `colorGrade`: `{ sCurve, sharpen, brightness, contrast, vignette }` — GPU film color grading
-    - `directionalBlur`: `{ amount, mix, angle, flashAlpha, flashBeta, streakStrength, streakOffset, streakColor }`
-    - `chromaticGlitch`: `{ shift, glitch, time }`
-- `ctx.fillRRect(rect, radius, color, { opacity, blur, blendMode })`
-- `ctx.strokeRRect(rect, radius, color, strokeWidth, { opacity, blendMode })`
-- `ctx.fillOval(cx, cy, rx, ry, color, { opacity, blur })`
-- `ctx.strokeOval(cx, cy, rx, ry, color, strokeWidth, { opacity })`
-- `ctx.drawLine(x1, y1, x2, y2, color, strokeWidth, { opacity, blendMode })`
-- `ctx.glow(cx, cy, w, h, { radius, blur, color, opacity })`
-- `ctx.rimLight(rect, radius, { centerX, spread, color, width, opacity })`
-- `ctx.tapRipple(cx, cy, progress, { maxRadius, fillColor, strokeColor, strokeWidth })`
-- `ctx.drawText(text, { x, y, maxWidth, fontSize, fontFamily, weight, color, align, anchorX, anchorY, strokeColor, strokeWidth, maxChars, opacity, lineHeight })`
-- `ctx.splitTitle(text, { cx, cy, fontSize, fontFamily, weight, color, strokeColor, strokeWidth, slope, splitOffset, sheenProgress, sheenStrength, shadowStrength, opacity })`
-  Renders metallic sheen text split along diagonal `dy + slope * dx = 0` into two opposing halves.
-- `ctx.energySlash({ glintX, slope, centerY, strength, cut, haloColor, coreColor, flashColor, seed, sparkTime, sparkCount })`
-  Additive GPU sword-glint beam + flying sparks + flash bloom.
-- `ctx.save()`, `ctx.restore()`, `ctx.clipRRect(rect, radius)`, `ctx.saveLayer({ opacity, blur, blendMode })`
+- `ctx.save()`, `ctx.restore()`
+- `ctx.translate(dx, dy)`
+- `ctx.rotate(angleRad, cx?, cy?)`
+- `ctx.scale(sx, sy?, cx?, cy?)`
+- `ctx.skew(sx, sy)`
+- `ctx.transform(matrix16)` — 16-element column-major 4×4 matrix (pair with `mat4.perspective` / `mat4.rotateY` for 3D flips)
+
+## Clipping & Offscreen Compositing
+- `ctx.clipRect(rect)`
+- `ctx.clipRRect(rect, radiusOrRadii)` — `radius` number or `[tl, tr, br, bl]`
+- `ctx.clipPath(svgPathOrCommands, { fillType: 'nonZero'|'evenOdd' })`
+- `ctx.saveLayer({ rect?, opacity?, blendMode?, blur?, colorMatrix?, effects? })`
+  - Supports Porter-Duff alpha matte blend modes (`dstIn`, `srcIn`, `dstOut`, `srcOut`, `srcATop`, `dstOver`, `xor`, `plus`, `screen`, `multiply`, `overlay`, `softLight`, `hardLight`, `difference`, `lighten`, `darken`).
+  - Passing `effects: [...]` applies any GPU post-process shader chain to the entire layer group!
+
+## Unified Paint Options (shared by shapes & paths)
+`{ style: 'fill'|'stroke', color, gradient, opacity, blendMode, blur, blurStyle, shadow: { color, blur, dx, dy }, colorMatrix, strokeWidth, strokeCap, strokeJoin }`
+- `gradient`:
+  - `{ type: 'linear', from: [x0,y0], to: [x1,y1], colors: [...], stops?: [...], units?: 'userSpace'|'bounds' }`
+  - `{ type: 'radial', center: [cx,cy], radius: r, colors: [...], stops?: [...], units?: 'userSpace'|'bounds' }`
+  - `{ type: 'sweep', center: [cx,cy], startAngle, endAngle, colors: [...], stops?: [...], units?: 'userSpace'|'bounds' }`
+
+## Shapes, SVG Paths & Batch GPU Primitives
+- `ctx.drawRect(rect, opts)` / `ctx.fillRect(rect, color, opts)` / `ctx.strokeRect(rect, color, strokeWidth, opts)`
+- `ctx.drawRRect(rect, radiusOrRadii, opts)` / `ctx.fillRRect(...)` / `ctx.strokeRRect(...)`
+- `ctx.drawOval(cx, cy, rx, ry, opts)` / `ctx.fillOval(...)` / `ctx.strokeOval(...)`
+- `ctx.drawLine(x1, y1, x2, y2, color, strokeWidth, opts)`
+- `ctx.drawPath(svgPathStringOrCommands, { trimStart, trimEnd, fillType, ...paintOpts })`
+  - Full SVG path grammar `M/m/L/l/H/h/V/v/Q/q/T/t/C/c/S/s/A/a/Z/z` + `trimStart`/`trimEnd` (0..1) for path draw-on animations!
+- `ctx.drawParticles({ kind: 'circle'|'line'|'rect', items: Float32Array, stride, color?, opacity?, strokeWidth?, blendMode?, blur? })`
+  - Pack up to 4096 particles into a flat `Float32Array`. Set `stride` to 3 for circles (x, y, r) or 4 for lines (x1, y1, x2, y2) and rectangles (x, y, w, h). Append RGBA values in 0..1 to each record for stride 7 or 8.
+  - `ctx.drawParticles({ kind: 'circle', items: new Float32Array([10,20,3, 40,50,6]), stride: 3 })` draws two circles.
+- `ctx.drawVertices({ mode: 'triangles'|'triangleStrip'|'triangleFan', positions: [x0,y0,...], colors?: [...], indices?: [...], color?, gradient?, opacity?, blendMode? })`
+
+## Rich Text
+- `ctx.drawText(textOrSpans, { x, y, maxWidth, maxLines, ellipsis, fontSize, fontFamily, weight, italic, color, gradient, strokeColor, strokeGradient, strokeWidth, shadow, align, anchorX, anchorY, maxChars, lineHeight, letterSpacing, opacity, blendMode, blur, colorMatrix })`
+  - `textOrSpans` can be a `String` OR an array of rich spans: `[{ text, color?, fontSize?, weight?, fontFamily?, italic?, letterSpacing?, backgroundColor? }, ...]`.
+  - Use `gradient: { ..., units: 'bounds' }` to align gradients directly to the measured text box!
+
+## Media & Procedural Shaders
+- `ctx.drawVideo(sourceKey, timeSec, { srcRect, dstRect, radius, opacity, blendMode, blur, colorMatrix, border: { color, width }, effects: [...] })`
+- `ctx.drawImage(sourceKey, { srcRect, dstRect, radius, opacity, blendMode, blur, colorMatrix, border, effects })`
+- `ctx.drawShader(shaderName, { rect?, opacity?, blendMode?, params: {...} })`
 ''',
-  'motion': '''# Math, Easing & Spline Prelude
+  'stdlib': '''# Layer 2 Pure-JS Standard Library (`std.*`)
+
+Built 100% on Layer 1 primitives. You can use these directly or build your own custom components in JS:
+
+- `Sequence(ctx, { from, durationInFrames }, (localFrame, localT, progress) => ...)` / `ctx.sequence(from, durationInFrames, fn)`
+- `std.ambientBg(ctx, { base, glows: [{ x, y, falloff, strength, color }], grain, seed })`
+- `std.glow(ctx, cx, cy, w, h, { radius, blur, color, opacity, blendMode })`
+- `std.rimLight(ctx, rect, radius, { centerX, spread, color, width, opacity })`
+- `std.tapRipple(ctx, cx, cy, progress, { minRadius, maxRadius, fillColor, strokeColor, strokeWidth })`
+- `std.splitTitle(ctx, text, { cx, cy, fontSize, fontFamily, weight, color, strokeWidth, slope, splitOffset, sheenProgress, sheenStrength, shadowStrength, opacity })`
+- `std.energySlash(ctx, { glintX, slope, centerY, strength, cut, haloColor, coreColor, flashColor, seed, sparkTime, sparkCount, sparkColor })`
+- `std.cameraShake(ctx, frame, { intensity, decay, rotation, seed }, fn)`
+- `std.progressRing(ctx, cx, cy, radius, progress, { strokeWidth, color, gradient, trackColor, label, fontSize })`
+- `std.cardFlip3D(ctx, cx, cy, progress, renderFront, renderBack, { perspective })`
+- `std.barChart(ctx, rect, [{ label, value, color }], progress, { gap, radius, stagger, maxValue })`
+- `std.calloutZoom(ctx, sourceKey, timeSec, { srcRect, dstRect, radius, border, shadow, effects })`
+''',
+  'motion': '''# Math, Easing, Spring Physics, Splines & Matrices
 
 Built-in globals (no imports needed):
-- `clamp(x, lo=0, hi=1)`, `mix(a, b, u)`
-- `smoothstep(x, a, b)` — cubic Hermite smoothstep 0..1
-- `easeOutCubic(x, a, b)` — fast attack, gentle settle `1 - (1-u)^3`
-- `easeInOutCubic(x, a, b)`
-- `interp(x, xs, ys)` — piecewise linear interpolation (like `np.interp`)
-- `pchip(points)` — Fritsch-Carlson monotone cubic PCHIP interpolator over `[[x, y], ...]`, returns `fn(x)`
-- `cubicSpline(points)` — clamped natural cubic spline over `[[x, y], ...]`, returns `fn(x)`
-- `hermiteSpline(points)` — exact cubic Hermite spline over `[[x, y, slope], ...]`, returns `fn(x)` (ideal for speed-ramped frame mapping!)
+- `clamp(x, lo=0, hi=1)`, `mix(a, b, u)`, `smoothstep(x, a, b)`
+- Easings: `easeInCubic`, `easeOutCubic`, `easeInOutCubic`, `easeOutQuart`, `easeInOutQuart`, `easeOutExpo`, `easeOutBack`, `easeOutBounce`
+- `interpolate(value, inputRange, outputRange, { extrapolateLeft, extrapolateRight, extrapolate, easing })`
+- `spring({ frame, fps=48, from=0, to=1, delay=0, config: { mass=1, stiffness=180, damping=18, overshootClamping=false } })`
+- `interp(x, xs, ys)` — piecewise linear interpolation
+- `pchip(points)` — Fritsch-Carlson monotone cubic PCHIP interpolator over `[[x, y], ...]`
+- `cubicSpline(points)` — clamped cubic spline over `[[x, y], ...]`
+- `hermiteSpline(points)` — exact cubic Hermite spline over `[[x, y, slope], ...]` (ideal for speed ramps)
 - `rng(seed)` — deterministic PRNG `{ next(), range(a, b), normal() }`
+- `mat4` — `{ identity(), multiply(a, b), compose(...mats), translate(x,y,z), scale(sx,sy,sz), perspective(d), rotateX(r), rotateY(r), rotateZ(r) }`
+- `colorMatrix` — `{ identity(), grayscale(a), saturate(s), brightness(b), contrast(c), sepia(a), invert(a) }`
 ''',
-  'shaders': '''# Built-in GPU Shaders
+  'shaders': '''# Built-in Composable GPU Shaders
 
-All shaders run cross-platform on Flutter Impeller/Skia without external dependencies:
-1. `ambient_bg` (via `ctx.ambientBg`) — multi-glow dark studio backdrop + subtle film grain.
-2. `film_grade` (via `drawVideo(..., { effects: [{type: 'colorGrade'}] })`) — S-curve contrast + unsharp sharpen + vignette.
-3. `motion_blur` (via `drawVideo(..., { effects: [{type: 'directionalBlur'}] })`) — 13-tap directional motion smear + exposure flash + diagonal flight streak.
-4. `energy_slash` (via `ctx.energySlash`) — silver-blue / custom-color sword glint, trailing beam, sparks and flash bloom.
-5. `luma_key` (via `drawVideo(..., { effects: [{type: 'lumaKey'}] })`) — extracts bright UI bubbles/cards cleanly off black screen recordings.
-6. `chromatic_glitch` (via `drawVideo(..., { effects: [{type: 'chromaticGlitch'}] })`) — RGB channel split + horizontal glitch bands.
+All shaders run cross-platform on Flutter Impeller/Skia with zero external dependencies.
+
+## Procedural Shaders (via `ctx.drawShader(name, { rect?, opacity?, blendMode?, params })`)
+1. `proceduralBg` — multi-glow dark studio backdrop + deterministic film grain (`base`, `glows`, `grain`, `seed`).
+2. `beamGlint` — directional light beam / blade glint + trailing halo + flash bloom (`glintX`, `slope`, `centerY`, `strength`, `cut`, `haloColor`, `coreColor`, `flashColor`).
+
+## Composable Post-Process Effects (via `effects: [{ type, ... }, ...]` on `drawVideo`, `drawImage`, or `saveLayer`)
+Multiple effects in `effects` automatically chain in order via offscreen GPU passes!
+1. `colorGrade` — `{ sCurve, sharpen, brightness, contrast, vignette }`
+2. `directionalBlur` — `{ amount, mix, angle, flashAlpha, flashBeta, streakStrength, streakOffset, streakColor }`
+3. `radialBlur` — `{ center: [x,y], strength, mode: 'zoom'|'spin', flash }`
+4. `displacement` — `{ center: [x,y], mode: 'shockwave'|'wave', radius, width, strength, phase }`
+5. `bloomGlow` — `{ threshold, intensity, radius }`
+6. `lumaKey` — `{ gain, lift: [r,g,b], mode: 'max'|'luma' }`
+7. `chromaKey` — `{ keyColor, similarity, smoothness, spill }`
+8. `chromaticGlitch` — `{ shift, glitch, time }`
 ''',
   'audio': '''# Audio Orchestration (`renderAudio(audio)`)
 
@@ -128,7 +176,7 @@ All audio mixes into 48 kHz stereo float32 with optional soft limiter.
 - `audio.setCrossfadeCut({ skipSec, fxStartSec, fxEndSec, musicStartSec, musicEndSec })` — optional post-mix shortening cut
 - `audio.setLimiter({ drive, ceiling })` — soft `tanh(x * drive) * ceiling` mastering (default drive=1.0, ceiling=0.96)
 ''',
-  'examples': '''# Compact Example
+  'examples': '''# Compact Example (Layer 1 + Layer 2)
 
 ```js
 compose({
@@ -141,27 +189,31 @@ compose({
   },
   renderFrame(ctx, frame, t) {
     const camX = pchip([[0, 960], [72, 720], [143, 1080]]);
-    const cx = camX(frame);
     const cropW = 607.5;
     ctx.drawVideo("film", t, {
-      srcRect: [cx - cropW / 2, 0, cropW, 1080],
+      srcRect: [camX(frame) - cropW / 2, 0, cropW, 1080],
       dstRect: [0, 0, 1080, 1920],
-      effects: [{ type: 'colorGrade', sCurve: 6 / 255, sharpen: 0.14 }],
+      effects: [
+        { type: "colorGrade", sCurve: 6 / 255, sharpen: 0.14 },
+        { type: "radialBlur", center: [0.5, 0.5], strength: smoothstep(frame, 88, 96) * 0.14 },
+      ],
     });
-    if (frame >= 96) {
-      const cut = Math.pow(clamp((frame - 110) / 14), 2);
-      ctx.splitTitle("姿势要帅", {
-        cx: 540, cy: 945, fontSize: 164, weight: 700,
+    ctx.sequence(96, 48, (lf, _lt, progress) => {
+      const pop = spring({ frame: lf, fps: 48, from: 0.85, to: 1.0 });
+      ctx.scale(pop, pop, 540, 945);
+      const cut = Math.pow(clamp((lf - 14) / 14), 2);
+      std.splitTitle(ctx, "姿势要帅", {
+        cx: 540, cy: 945, fontSize: 164, weight: 800,
         color: "#F3F9FF", slope: 0.244, splitOffset: cut * 240,
-        sheenProgress: (frame - 96) / 20, sheenStrength: 0.25,
+        sheenProgress: lf / 20, sheenStrength: 0.45,
       });
-      ctx.energySlash({
-        glintX: -0.06 + 1.15 * smoothstep(frame, 102, 118),
+      std.energySlash(ctx, {
+        glintX: -0.06 + 1.15 * smoothstep(lf, 6, 22),
         slope: 0.244, centerY: 0.492,
-        strength: clamp((frame - 102) / 8), cut,
-        sparkTime: frame - 102,
+        strength: clamp((lf - 6) / 8), cut,
+        sparkTime: lf - 6,
       });
-    }
+    });
   },
   renderAudio(audio) {
     audio.addSubImpact(2.3, { gain: 0.35, freqHz: 54 });

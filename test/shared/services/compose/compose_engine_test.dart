@@ -1,6 +1,7 @@
-// 职责: 验证代码合成引擎的 JS 沙箱求值、样条曲线、DrawList 校验、脚本版本库、音频合成与重拍检测。
+// 职责: 验证代码合成引擎的 Layer 1 正交原语、Layer 2 JS 标准库、SVG 路径解析、脚本版本库、音频合成与重拍检测。
 // 关联文件:
 //   lib/shared/services/compose/js_runtime.dart
+//   lib/shared/services/compose/svg_path_parser.dart
 //   lib/shared/services/compose/library.dart
 //   lib/shared/services/compose/audio_mixer.dart
 //   lib/shared/services/compose/spec.dart
@@ -9,7 +10,6 @@
 
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:fjs/fjs.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -19,6 +19,7 @@ import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/js_runtime.dart';
 import 'package:reveric/shared/services/compose/library.dart';
 import 'package:reveric/shared/services/compose/spec.dart';
+import 'package:reveric/shared/services/compose/svg_path_parser.dart';
 import 'package:reveric/shared/services/production/audio_inspection.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 
@@ -33,13 +34,20 @@ void main() {
   });
 
   group('composeSpec', () {
-    test('returns core and topic documentation and rejects unknown topic', () {
+    test('returns core and topic documentation including stdlib and rejects unknown topic', () {
       final core = composeSpec(null);
       expect(core['ok'], isTrue);
       expect(core['topic'], 'core');
       expect((core['spec'] as String), contains('compose({'));
 
-      for (final topic in const ['drawing', 'motion', 'shaders', 'audio', 'examples']) {
+      for (final topic in const [
+        'drawing',
+        'stdlib',
+        'motion',
+        'shaders',
+        'audio',
+        'examples',
+      ]) {
         final doc = composeSpec(topic);
         expect(doc['ok'], isTrue);
         expect((doc['spec'] as String).isNotEmpty, isTrue);
@@ -49,8 +57,30 @@ void main() {
     });
   });
 
-  group('ComposeJsSession & prelude', () {
-    test('evaluates splines, draw ops, media requests and audio plan', () async {
+  group('SVG path parser & trimComposePath', () {
+    test('parses SVG path commands and trims path length proportionally', () {
+      final linePath = parseComposePath('M 0 0 L 100 0 l 0 100 H 0 Z');
+      final fullLen = linePath
+          .computeMetrics()
+          .fold<double>(0, (sum, m) => sum + m.length);
+      expect(fullLen, closeTo(400.0, 0.5));
+
+      final halfPath = trimComposePath(linePath, 0.0, 0.5);
+      final halfLen = halfPath
+          .computeMetrics()
+          .fold<double>(0, (sum, m) => sum + m.length);
+      expect(halfLen, closeTo(200.0, 1.0));
+
+      final arcPath = parseComposePath('M 100,0 A 100,100 0 1 1 100,200');
+      final arcLen = arcPath
+          .computeMetrics()
+          .fold<double>(0, (sum, m) => sum + m.length);
+      expect(arcLen, closeTo(math.pi * 100, 2.0));
+    });
+  });
+
+  group('ComposeJsSession — Layer 1 primitives & Layer 2 stdlib', () {
+    test('evaluates splines, Layer 1 ops, std.* components, Sequence, spring and audio', () async {
       const script = r'''
         const cam = pchip([[0, 100], [10, 200], [20, 200], [30, 50]]);
         const speed = hermiteSpline([[0, 0, 1], [10, 15, 2]]);
@@ -66,19 +96,52 @@ void main() {
             },
           },
           renderFrame(ctx, frame, t) {
-            ctx.ambientBg({ grain: 0.004 });
+            std.ambientBg(ctx, { grain: 0.004 });
             ctx.drawVideo("film", speed(frame) / 24, {
               srcRect: [cam(frame), 0, 600, 1080],
               dstRect: [0, 0, 1080, 1920],
-              effects: [{ type: 'colorGrade', sCurve: 0.02, sharpen: 0.14 }],
+              effects: [
+                { type: "colorGrade", sCurve: 0.02, sharpen: 0.14 },
+                { type: "radialBlur", center: [0.5, 0.5], strength: 0.08 },
+              ],
             });
-            ctx.splitTitle("姿势要帅", {
-              cx: 540,
-              cy: 945,
-              fontSize: 164,
-              splitOffset: smooth(Math.min(frame, 10)),
+            ctx.sequence(5, 20, function (lf, _lt, progress) {
+              const s = spring({ frame: lf, fps: 48, from: 0.5, to: 1.0 });
+              ctx.scale(s, s, 540, 960);
+              std.splitTitle(ctx, "姿势要帅", {
+                cx: 540,
+                cy: 945,
+                fontSize: 164,
+                splitOffset: smooth(Math.min(frame, 10)),
+                sheenProgress: progress,
+                sheenStrength: 0.5,
+              });
+              std.energySlash(ctx, { glintX: t, strength: 1.0, cut: 0.5, sparkTime: lf + 1 });
+              std.progressRing(ctx, 200, 200, 80, progress, { label: "50%" });
+              std.cardFlip3D(ctx, 540, 500, progress,
+                function () { ctx.fillRRect([400, 400, 280, 200], 16, "#2244FF"); },
+                function () { ctx.fillRRect([400, 400, 280, 200], 16, "#FF4488"); }
+              );
+              std.barChart(ctx, [100, 1400, 880, 300], [
+                { label: "A", value: 40 },
+                { label: "B", value: 90 },
+              ], progress, { stagger: 0.15 });
             });
-            ctx.energySlash({ glintX: t, strength: 1.0, cut: 0.5, sparkTime: frame });
+            ctx.drawText([
+              { text: "Reveric ", color: "#FFFFFF", weight: 800 },
+              { text: "Compose", color: "#56B4FF", italic: true },
+            ], { x: 100, y: 100, fontSize: 54, maxWidth: 800 });
+            ctx.saveLayer({
+              blendMode: "srcOver",
+              colorMatrix: colorMatrix.saturate(1.2),
+              effects: [{ type: "bloomGlow", threshold: 0.65, intensity: 0.7 }],
+            });
+            ctx.drawVertices({
+              mode: "triangles",
+              positions: [0, 0, 100, 0, 50, 100],
+              colors: ["#FF0000", "#00FF00", "#0000FF"],
+            });
+            ctx.restore();
           },
           renderAudio(audio) {
             audio.addTap(0.1, { gain: 0.2, pitchHz: 520 });
@@ -98,12 +161,36 @@ void main() {
 
         final plans = await session.evaluateFrames([0, 5, 10]);
         expect(plans.length, 3);
-        expect(plans.first.ops.map((o) => o['op']), [
-          'ambientBg',
+
+        // Frame 0 is outside Sequence(5, 20): only ambientBg (drawShader), drawVideo, rich drawText, saveLayer/drawVertices/restore
+        expect(plans[0].ops.map((o) => o['op']), [
+          'drawShader',
           'drawVideo',
-          'splitTitle',
-          'energySlash',
+          'drawText',
+          'saveLayer',
+          'drawVertices',
+          'restore',
         ]);
+
+        // Frame 10 is inside Sequence(5, 20): std.* expands purely to Layer 1 ops (clipPath, drawText, drawShader, drawParticles, drawPath, transform, etc.)
+        final ops10 = plans[2].ops.map((o) => o['op']).toSet();
+        expect(ops10, containsAll([
+          'drawShader',
+          'drawVideo',
+          'scale',
+          'translate',
+          'clipPath',
+          'drawText',
+          'drawParticles',
+          'drawPath',
+          'transform',
+          'drawRRect',
+          'saveLayer',
+          'drawVertices',
+        ]));
+        expect(plans[0].ops.first['shader'], 'proceduralBg');
+        expect(plans[2].ops.map((o) => o['shader']), contains('beamGlint'));
+
         // Monotone PCHIP flat plateau stays bounded
         final src0 = plans[0].ops[1]['srcRect'] as List;
         final src10 = plans[2].ops[1]['srcRect'] as List;
@@ -118,6 +205,37 @@ void main() {
         expect(audio.events.length, 2);
         expect(audio.limiterDrive, closeTo(1.2, 1e-6));
         expect(audio.limiterCeiling, closeTo(0.95, 1e-6));
+      } finally {
+        await session.close();
+      }
+    });
+
+    test('spring physics and interpolate helpers behave deterministically across damping regimes', () async {
+      const script = r'''
+        compose({
+          config: { width: 320, height: 320, fps: 48, durationFrames: 96 },
+          renderFrame(ctx, frame) {
+            const under = spring({ frame: frame, fps: 48, from: 0, to: 100, config: { mass: 1, stiffness: 200, damping: 12 } });
+            const crit = spring({ frame: frame, fps: 48, from: 0, to: 100, config: { mass: 1, stiffness: 100, damping: 20 } });
+            const over = spring({ frame: frame, fps: 48, from: 0, to: 100, config: { mass: 1, stiffness: 100, damping: 40 } });
+            const clamped = interpolate(frame, [10, 30], [0, 200], { extrapolate: 'clamp', easing: easeOutCubic });
+            ctx.fillRect([under, crit, Math.max(1, over), Math.max(1, clamped)], "#FFFFFF");
+          },
+        });
+      ''';
+      final session = await ComposeJsSession.open(script);
+      try {
+        final plans = await session.evaluateFrames([0, 15, 95]);
+        final r0 = plans[0].ops.first['rect'] as List;
+        final r15 = plans[1].ops.first['rect'] as List;
+        final r95 = plans[2].ops.first['rect'] as List;
+        expect((r0[0] as num).toDouble(), closeTo(0, 1e-6));
+        expect((r95[0] as num).toDouble(), closeTo(100, 1.0));
+        expect((r95[1] as num).toDouble(), closeTo(100, 1.0));
+        expect((r95[2] as num).toDouble(), closeTo(100, 5.0));
+        expect((r0[3] as num).toDouble(), closeTo(1, 1e-6)); // clamped at 0 -> max(1, 0)
+        expect((r15[3] as num).toDouble(), greaterThan(50));
+        expect((r95[3] as num).toDouble(), closeTo(200, 1e-6));
       } finally {
         await session.close();
       }
@@ -186,7 +304,6 @@ void main() {
         );
         expect(v2['revision'], 2);
 
-        // Stale expected_revision must conflict
         await expectLater(
           lib.publish(
             composeId: id,
@@ -259,9 +376,8 @@ void main() {
   group('InspectionAudio beat peak detection', () {
     test('detects sharp rhythmic onset peaks in beat_peaks_ms', () {
       const sr = 48000;
-      const samples = sr * 2; // 2 seconds
+      const samples = sr * 2;
       final pcm = ByteData(samples * 8);
-      // Place two sharp drum impulses at 400ms and 1200ms
       for (final hitMs in const [400, 1200]) {
         final start = hitMs * 48;
         for (var i = 0; i < 48 * 40; i++) {

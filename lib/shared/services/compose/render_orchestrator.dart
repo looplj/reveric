@@ -192,7 +192,7 @@ class ComposeRenderOrchestrator {
       final outW = math.max(2, ((config.width * scale) / 2).round() * 2);
       final outH = math.max(2, ((config.height * scale) / 2).round() * 2);
       final framesPerChunk = chunkSize ??
-          ((Platform.isAndroid || Platform.isIOS) ? 12 : 30);
+          ((Platform.isAndroid || Platform.isIOS) ? 16 : 48);
 
       onProgress?.call('prepare', 0.0, 0, totalFrames);
       final resolvedSources = await resolveSources(config.sources);
@@ -206,6 +206,9 @@ class ComposeRenderOrchestrator {
 
       final partFiles = <File>[];
       var rendered = 0;
+      // 在 Apple 平台上优先尝试 h264_videotoolbox 硬件编码；若首块失败则整片统一回退到 libx264，
+      // 确保所有分块 SPS/PPS 一致以支持无损 concat copy。
+      var useVideoToolbox = Platform.isMacOS || Platform.isIOS;
       for (var start = 0; start < totalFrames; start += framesPerChunk) {
         if (token.cancelled) {
           throw const MediaException(MediaFailure.cancelled);
@@ -247,38 +250,15 @@ class ComposeRenderOrchestrator {
             await sink.close();
           }
 
-          await _runner.execute(
-            [
-              '-y',
-              '-f',
-              'rawvideo',
-              '-pixel_format',
-              'rgba',
-              '-video_size',
-              '${outW}x$outH',
-              '-framerate',
-              '${config.fps}',
-              '-i',
-              rawChunk.path,
-              '-vf',
-              'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
-              '-c:v',
-              'libx264',
-              '-preset',
-              'veryfast',
-              '-crf',
-              '$crf',
-              '-colorspace',
-              'bt709',
-              '-color_primaries',
-              'bt709',
-              '-color_trc',
-              'bt709',
-              '-video_track_timescale',
-              '${config.fps * 1000}',
-              partMp4.path,
-            ],
-            probe: false,
+          useVideoToolbox = await _encodeChunk(
+            rawChunk: rawChunk,
+            partMp4: partMp4,
+            outW: outW,
+            outH: outH,
+            fps: config.fps,
+            crf: crf,
+            allowVideoToolbox: useVideoToolbox && partFiles.isEmpty,
+            forceVideoToolbox: useVideoToolbox && partFiles.isNotEmpty,
             cancellation: token,
           );
           partFiles.add(partMp4);
@@ -413,5 +393,91 @@ class ComposeRenderOrchestrator {
         await tempDir.delete(recursive: true);
       }
     }
+  }
+
+  /// 编码单个 rawRgba 分块为 MP4；返回后续分块是否继续使用 VideoToolbox 硬件编码。
+  Future<bool> _encodeChunk({
+    required File rawChunk,
+    required File partMp4,
+    required int outW,
+    required int outH,
+    required int fps,
+    required int crf,
+    required bool allowVideoToolbox,
+    required bool forceVideoToolbox,
+    required MediaCancellation cancellation,
+  }) async {
+    final commonInput = [
+      '-y',
+      '-f',
+      'rawvideo',
+      '-pixel_format',
+      'rgba',
+      '-video_size',
+      '${outW}x$outH',
+      '-framerate',
+      '$fps',
+      '-i',
+      rawChunk.path,
+      '-vf',
+      'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+    ];
+    final commonColor = [
+      '-colorspace',
+      'bt709',
+      '-color_primaries',
+      'bt709',
+      '-color_trc',
+      'bt709',
+      '-video_track_timescale',
+      '${fps * 1000}',
+      partMp4.path,
+    ];
+
+    if (allowVideoToolbox || forceVideoToolbox) {
+      final vtQuality = (108 - crf * 2.1).round().clamp(45, 88);
+      try {
+        await _runner.execute(
+          [
+            ...commonInput,
+            '-c:v',
+            'h264_videotoolbox',
+            '-q:v',
+            '$vtQuality',
+            '-allow_sw',
+            '1',
+            '-realtime',
+            '0',
+            ...commonColor,
+          ],
+          probe: false,
+          cancellation: cancellation,
+        );
+        return true;
+      } on MediaException catch (error) {
+        if (error.reason == MediaFailure.cancelled || forceVideoToolbox) {
+          rethrow;
+        }
+        // 首块硬件编码失败时回退到 libx264，后续所有分块保持统一编码器。
+      }
+    }
+
+    await _runner.execute(
+      [
+        ...commonInput,
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '$crf',
+        '-threads',
+        '0',
+        ...commonColor,
+      ],
+      probe: false,
+      cancellation: cancellation,
+    );
+    return false;
   }
 }

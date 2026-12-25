@@ -1,10 +1,9 @@
-// 职责: 使用 Flutter dart:ui GPU 画布与内置 GLSL FragmentShader 离屏合成单帧图像。
+// 职责: 使用 Flutter dart:ui GPU 画布与可组合 GLSL FragmentShader 执行纯正交 Layer 1 DrawList 离屏合成。
 // 关联文件:
 //   lib/shared/services/compose/draw_list.dart
+//   lib/shared/services/compose/svg_path_parser.dart
 //   lib/shared/services/compose/frame_decoder.dart
 //   lib/shared/services/compose/render_orchestrator.dart
-//   shaders/compose/energy_slash.frag
-//   shaders/compose/motion_blur.frag
 
 import 'dart:io' show Platform;
 import 'dart:math' as math;
@@ -13,15 +12,22 @@ import 'dart:ui' as ui;
 
 import 'draw_list.dart';
 import 'frame_decoder.dart';
+import 'svg_path_parser.dart';
+
+const _maxParticlesPerOp = 4096;
 
 class ComposeCanvasRenderer {
   ComposeCanvasRenderer();
 
-  ui.FragmentProgram? _ambientBg;
-  ui.FragmentProgram? _filmGrade;
-  ui.FragmentProgram? _motionBlur;
-  ui.FragmentProgram? _energySlash;
+  ui.FragmentProgram? _proceduralBg;
+  ui.FragmentProgram? _beamGlint;
+  ui.FragmentProgram? _colorGrade;
+  ui.FragmentProgram? _directionalBlur;
+  ui.FragmentProgram? _radialBlur;
+  ui.FragmentProgram? _displacement;
+  ui.FragmentProgram? _bloomGlow;
   ui.FragmentProgram? _lumaKey;
+  ui.FragmentProgram? _chromaKey;
   ui.FragmentProgram? _chromaticGlitch;
   bool _shadersLoaded = false;
 
@@ -31,18 +37,26 @@ class ComposeCanvasRenderer {
     }
     final programs = await Future.wait([
       ui.FragmentProgram.fromAsset('shaders/compose/ambient_bg.frag'),
+      ui.FragmentProgram.fromAsset('shaders/compose/energy_slash.frag'),
       ui.FragmentProgram.fromAsset('shaders/compose/film_grade.frag'),
       ui.FragmentProgram.fromAsset('shaders/compose/motion_blur.frag'),
-      ui.FragmentProgram.fromAsset('shaders/compose/energy_slash.frag'),
+      ui.FragmentProgram.fromAsset('shaders/compose/radial_blur.frag'),
+      ui.FragmentProgram.fromAsset('shaders/compose/displacement.frag'),
+      ui.FragmentProgram.fromAsset('shaders/compose/bloom_glow.frag'),
       ui.FragmentProgram.fromAsset('shaders/compose/luma_key.frag'),
+      ui.FragmentProgram.fromAsset('shaders/compose/chroma_key.frag'),
       ui.FragmentProgram.fromAsset('shaders/compose/chromatic_glitch.frag'),
     ]);
-    _ambientBg = programs[0];
-    _filmGrade = programs[1];
-    _motionBlur = programs[2];
-    _energySlash = programs[3];
-    _lumaKey = programs[4];
-    _chromaticGlitch = programs[5];
+    _proceduralBg = programs[0];
+    _beamGlint = programs[1];
+    _colorGrade = programs[2];
+    _directionalBlur = programs[3];
+    _radialBlur = programs[4];
+    _displacement = programs[5];
+    _bloomGlow = programs[6];
+    _lumaKey = programs[7];
+    _chromaKey = programs[8];
+    _chromaticGlitch = programs[9];
     _shadersLoaded = true;
   }
 
@@ -60,29 +74,171 @@ class ComposeCanvasRenderer {
     final outH = math.max(2, ((height * scale) / 2).round() * 2);
     final sx = outW / width;
     final sy = outH / height;
+    final logicalBounds = ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
 
-    // 预渲染同一帧中需要两遍着色器的临时图像（如 colorGrade + directionalBlur），在 finally 中统一释放。
     final tempImages = <ui.Image>[];
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(
-      recorder,
+    final rootRecorder = ui.PictureRecorder();
+    final rootCanvas = ui.Canvas(
+      rootRecorder,
       ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
     );
-    var savedDepth = 0;
-    try {
-      canvas.drawColor(const ui.Color(0xFF000000), ui.BlendMode.src);
+    rootCanvas.drawColor(const ui.Color(0xFF000000), ui.BlendMode.src);
+    rootCanvas.scale(sx, sy);
 
+    final targets = <_CanvasTarget>[
+      _CanvasTarget(canvas: rootCanvas, recorder: rootRecorder),
+    ];
+
+    try {
       for (final op in plan.ops) {
+        final target = targets.last;
+        final canvas = target.canvas;
         final kind = op['op'] as String;
         switch (kind) {
           case 'clear':
-            canvas.drawColor(_parseColor(op['color'], 0xFF000000), ui.BlendMode.src);
-          case 'ambientBg':
-            _drawAmbientBg(canvas, op, outW.toDouble(), outH.toDouble());
+            canvas.drawColor(
+              _parseColor(op['color'], 0xFF000000),
+              ui.BlendMode.src,
+            );
+          case 'save':
+            target.saveTransformMarks.add(target.hasLocalTransform);
+            canvas.save();
+          case 'restore':
+            if (target.saveTransformMarks.isNotEmpty) {
+              canvas.restore();
+              target.hasLocalTransform = target.saveTransformMarks.removeLast();
+            } else if (targets.length > 1) {
+              await _popOffscreenLayer(
+                targets,
+                outW: outW,
+                outH: outH,
+                sx: sx,
+                sy: sy,
+                logicalBounds: logicalBounds,
+                tempImages: tempImages,
+              );
+            }
+          case 'translate':
+            canvas.translate(_num(op['dx'], 0), _num(op['dy'], 0));
+            target.hasLocalTransform = true;
+          case 'rotate':
+            final angle = _num(op['angle'], 0);
+            final hasPivot = op['cx'] is num || op['cy'] is num;
+            if (hasPivot) {
+              final cx = _num(op['cx'], 0);
+              final cy = _num(op['cy'], 0);
+              canvas.translate(cx, cy);
+              canvas.rotate(angle);
+              canvas.translate(-cx, -cy);
+            } else {
+              canvas.rotate(angle);
+            }
+            target.hasLocalTransform = true;
+          case 'scale':
+            final scaleX = _num(op['sx'], 1);
+            final scaleY = _num(op['sy'], scaleX);
+            final hasPivot = op['cx'] is num || op['cy'] is num;
+            if (hasPivot) {
+              final cx = _num(op['cx'], 0);
+              final cy = _num(op['cy'], 0);
+              canvas.translate(cx, cy);
+              canvas.scale(scaleX, scaleY);
+              canvas.translate(-cx, -cy);
+            } else {
+              canvas.scale(scaleX, scaleY);
+            }
+            target.hasLocalTransform = true;
+          case 'skew':
+            canvas.skew(_num(op['sx'], 0), _num(op['sy'], 0));
+            target.hasLocalTransform = true;
+          case 'transform':
+            final rawMat = op['matrix'];
+            if (rawMat is List && rawMat.length == 16) {
+              final mat = Float64List(16);
+              for (var i = 0; i < 16; i++) {
+                mat[i] = _num(rawMat[i], i % 5 == 0 ? 1.0 : 0.0);
+              }
+              canvas.transform(mat);
+              target.hasLocalTransform = true;
+            }
+          case 'clipRect':
+            final rect = _readRect(op['rect']);
+            if (rect != null) {
+              canvas.clipRect(rect);
+            }
+          case 'clipRRect':
+            final rrect = _readRRect(op);
+            if (rrect != null) {
+              canvas.clipRRect(rrect);
+            }
+          case 'clipPath':
+            final path = parseComposePath(op['path'], fillType: op['fillType']);
+            canvas.clipPath(path);
+          case 'saveLayer':
+            final effects = _parseEffectsList(op['effects']);
+            final rect = _readRect(op['rect']);
+            final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
+            final blendMode = _parseBlendMode(op['blendMode']);
+            final blur = _num(op['blur'], 0);
+            final colorMatrix = _parseColorMatrix(op['colorMatrix']);
+            if (effects.isNotEmpty) {
+              final subRec = ui.PictureRecorder();
+              final subCanvas = ui.Canvas(
+                subRec,
+                ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
+              );
+              subCanvas.scale(sx, sy);
+              targets.add(
+                _CanvasTarget(
+                  canvas: subCanvas,
+                  recorder: subRec,
+                  isOffscreenLayer: true,
+                  offscreenRect: rect,
+                  offscreenEffects: effects,
+                  offscreenOpacity: opacity,
+                  offscreenBlendMode: blendMode,
+                  offscreenBlur: blur,
+                  offscreenColorMatrix: colorMatrix,
+                ),
+              );
+            } else {
+              final paint = ui.Paint()..blendMode = blendMode;
+              if (opacity < 1.0) {
+                paint.color = ui.Color.fromARGB(
+                  (opacity * 255).round(),
+                  255,
+                  255,
+                  255,
+                );
+              }
+              if (blur > 0.05) {
+                paint.imageFilter = ui.ImageFilter.blur(
+                  sigmaX: blur,
+                  sigmaY: blur,
+                );
+              }
+              if (colorMatrix != null) {
+                paint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
+              }
+              target.saveTransformMarks.add(target.hasLocalTransform);
+              canvas.saveLayer(rect ?? logicalBounds, paint);
+            }
+          case 'drawRect':
+            _drawRect(canvas, op);
+          case 'drawRRect':
+            _drawRRect(canvas, op);
+          case 'drawOval':
+            _drawOval(canvas, op);
+          case 'drawLine':
+            _drawLine(canvas, op);
+          case 'drawPath':
+            _drawPath(canvas, op);
+          case 'drawText':
+            _drawText(canvas, op);
           case 'drawVideo':
           case 'drawImage':
             await _drawMedia(
-              canvas,
+              target,
               op,
               decoder,
               sx: sx,
@@ -90,68 +246,48 @@ class ComposeCanvasRenderer {
               isImage: kind == 'drawImage',
               tempImages: tempImages,
             );
-          case 'fillRRect':
-            _drawRRect(canvas, op, sx: sx, sy: sy, stroke: false);
-          case 'strokeRRect':
-            _drawRRect(canvas, op, sx: sx, sy: sy, stroke: true);
-          case 'fillOval':
-            _drawOval(canvas, op, sx: sx, sy: sy, stroke: false);
-          case 'strokeOval':
-            _drawOval(canvas, op, sx: sx, sy: sy, stroke: true);
-          case 'drawLine':
-            _drawLine(canvas, op, sx: sx, sy: sy);
-          case 'glow':
-            _drawGlow(canvas, op, sx: sx, sy: sy);
-          case 'rimLight':
-            _drawRimLight(canvas, op, sx: sx, sy: sy);
-          case 'tapRipple':
-            _drawTapRipple(canvas, op, sx: sx, sy: sy);
-          case 'drawText':
-            _drawText(canvas, op, sx: sx, sy: sy);
-          case 'splitTitle':
-            _drawSplitTitle(canvas, op, sx: sx, sy: sy);
-          case 'energySlash':
-            _drawEnergySlash(canvas, op, outW.toDouble(), outH.toDouble());
-          case 'save':
-            canvas.save();
-            savedDepth++;
-          case 'restore':
-            if (savedDepth > 0) {
-              canvas.restore();
-              savedDepth--;
-            }
-          case 'clipRRect':
-            final rect = _scaleRect(_readRect(op['rect']), sx, sy);
-            final r = _num(op['radius'], 0) * sx;
-            if (rect != null) {
-              canvas.clipRRect(
-                ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(r)),
-              );
-            }
-          case 'saveLayer':
-            final paint = ui.Paint();
-            final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
-            if (opacity < 1.0) {
-              paint.color = ui.Color.fromARGB((opacity * 255).round(), 255, 255, 255);
-            }
-            paint.blendMode = _parseBlendMode(op['blendMode']);
-            final blur = _num(op['blur'], 0) * sx;
-            if (blur > 0.05) {
-              paint.imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur);
-            }
-            canvas.saveLayer(
-              ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
-              paint,
+          case 'drawShader':
+            await _drawProceduralShader(
+              target,
+              op,
+              logicalBounds: logicalBounds,
+              outW: outW.toDouble(),
+              outH: outH.toDouble(),
+              sx: sx,
+              sy: sy,
+              tempImages: tempImages,
             );
-            savedDepth++;
+          case 'drawParticles':
+            _drawParticles(canvas, op);
+          case 'drawVertices':
+            _drawVertices(canvas, op);
         }
       }
-      while (savedDepth > 0) {
-        canvas.restore();
-        savedDepth--;
+
+      // 安全回滚未配对的离屏层与 save 状态，防止泄漏。
+      while (targets.length > 1) {
+        final top = targets.last;
+        while (top.saveTransformMarks.isNotEmpty) {
+          top.canvas.restore();
+          top.saveTransformMarks.removeLast();
+        }
+        await _popOffscreenLayer(
+          targets,
+          outW: outW,
+          outH: outH,
+          sx: sx,
+          sy: sy,
+          logicalBounds: logicalBounds,
+          tempImages: tempImages,
+        );
+      }
+      final root = targets.first;
+      while (root.saveTransformMarks.isNotEmpty) {
+        root.canvas.restore();
+        root.saveTransformMarks.removeLast();
       }
 
-      final picture = recorder.endRecording();
+      final picture = rootRecorder.endRecording();
       ui.Image? image;
       try {
         image = await picture.toImage(outW, outH);
@@ -159,7 +295,10 @@ class ComposeCanvasRenderer {
           format: asPng ? ui.ImageByteFormat.png : ui.ImageByteFormat.rawRgba,
         );
         if (data == null) {
-          throw const ComposeException('render_failed', 'Failed to read frame pixels.');
+          throw const ComposeException(
+            'render_failed',
+            'Failed to read frame pixels.',
+          );
         }
         return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
       } finally {
@@ -173,62 +312,241 @@ class ComposeCanvasRenderer {
     }
   }
 
-  void _drawAmbientBg(
-    ui.Canvas canvas,
-    Map<String, dynamic> op,
-    double w,
-    double h,
-  ) {
-    final shader = _ambientBg!.fragmentShader();
+  Future<void> _popOffscreenLayer(
+    List<_CanvasTarget> targets, {
+    required int outW,
+    required int outH,
+    required double sx,
+    required double sy,
+    required ui.Rect logicalBounds,
+    required List<ui.Image> tempImages,
+  }) async {
+    final popped = targets.removeLast();
+    final pic = popped.recorder.endRecording();
+    final ui.Image layerImg;
     try {
-      final base = _parseColorRgb(op['base'], const [8 / 255, 9 / 255, 12 / 255]);
-      final rawGlows = op['glows'] is List ? (op['glows'] as List) : const [];
-      List<double> glowParams(int index, List<double> fallback) {
-        if (index >= rawGlows.length || rawGlows[index] is! Map) {
-          return fallback;
-        }
-        final g = rawGlows[index] as Map;
-        return [
-          _num(g['x'], fallback[0]),
-          _num(g['y'], fallback[1]),
-          _num(g['falloff'], fallback[2]),
-          _num(g['strength'], fallback[3]),
-        ];
-      }
-
-      List<double> glowColor(int index, List<double> fallback) {
-        if (index >= rawGlows.length || rawGlows[index] is! Map) {
-          return fallback;
-        }
-        final g = rawGlows[index] as Map;
-        return _parseColorRgb(g['color'], fallback);
-      }
-
-      final g1 = glowParams(0, const [0.50, 0.89, 3.0, 1.0]);
-      final c1 = glowColor(0, const [9 / 255, 13 / 255, 20 / 255]);
-      final g2 = glowParams(1, const [0.08, 0.64, 6.0, 1.0]);
-      final c2 = glowColor(1, const [4 / 255, 9 / 255, 17 / 255]);
-      final g3 = glowParams(2, const [0.90, 1.20, 7.0, 1.0]);
-      final c3 = glowColor(2, const [4 / 255, 7 / 255, 11 / 255]);
-
-      shader.getUniformVec2('uSize').set(w, h);
-      shader.getUniformVec3('uBaseColor').set(base[0], base[1], base[2]);
-      shader.getUniformVec4('uGlow1').set(g1[0], g1[1], g1[2], g1[3]);
-      shader.getUniformVec3('uGlow1Color').set(c1[0], c1[1], c1[2]);
-      shader.getUniformVec4('uGlow2').set(g2[0], g2[1], g2[2], g2[3]);
-      shader.getUniformVec3('uGlow2Color').set(c2[0], c2[1], c2[2]);
-      shader.getUniformVec4('uGlow3').set(g3[0], g3[1], g3[2], g3[3]);
-      shader.getUniformVec3('uGlow3Color').set(c3[0], c3[1], c3[2]);
-      shader.getUniformFloat('uGrain').set(_num(op['grain'], 0.004));
-      shader.getUniformFloat('uSeed').set(_num(op['seed'], 3.0));
-      canvas.drawRect(ui.Rect.fromLTWH(0, 0, w, h), ui.Paint()..shader = shader);
+      layerImg = await pic.toImage(outW, outH);
     } finally {
-      shader.dispose();
+      pic.dispose();
     }
+    tempImages.add(layerImg);
+    final parent = targets.last;
+    final dst = popped.offscreenRect ?? logicalBounds;
+    final src = ui.Rect.fromLTWH(
+      dst.left * sx,
+      dst.top * sy,
+      dst.width * sx,
+      dst.height * sy,
+    );
+    await _drawImageWithEffects(
+      parent,
+      layerImg,
+      src,
+      dst,
+      sx: sx,
+      sy: sy,
+      opacity: popped.offscreenOpacity,
+      blendMode: popped.offscreenBlendMode,
+      blur: popped.offscreenBlur,
+      colorMatrix: popped.offscreenColorMatrix,
+      effects: popped.offscreenEffects,
+      tempImages: tempImages,
+    );
+  }
+
+  Future<void> _drawProceduralShader(
+    _CanvasTarget target,
+    Map<String, dynamic> op, {
+    required ui.Rect logicalBounds,
+    required double outW,
+    required double outH,
+    required double sx,
+    required double sy,
+    required List<ui.Image> tempImages,
+  }) async {
+    final shaderName = op['shader'] as String? ?? '';
+    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
+    if (opacity <= 0.0005) {
+      return;
+    }
+    final blendMode = _parseBlendMode(op['blendMode']);
+    final params = op['params'] as Map? ?? const {};
+    final explicitRect = _readRect(op['rect']);
+    final dst = explicitRect ?? logicalBounds;
+
+    final canDirectDraw =
+        explicitRect == null && !target.hasLocalTransform && opacity >= 0.999;
+
+    if (canDirectDraw) {
+      _paintProceduralShader(
+        target.canvas,
+        shaderName,
+        params,
+        drawRect: logicalBounds,
+        pixelW: outW,
+        pixelH: outH,
+        blendMode: blendMode,
+      );
+      return;
+    }
+
+    final tw = math.max(2, (dst.width * sx).round());
+    final th = math.max(2, (dst.height * sy).round());
+    final baked = await _bakeShaderPass(tw, th, (c, rect) {
+      _paintProceduralShader(
+        c,
+        shaderName,
+        params,
+        drawRect: rect,
+        pixelW: tw.toDouble(),
+        pixelH: th.toDouble(),
+        blendMode: ui.BlendMode.src,
+      );
+    });
+    tempImages.add(baked);
+    final paint = ui.Paint()
+      ..filterQuality = ui.FilterQuality.high
+      ..blendMode = blendMode;
+    if (opacity < 1.0) {
+      paint.color = ui.Color.fromARGB((opacity * 255).round(), 255, 255, 255);
+    }
+    target.canvas.drawImageRect(
+      baked,
+      ui.Rect.fromLTWH(0, 0, tw.toDouble(), th.toDouble()),
+      dst,
+      paint,
+    );
+  }
+
+  void _paintProceduralShader(
+    ui.Canvas canvas,
+    String shaderName,
+    Map params, {
+    required ui.Rect drawRect,
+    required double pixelW,
+    required double pixelH,
+    required ui.BlendMode blendMode,
+  }) {
+    if (shaderName == 'proceduralBg') {
+      final shader = _proceduralBg!.fragmentShader();
+      try {
+        final base = _parseColorRgb(
+          params['base'],
+          const [8 / 255, 9 / 255, 12 / 255],
+        );
+        final rawGlows =
+            params['glows'] is List ? (params['glows'] as List) : const [];
+        List<double> glowParams(int index, List<double> fallback) {
+          if (index >= rawGlows.length || rawGlows[index] is! Map) {
+            return fallback;
+          }
+          final g = rawGlows[index] as Map;
+          return [
+            _num(g['x'], fallback[0]),
+            _num(g['y'], fallback[1]),
+            _num(g['falloff'], fallback[2]),
+            _num(g['strength'], fallback[3]),
+          ];
+        }
+
+        List<double> glowColor(int index, List<double> fallback) {
+          if (index >= rawGlows.length || rawGlows[index] is! Map) {
+            return fallback;
+          }
+          final g = rawGlows[index] as Map;
+          return _parseColorRgb(g['color'], fallback);
+        }
+
+        final g1 = glowParams(0, const [0.50, 0.89, 3.0, 1.0]);
+        final c1 = glowColor(0, const [9 / 255, 13 / 255, 20 / 255]);
+        final g2 = glowParams(1, const [0.08, 0.64, 6.0, 1.0]);
+        final c2 = glowColor(1, const [4 / 255, 9 / 255, 17 / 255]);
+        final g3 = glowParams(2, const [0.90, 1.20, 7.0, 1.0]);
+        final c3 = glowColor(2, const [4 / 255, 7 / 255, 11 / 255]);
+
+        shader.getUniformVec2('uSize').set(pixelW, pixelH);
+        shader.getUniformVec3('uBaseColor').set(base[0], base[1], base[2]);
+        shader.getUniformVec4('uGlow1').set(g1[0], g1[1], g1[2], g1[3]);
+        shader.getUniformVec3('uGlow1Color').set(c1[0], c1[1], c1[2]);
+        shader.getUniformVec4('uGlow2').set(g2[0], g2[1], g2[2], g2[3]);
+        shader.getUniformVec3('uGlow2Color').set(c2[0], c2[1], c2[2]);
+        shader.getUniformVec4('uGlow3').set(g3[0], g3[1], g3[2], g3[3]);
+        shader.getUniformVec3('uGlow3Color').set(c3[0], c3[1], c3[2]);
+        shader.getUniformFloat('uGrain').set(_num(params['grain'], 0.004));
+        shader.getUniformFloat('uSeed').set(_num(params['seed'], 3.0));
+        canvas.drawRect(
+          drawRect,
+          ui.Paint()
+            ..shader = shader
+            ..blendMode = blendMode,
+        );
+      } finally {
+        shader.dispose();
+      }
+      return;
+    }
+
+    if (shaderName == 'beamGlint') {
+      final strength = _num(params['strength'], 1.0);
+      final cut = _num(params['cut'], 0.0);
+      if (strength <= 0.001 && cut <= 0.001) {
+        return;
+      }
+      final haloColor = _parseColorRgb(
+        params['haloColor'],
+        const [65 / 255, 151 / 255, 255 / 255],
+      );
+      final coreColor = _parseColorRgb(
+        params['coreColor'],
+        const [250 / 255, 245 / 255, 234 / 255],
+      );
+      final flashColor = _parseColorRgb(
+        params['flashColor'],
+        const [213 / 255, 227 / 255, 245 / 255],
+      );
+      final shader = _beamGlint!.fragmentShader();
+      try {
+        shader.getUniformVec2('uSize').set(pixelW, pixelH);
+        shader.getUniformFloat('uGlintX').set(_num(params['glintX'], 0.5));
+        shader.getUniformFloat('uSlope').set(_num(params['slope'], 0.244));
+        shader.getUniformFloat('uCenterY').set(_num(params['centerY'], 0.492));
+        shader.getUniformFloat('uStrength').set(strength);
+        shader.getUniformFloat('uCut').set(cut);
+        shader.getUniformVec3('uHaloColor').set(
+          haloColor[0],
+          haloColor[1],
+          haloColor[2],
+        );
+        shader.getUniformVec3('uCoreColor').set(
+          coreColor[0],
+          coreColor[1],
+          coreColor[2],
+        );
+        shader.getUniformVec3('uFlashColor').set(
+          flashColor[0],
+          flashColor[1],
+          flashColor[2],
+        );
+        canvas.drawRect(
+          drawRect,
+          ui.Paint()
+            ..shader = shader
+            ..blendMode = blendMode,
+        );
+      } finally {
+        shader.dispose();
+      }
+      return;
+    }
+    throw ComposeException(
+      'invalid_script',
+      'Unknown procedural shader "$shaderName".',
+      details: {'field': 'shader'},
+    );
   }
 
   Future<void> _drawMedia(
-    ui.Canvas canvas,
+    _CanvasTarget target,
     Map<String, dynamic> op,
     ComposeFrameDecoder decoder, {
     required double sx,
@@ -249,7 +567,7 @@ class ComposeCanvasRenderer {
     if (image == null) {
       return;
     }
-    final dst = _scaleRect(_readRect(op['dstRect']), sx, sy);
+    final dst = _readRect(op['dstRect']);
     if (dst == null || dst.width <= 0.5 || dst.height <= 0.5) {
       return;
     }
@@ -261,112 +579,40 @@ class ComposeCanvasRenderer {
       rawSrc.width.clamp(1.0, image.width.toDouble()),
       rawSrc.height.clamp(1.0, image.height.toDouble()),
     );
-    final radius = _num(op['radius'], 0) * sx;
-    final blur = _num(op['blur'], 0) * sx;
+    final radius = _num(op['radius'], 0);
+    final blur = _num(op['blur'], 0);
     final blendMode = _parseBlendMode(op['blendMode']);
-    final effects = <String, Map>{
-      for (final effect in (op['effects'] as List? ?? const []).whereType<Map>())
-        effect['type'] as String: effect,
-    };
-    final grade = effects['colorGrade'];
-    final motionBlur = effects['directionalBlur'];
-    final lumaKey = effects['lumaKey'];
-    final chromatic = effects['chromaticGlitch'];
+    final colorMatrix = _parseColorMatrix(op['colorMatrix']);
+    final effects = _parseEffectsList(op['effects']);
 
+    final canvas = target.canvas;
     canvas.save();
     if (radius > 0.5) {
       canvas.clipRRect(
         ui.RRect.fromRectAndRadius(dst, ui.Radius.circular(radius)),
       );
     }
-    if (blur > 0.1) {
-      canvas.saveLayer(
-        dst.inflate(blur * 3),
-        ui.Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-      );
-    }
 
-    var activeImage = image;
-    var activeSrc = src;
+    await _drawImageWithEffects(
+      target,
+      image,
+      src,
+      dst,
+      sx: sx,
+      sy: sy,
+      opacity: opacity,
+      blendMode: blendMode,
+      blur: blur,
+      colorMatrix: colorMatrix,
+      effects: effects,
+      tempImages: tempImages,
+    );
 
-    // 若同时启用调色和动感模糊，先把调色结果离屏烘培到目标尺寸的临时纹理。
-    if (grade != null && (motionBlur != null || chromatic != null)) {
-      final tw = math.max(2, dst.width.round());
-      final th = math.max(2, dst.height.round());
-      final graded = await _bakeShaderPass(tw, th, (c, rect) {
-        _drawFilmGradeShader(
-          c,
-          activeImage,
-          activeSrc,
-          rect,
-          grade,
-          opacity: 1.0,
-          blendMode: ui.BlendMode.src,
-        );
-      });
-      tempImages.add(graded);
-      activeImage = graded;
-      activeSrc = ui.Rect.fromLTWH(0, 0, tw.toDouble(), th.toDouble());
-    }
-
-    if (lumaKey != null) {
-      _drawLumaKeyShader(
-        canvas,
-        activeImage,
-        activeSrc,
-        dst,
-        lumaKey,
-        opacity: opacity,
-        blendMode: blendMode,
-      );
-    } else if (motionBlur != null) {
-      _drawMotionBlurShader(
-        canvas,
-        activeImage,
-        activeSrc,
-        dst,
-        motionBlur,
-        opacity: opacity,
-        blendMode: blendMode,
-      );
-    } else if (chromatic != null) {
-      _drawChromaticShader(
-        canvas,
-        activeImage,
-        activeSrc,
-        dst,
-        chromatic,
-        opacity: opacity,
-        blendMode: blendMode,
-      );
-    } else if (grade != null) {
-      _drawFilmGradeShader(
-        canvas,
-        activeImage,
-        activeSrc,
-        dst,
-        grade,
-        opacity: opacity,
-        blendMode: blendMode,
-      );
-    } else {
-      final paint = ui.Paint()
-        ..filterQuality = ui.FilterQuality.high
-        ..blendMode = blendMode;
-      if (opacity < 1.0) {
-        paint.color = ui.Color.fromARGB((opacity * 255).round(), 255, 255, 255);
-      }
-      canvas.drawImageRect(activeImage, activeSrc, dst, paint);
-    }
-
-    if (blur > 0.1) {
-      canvas.restore();
-    }
     canvas.restore();
 
     final border = op['border'];
     if (border is Map) {
-      final bw = _num(border['width'], 1) * sx;
+      final bw = _num(border['width'], 1);
       if (bw > 0) {
         final borderColor = _parseColor(border['color'], 0xFFFFFFFF);
         final effAlpha = ((borderColor.a * opacity).clamp(0.0, 1.0) * 255).round();
@@ -376,10 +622,115 @@ class ComposeCanvasRenderer {
           ..isAntiAlias = true
           ..color = borderColor.withAlpha(effAlpha);
         canvas.drawRRect(
-          ui.RRect.fromRectAndRadius(dst.deflate(bw / 2), ui.Radius.circular(radius)),
+          ui.RRect.fromRectAndRadius(
+            dst.deflate(bw / 2),
+            ui.Radius.circular(radius),
+          ),
           paint,
         );
       }
+    }
+  }
+
+  Future<void> _drawImageWithEffects(
+    _CanvasTarget target,
+    ui.Image image,
+    ui.Rect src,
+    ui.Rect dst, {
+    required double sx,
+    required double sy,
+    required double opacity,
+    required ui.BlendMode blendMode,
+    required double blur,
+    required List<double>? colorMatrix,
+    required List<Map<String, dynamic>> effects,
+    required List<ui.Image> tempImages,
+  }) async {
+    final canvas = target.canvas;
+    final needsLayerForBlur = blur > 0.1;
+    if (needsLayerForBlur) {
+      canvas.saveLayer(
+        dst.inflate(blur * 3),
+        ui.Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+      );
+    }
+
+    if (effects.isEmpty) {
+      final paint = ui.Paint()
+        ..filterQuality = ui.FilterQuality.high
+        ..blendMode = blendMode;
+      if (opacity < 1.0) {
+        paint.color = ui.Color.fromARGB((opacity * 255).round(), 255, 255, 255);
+      }
+      if (colorMatrix != null) {
+        paint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
+      }
+      canvas.drawImageRect(image, src, dst, paint);
+    } else {
+      var activeImage = image;
+      var activeSrc = src;
+      final tw = math.max(2, (dst.width * sx).round());
+      final th = math.max(2, (dst.height * sy).round());
+      final bakeAll = target.hasLocalTransform || colorMatrix != null;
+      final lastBakeIndex = bakeAll ? effects.length : effects.length - 1;
+
+      for (var i = 0; i < lastBakeIndex; i++) {
+        final effect = effects[i];
+        final baked = await _bakeShaderPass(tw, th, (c, rect) {
+          _applyPostShader(
+            c,
+            activeImage,
+            activeSrc,
+            drawRect: rect,
+            physDst: rect,
+            effect: effect,
+            opacity: 1.0,
+            blendMode: ui.BlendMode.src,
+          );
+        });
+        tempImages.add(baked);
+        activeImage = baked;
+        activeSrc = ui.Rect.fromLTWH(0, 0, tw.toDouble(), th.toDouble());
+      }
+
+      if (bakeAll) {
+        final paint = ui.Paint()
+          ..filterQuality = ui.FilterQuality.high
+          ..blendMode = blendMode;
+        if (opacity < 1.0) {
+          paint.color = ui.Color.fromARGB(
+            (opacity * 255).round(),
+            255,
+            255,
+            255,
+          );
+        }
+        if (colorMatrix != null) {
+          paint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
+        }
+        canvas.drawImageRect(activeImage, activeSrc, dst, paint);
+      } else {
+        final physDst = ui.Rect.fromLTWH(
+          dst.left * sx,
+          dst.top * sy,
+          dst.width * sx,
+          dst.height * sy,
+        );
+        _applyPostShader(
+          canvas,
+          activeImage,
+          activeSrc,
+          drawRect: dst,
+          physDst: physDst,
+          effect: effects.last,
+          opacity: opacity,
+          blendMode: blendMode,
+        );
+      }
+    }
+
+    if (needsLayerForBlur) {
+      canvas.restore();
     }
   }
 
@@ -391,33 +742,158 @@ class ComposeCanvasRenderer {
     final rec = ui.PictureRecorder();
     final rect = ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
     final c = ui.Canvas(rec, rect);
-    paintFn(c, rect);
-    final pic = rec.endRecording();
+    ui.Picture? pic;
     try {
+      paintFn(c, rect);
+      pic = rec.endRecording();
       return await pic.toImage(w, h);
     } finally {
-      pic.dispose();
+      (pic ?? rec.endRecording()).dispose();
     }
   }
 
-  void _drawFilmGradeShader(
+  void _applyPostShader(
     ui.Canvas canvas,
     ui.Image image,
-    ui.Rect src,
-    ui.Rect dst,
-    Map grade, {
+    ui.Rect src, {
+    required ui.Rect drawRect,
+    required ui.Rect physDst,
+    required Map<String, dynamic> effect,
     required double opacity,
     required ui.BlendMode blendMode,
   }) {
-    final shader = _filmGrade!.fragmentShader();
+    final type = effect['type'] as String? ?? '';
+    switch (type) {
+      case 'colorGrade':
+        _drawColorGradeShader(
+          canvas,
+          image,
+          src,
+          drawRect,
+          physDst,
+          effect,
+          opacity: opacity,
+          blendMode: blendMode,
+        );
+      case 'directionalBlur':
+        _drawDirectionalBlurShader(
+          canvas,
+          image,
+          src,
+          drawRect,
+          physDst,
+          effect,
+          opacity: opacity,
+          blendMode: blendMode,
+        );
+      case 'radialBlur':
+        _drawRadialBlurShader(
+          canvas,
+          image,
+          src,
+          drawRect,
+          physDst,
+          effect,
+          opacity: opacity,
+          blendMode: blendMode,
+        );
+      case 'displacement':
+        _drawDisplacementShader(
+          canvas,
+          image,
+          src,
+          drawRect,
+          physDst,
+          effect,
+          opacity: opacity,
+          blendMode: blendMode,
+        );
+      case 'bloomGlow':
+        _drawBloomGlowShader(
+          canvas,
+          image,
+          src,
+          drawRect,
+          physDst,
+          effect,
+          opacity: opacity,
+          blendMode: blendMode,
+        );
+      case 'lumaKey':
+        _drawLumaKeyShader(
+          canvas,
+          image,
+          src,
+          drawRect,
+          physDst,
+          effect,
+          opacity: opacity,
+          blendMode: blendMode,
+        );
+      case 'chromaKey':
+        _drawChromaKeyShader(
+          canvas,
+          image,
+          src,
+          drawRect,
+          physDst,
+          effect,
+          opacity: opacity,
+          blendMode: blendMode,
+        );
+      case 'chromaticGlitch':
+        _drawChromaticShader(
+          canvas,
+          image,
+          src,
+          drawRect,
+          physDst,
+          effect,
+          opacity: opacity,
+          blendMode: blendMode,
+        );
+      default:
+        throw ComposeException(
+          'invalid_script',
+          'Unknown effect type "$type".',
+          details: {'field': 'effects.type'},
+        );
+    }
+  }
+
+  void _setCommonRectUniforms(
+    ui.FragmentShader shader,
+    ui.Image image,
+    ui.Rect src,
+    ui.Rect physDst,
+  ) {
+    shader.getUniformVec4('uDstRect').set(
+      physDst.left,
+      physDst.top,
+      physDst.width,
+      physDst.height,
+    );
+    shader.getUniformVec4('uSrcRect').set(
+      src.left / image.width,
+      src.top / image.height,
+      src.width / image.width,
+      src.height / image.height,
+    );
+  }
+
+  void _drawColorGradeShader(
+    ui.Canvas canvas,
+    ui.Image image,
+    ui.Rect src,
+    ui.Rect drawRect,
+    ui.Rect physDst,
+    Map<String, dynamic> grade, {
+    required double opacity,
+    required ui.BlendMode blendMode,
+  }) {
+    final shader = _colorGrade!.fragmentShader();
     try {
-      shader.getUniformVec4('uDstRect').set(dst.left, dst.top, dst.width, dst.height);
-      shader.getUniformVec4('uSrcRect').set(
-        src.left / image.width,
-        src.top / image.height,
-        src.width / image.width,
-        src.height / image.height,
-      );
+      _setCommonRectUniforms(shader, image, src, physDst);
       shader.getUniformVec2('uTexSize').set(
         image.width.toDouble(),
         image.height.toDouble(),
@@ -430,7 +906,7 @@ class ComposeCanvasRenderer {
       shader.getUniformFloat('uOpacity').set(opacity);
       shader.setImageSampler(0, image);
       canvas.drawRect(
-        dst,
+        drawRect,
         ui.Paint()
           ..shader = shader
           ..blendMode = blendMode,
@@ -440,35 +916,34 @@ class ComposeCanvasRenderer {
     }
   }
 
-  void _drawMotionBlurShader(
+  void _drawDirectionalBlurShader(
     ui.Canvas canvas,
     ui.Image image,
     ui.Rect src,
-    ui.Rect dst,
-    Map mb, {
+    ui.Rect drawRect,
+    ui.Rect physDst,
+    Map<String, dynamic> mb, {
     required double opacity,
     required ui.BlendMode blendMode,
   }) {
-    final shader = _motionBlur!.fragmentShader();
+    final shader = _directionalBlur!.fragmentShader();
     try {
       final streakCol = _parseColorRgb(
         mb['streakColor'],
         const [106 / 255, 128 / 255, 147 / 255],
       );
-      shader.getUniformVec4('uDstRect').set(dst.left, dst.top, dst.width, dst.height);
-      shader.getUniformVec4('uSrcRect').set(
-        src.left / image.width,
-        src.top / image.height,
-        src.width / image.width,
-        src.height / image.height,
-      );
+      _setCommonRectUniforms(shader, image, src, physDst);
       shader.getUniformFloat('uBlurAmount').set(_num(mb['amount'], 0.0));
       shader.getUniformFloat('uBlurMix').set(_num(mb['mix'], 0.0));
       shader.getUniformFloat('uAngle').set(_num(mb['angle'], 0.0));
       shader.getUniformFloat('uFlashAlpha').set(_num(mb['flashAlpha'], 1.0));
       shader.getUniformFloat('uFlashBeta').set(_num(mb['flashBeta'], 0.0));
-      shader.getUniformFloat('uStreakStrength').set(_num(mb['streakStrength'], 0.0));
-      shader.getUniformFloat('uStreakOffset').set(_num(mb['streakOffset'], 0.0));
+      shader.getUniformFloat('uStreakStrength').set(
+        _num(mb['streakStrength'], 0.0),
+      );
+      shader.getUniformFloat('uStreakOffset').set(
+        _num(mb['streakOffset'], 0.0),
+      );
       shader.getUniformVec3('uStreakColor').set(
         streakCol[0],
         streakCol[1],
@@ -477,7 +952,104 @@ class ComposeCanvasRenderer {
       shader.getUniformFloat('uOpacity').set(opacity);
       shader.setImageSampler(0, image);
       canvas.drawRect(
-        dst,
+        drawRect,
+        ui.Paint()
+          ..shader = shader
+          ..blendMode = blendMode,
+      );
+    } finally {
+      shader.dispose();
+    }
+  }
+
+  void _drawRadialBlurShader(
+    ui.Canvas canvas,
+    ui.Image image,
+    ui.Rect src,
+    ui.Rect drawRect,
+    ui.Rect physDst,
+    Map<String, dynamic> rb, {
+    required double opacity,
+    required ui.BlendMode blendMode,
+  }) {
+    final shader = _radialBlur!.fragmentShader();
+    try {
+      final center = _parseVec2(rb['center'], const [0.5, 0.5]);
+      final isSpin = rb['mode'] == 'spin';
+      _setCommonRectUniforms(shader, image, src, physDst);
+      shader.getUniformVec2('uCenter').set(center[0], center[1]);
+      shader.getUniformFloat('uStrength').set(_num(rb['strength'], 0.12));
+      shader.getUniformFloat('uSpin').set(isSpin ? 1.0 : 0.0);
+      shader.getUniformFloat('uFlash').set(_num(rb['flash'], 0.0));
+      shader.getUniformFloat('uOpacity').set(opacity);
+      shader.setImageSampler(0, image);
+      canvas.drawRect(
+        drawRect,
+        ui.Paint()
+          ..shader = shader
+          ..blendMode = blendMode,
+      );
+    } finally {
+      shader.dispose();
+    }
+  }
+
+  void _drawDisplacementShader(
+    ui.Canvas canvas,
+    ui.Image image,
+    ui.Rect src,
+    ui.Rect drawRect,
+    ui.Rect physDst,
+    Map<String, dynamic> dp, {
+    required double opacity,
+    required ui.BlendMode blendMode,
+  }) {
+    final shader = _displacement!.fragmentShader();
+    try {
+      final center = _parseVec2(dp['center'], const [0.5, 0.5]);
+      final isWave = dp['mode'] == 'wave';
+      _setCommonRectUniforms(shader, image, src, physDst);
+      shader.getUniformVec2('uCenter').set(center[0], center[1]);
+      shader.getUniformFloat('uMode').set(isWave ? 1.0 : 0.0);
+      shader.getUniformFloat('uRadius').set(_num(dp['radius'], 0.25));
+      shader.getUniformFloat('uWidth').set(
+        _num(dp['width'], isWave ? 16.0 : 0.08),
+      );
+      shader.getUniformFloat('uStrength').set(_num(dp['strength'], 0.04));
+      shader.getUniformFloat('uPhase').set(_num(dp['phase'], 0.0));
+      shader.getUniformFloat('uOpacity').set(opacity);
+      shader.setImageSampler(0, image);
+      canvas.drawRect(
+        drawRect,
+        ui.Paint()
+          ..shader = shader
+          ..blendMode = blendMode,
+      );
+    } finally {
+      shader.dispose();
+    }
+  }
+
+  void _drawBloomGlowShader(
+    ui.Canvas canvas,
+    ui.Image image,
+    ui.Rect src,
+    ui.Rect drawRect,
+    ui.Rect physDst,
+    Map<String, dynamic> bg, {
+    required double opacity,
+    required ui.BlendMode blendMode,
+  }) {
+    final shader = _bloomGlow!.fragmentShader();
+    try {
+      _setCommonRectUniforms(shader, image, src, physDst);
+      shader.getUniformFloat('uThreshold').set(_num(bg['threshold'], 0.6));
+      shader.getUniformFloat('uIntensity').set(_num(bg['intensity'], 0.85));
+      shader.getUniformFloat('uRadius').set(_num(bg['radius'], 0.015));
+      shader.getUniformFloat('uOpacity').set(opacity);
+      shader.setImageSampler(0, image);
+      canvas.drawRect(
+        drawRect,
         ui.Paint()
           ..shader = shader
           ..blendMode = blendMode,
@@ -491,8 +1063,9 @@ class ComposeCanvasRenderer {
     ui.Canvas canvas,
     ui.Image image,
     ui.Rect src,
-    ui.Rect dst,
-    Map lk, {
+    ui.Rect drawRect,
+    ui.Rect physDst,
+    Map<String, dynamic> lk, {
     required double opacity,
     required ui.BlendMode blendMode,
   }) {
@@ -500,20 +1073,49 @@ class ComposeCanvasRenderer {
     try {
       final lift = _parseVec3(lk['lift'], const [0.0, 0.0, 0.0]);
       final mode = lk['mode'] == 'luma' ? 1.0 : 0.0;
-      shader.getUniformVec4('uDstRect').set(dst.left, dst.top, dst.width, dst.height);
-      shader.getUniformVec4('uSrcRect').set(
-        src.left / image.width,
-        src.top / image.height,
-        src.width / image.width,
-        src.height / image.height,
-      );
+      _setCommonRectUniforms(shader, image, src, physDst);
       shader.getUniformFloat('uGain').set(_num(lk['gain'], 20.0));
       shader.getUniformVec3('uLift').set(lift[0], lift[1], lift[2]);
       shader.getUniformFloat('uOpacity').set(opacity);
       shader.getUniformFloat('uMode').set(mode);
       shader.setImageSampler(0, image);
       canvas.drawRect(
-        dst,
+        drawRect,
+        ui.Paint()
+          ..shader = shader
+          ..blendMode = blendMode,
+      );
+    } finally {
+      shader.dispose();
+    }
+  }
+
+  void _drawChromaKeyShader(
+    ui.Canvas canvas,
+    ui.Image image,
+    ui.Rect src,
+    ui.Rect drawRect,
+    ui.Rect physDst,
+    Map<String, dynamic> ck, {
+    required double opacity,
+    required ui.BlendMode blendMode,
+  }) {
+    final shader = _chromaKey!.fragmentShader();
+    try {
+      final keyColor = _parseColorRgb(ck['keyColor'], const [0.0, 1.0, 0.0]);
+      _setCommonRectUniforms(shader, image, src, physDst);
+      shader.getUniformVec3('uKeyColor').set(
+        keyColor[0],
+        keyColor[1],
+        keyColor[2],
+      );
+      shader.getUniformFloat('uSimilarity').set(_num(ck['similarity'], 0.25));
+      shader.getUniformFloat('uSmoothness').set(_num(ck['smoothness'], 0.1));
+      shader.getUniformFloat('uSpill').set(_num(ck['spill'], 0.4));
+      shader.getUniformFloat('uOpacity').set(opacity);
+      shader.setImageSampler(0, image);
+      canvas.drawRect(
+        drawRect,
         ui.Paint()
           ..shader = shader
           ..blendMode = blendMode,
@@ -527,27 +1129,22 @@ class ComposeCanvasRenderer {
     ui.Canvas canvas,
     ui.Image image,
     ui.Rect src,
-    ui.Rect dst,
-    Map ch, {
+    ui.Rect drawRect,
+    ui.Rect physDst,
+    Map<String, dynamic> ch, {
     required double opacity,
     required ui.BlendMode blendMode,
   }) {
     final shader = _chromaticGlitch!.fragmentShader();
     try {
-      shader.getUniformVec4('uDstRect').set(dst.left, dst.top, dst.width, dst.height);
-      shader.getUniformVec4('uSrcRect').set(
-        src.left / image.width,
-        src.top / image.height,
-        src.width / image.width,
-        src.height / image.height,
-      );
+      _setCommonRectUniforms(shader, image, src, physDst);
       shader.getUniformFloat('uShift').set(_num(ch['shift'], 0.008));
       shader.getUniformFloat('uGlitch').set(_num(ch['glitch'], 0.0));
       shader.getUniformFloat('uTime').set(_num(ch['time'], 0.0));
       shader.getUniformFloat('uOpacity').set(opacity);
       shader.setImageSampler(0, image);
       canvas.drawRect(
-        dst,
+        drawRect,
         ui.Paint()
           ..shader = shader
           ..blendMode = blendMode,
@@ -557,555 +1154,773 @@ class ComposeCanvasRenderer {
     }
   }
 
-  void _drawRRect(
-    ui.Canvas canvas,
-    Map<String, dynamic> op, {
-    required double sx,
-    required double sy,
-    required bool stroke,
-  }) {
-    final rect = _scaleRect(_readRect(op['rect']), sx, sy);
+  void _drawRect(ui.Canvas canvas, Map<String, dynamic> op) {
+    final rect = _readRect(op['rect']);
     if (rect == null) {
       return;
     }
-    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
-    if (opacity <= 0) {
+    final paint = _buildPaint(op, bounds: rect);
+    if (paint == null) {
       return;
     }
+    final shadow = _buildShadow(op);
+    if (shadow != null) {
+      canvas.drawRect(rect.shift(shadow.offset), shadow.paint);
+    }
+    canvas.drawRect(rect, paint);
+  }
+
+  void _drawRRect(ui.Canvas canvas, Map<String, dynamic> op) {
+    final rrect = _readRRect(op);
+    if (rrect == null) {
+      return;
+    }
+    final paint = _buildPaint(op, bounds: rrect.outerRect);
+    if (paint == null) {
+      return;
+    }
+    final shadow = _buildShadow(op);
+    if (shadow != null) {
+      canvas.drawRRect(rrect.shift(shadow.offset), shadow.paint);
+    }
+    canvas.drawRRect(rrect, paint);
+  }
+
+  void _drawOval(ui.Canvas canvas, Map<String, dynamic> op) {
+    final cx = _num(op['cx'], 0);
+    final cy = _num(op['cy'], 0);
+    final rx = _num(op['rx'], 0);
+    final ry = _num(op['ry'], rx);
+    if (rx <= 0 || ry <= 0) {
+      return;
+    }
+    final rect = ui.Rect.fromCenter(
+      center: ui.Offset(cx, cy),
+      width: rx * 2,
+      height: ry * 2,
+    );
+    final paint = _buildPaint(op, bounds: rect);
+    if (paint == null) {
+      return;
+    }
+    final shadow = _buildShadow(op);
+    if (shadow != null) {
+      canvas.drawOval(rect.shift(shadow.offset), shadow.paint);
+    }
+    canvas.drawOval(rect, paint);
+  }
+
+  void _drawLine(ui.Canvas canvas, Map<String, dynamic> op) {
+    final p1 = ui.Offset(_num(op['x1'], 0), _num(op['y1'], 0));
+    final p2 = ui.Offset(_num(op['x2'], 0), _num(op['y2'], 0));
+    final bounds = ui.Rect.fromPoints(p1, p2);
+    final paint = _buildPaint(
+      op,
+      defaultStroke: true,
+      defaultCap: ui.StrokeCap.round,
+      bounds: bounds,
+    );
+    if (paint == null) {
+      return;
+    }
+    final shadow = _buildShadow(op, stroke: true, strokeWidth: paint.strokeWidth);
+    if (shadow != null) {
+      canvas.drawLine(p1 + shadow.offset, p2 + shadow.offset, shadow.paint);
+    }
+    canvas.drawLine(p1, p2, paint);
+  }
+
+  void _drawPath(ui.Canvas canvas, Map<String, dynamic> op) {
+    var path = parseComposePath(op['path'], fillType: op['fillType']);
+    final trimStart = _num(op['trimStart'], 0.0);
+    final trimEnd = _num(op['trimEnd'], 1.0);
+    if (trimStart > 0.0001 || trimEnd < 0.9999) {
+      path = trimComposePath(path, trimStart, trimEnd);
+    }
+    final bounds = path.getBounds();
+    final paint = _buildPaint(op, bounds: bounds);
+    if (paint == null) {
+      return;
+    }
+    final shadow = _buildShadow(
+      op,
+      stroke: paint.style == ui.PaintingStyle.stroke,
+      strokeWidth: paint.strokeWidth,
+    );
+    if (shadow != null) {
+      canvas.drawPath(path.shift(shadow.offset), shadow.paint);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  void _drawParticles(ui.Canvas canvas, Map<String, dynamic> op) {
+    final raw = Float32List.fromList([for (final v in op['items'] as List) (v as num).toDouble()]);
+    if (raw.isEmpty) {
+      return;
+    }
+    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
+    if (opacity <= 0.0005) {
+      return;
+    }
+    final kind = op['kind'] ?? 'circle';
+    final circle = kind == 'circle';
+    final rect = kind == 'rect';
+    final fields = circle ? 3 : 4;
+    final stride = op['stride'] as int;
+    final count = math.min(raw.length ~/ stride, _maxParticlesPerOp);
     final color = _parseColor(op['color'], 0xFFFFFFFF);
+    final base = color.withAlpha((color.a * opacity * 255).round());
+    final lineWidth = _num(op['strokeWidth'], 2);
     final paint = ui.Paint()
       ..isAntiAlias = true
       ..blendMode = _parseBlendMode(op['blendMode'])
-      ..color = color.withAlpha(((color.a * opacity).clamp(0.0, 1.0) * 255).round());
-    if (stroke) {
-      paint
-        ..style = ui.PaintingStyle.stroke
-        ..strokeWidth = _num(op['strokeWidth'], 1) * sx;
-    } else {
-      paint.style = ui.PaintingStyle.fill;
-      final blur = _num(op['blur'], 0) * sx;
-      if (blur > 0.1) {
-        paint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, blur);
-      }
-    }
-    final radius = _num(op['radius'], 0) * sx;
-    canvas.drawRRect(
-      ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(radius)),
-      paint,
-    );
-  }
-
-  void _drawOval(
-    ui.Canvas canvas,
-    Map<String, dynamic> op, {
-    required double sx,
-    required double sy,
-    required bool stroke,
-  }) {
-    final cx = _num(op['cx'], 0) * sx;
-    final cy = _num(op['cy'], 0) * sy;
-    final rx = _num(op['rx'], 0) * sx;
-    final ry = _num(op['ry'], 0) * sy;
-    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
-    if (rx <= 0 || ry <= 0 || opacity <= 0) {
-      return;
-    }
-    final color = _parseColor(op['color'], 0xFFFFFFFF);
-    final paint = ui.Paint()
-      ..isAntiAlias = true
-      ..color = color.withAlpha(((color.a * opacity).clamp(0.0, 1.0) * 255).round());
-    if (stroke) {
-      paint
-        ..style = ui.PaintingStyle.stroke
-        ..strokeWidth = _num(op['strokeWidth'], 1) * sx;
-    } else {
-      final blur = _num(op['blur'], 0) * sx;
-      if (blur > 0.1) {
-        paint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, blur);
-      }
-    }
-    canvas.drawOval(
-      ui.Rect.fromCenter(center: ui.Offset(cx, cy), width: rx * 2, height: ry * 2),
-      paint,
-    );
-  }
-
-  void _drawLine(
-    ui.Canvas canvas,
-    Map<String, dynamic> op, {
-    required double sx,
-    required double sy,
-  }) {
-    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
-    if (opacity <= 0) {
-      return;
-    }
-    final color = _parseColor(op['color'], 0xFFFFFFFF);
-    final paint = ui.Paint()
-      ..isAntiAlias = true
-      ..strokeCap = ui.StrokeCap.round
-      ..blendMode = _parseBlendMode(op['blendMode'])
-      ..strokeWidth = _num(op['strokeWidth'], 1) * sx
-      ..color = color.withAlpha(((color.a * opacity).clamp(0.0, 1.0) * 255).round());
-    canvas.drawLine(
-      ui.Offset(_num(op['x1'], 0) * sx, _num(op['y1'], 0) * sy),
-      ui.Offset(_num(op['x2'], 0) * sx, _num(op['y2'], 0) * sy),
-      paint,
-    );
-  }
-
-  void _drawGlow(
-    ui.Canvas canvas,
-    Map<String, dynamic> op, {
-    required double sx,
-    required double sy,
-  }) {
-    final opacity = _num(op['opacity'], 0.4).clamp(0.0, 1.0);
-    if (opacity <= 0.001) {
-      return;
-    }
-    final cx = _num(op['cx'], 0) * sx;
-    final cy = _num(op['cy'], 0) * sy;
-    final w = _num(op['w'], 0) * sx;
-    final h = _num(op['h'], 0) * sy;
-    final radius = _num(op['radius'], 24) * sx;
-    final blur = _num(op['blur'], 26) * sx;
-    final color = _parseColor(op['color'], 0xFF8974FF);
-    final paint = ui.Paint()
-      ..isAntiAlias = true
-      ..color = color.withAlpha(((color.a * opacity).clamp(0.0, 1.0) * 255).round());
+      ..strokeCap = circle
+          ? ui.StrokeCap.round
+          : rect
+          ? ui.StrokeCap.butt
+          : _parseStrokeCap(op['strokeCap'], ui.StrokeCap.round);
+    final blur = _num(op['blur'], 0);
     if (blur > 0.1) {
       paint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, blur);
     }
-    canvas.drawRRect(
-      ui.RRect.fromRectAndRadius(
-        ui.Rect.fromCenter(center: ui.Offset(cx, cy), width: w, height: h),
-        ui.Radius.circular(radius),
-      ),
-      paint,
-    );
-  }
 
-  void _drawRimLight(
-    ui.Canvas canvas,
-    Map<String, dynamic> op, {
-    required double sx,
-    required double sy,
-  }) {
-    final rect = _scaleRect(_readRect(op['rect']), sx, sy);
-    if (rect == null) {
+    final mode = circle ? ui.PointMode.points : ui.PointMode.lines;
+    if (kind == 'line' && stride == 4 && raw.length == count * 4) {
+      paint
+        ..strokeWidth = lineWidth
+        ..color = base;
+      canvas.drawRawPoints(mode, raw, paint);
       return;
     }
+    // 仅合并相邻且同色同宽的粒子，保留半透明粒子的叠加顺序。
+    final points = Float32List(count * (circle ? 2 : 4));
+    var used = 0;
+    ui.Color? lastColor;
+    var lastWidth = 0.0;
+    void flush() {
+      if (used > 0) {
+        paint
+          ..strokeWidth = lastWidth
+          ..color = lastColor!;
+        canvas.drawRawPoints(
+          mode,
+          Float32List.sublistView(points, 0, used),
+          paint,
+        );
+        used = 0;
+      }
+    }
+
+    for (var i = 0; i < count; i++) {
+      final start = i * stride;
+      final x = raw[start];
+      final y = raw[start + 1];
+      final a = raw[start + 2];
+      final b = circle ? 0.0 : raw[start + 3];
+      final width = circle
+          ? 2 * a
+          : rect
+          ? b
+          : lineWidth;
+      if ((circle || rect) && (width <= 0 || a <= 0)) {
+        continue;
+      }
+      final tint = stride > fields
+          ? _particleColor(raw, start + fields, opacity)
+          : base;
+      if (tint != lastColor || width != lastWidth) {
+        flush();
+        lastColor = tint;
+        lastWidth = width;
+      }
+      points[used++] = x;
+      points[used++] = rect ? y + b / 2 : y;
+      if (!circle) {
+        points[used++] = rect ? x + a : a;
+        points[used++] = rect ? y + b / 2 : b;
+      }
+    }
+    flush();
+  }
+
+  void _drawVertices(ui.Canvas canvas, Map<String, dynamic> op) {
+    final rawPos = op['positions'];
+    if (rawPos is! List || rawPos.length < 6 || rawPos.length.isOdd) {
+      return;
+    }
+    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
+    if (opacity <= 0.0005) {
+      return;
+    }
+    final vertexCount = rawPos.length ~/ 2;
+    final positions = Float32List(rawPos.length);
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = double.negativeInfinity;
+    var maxY = double.negativeInfinity;
+    for (var i = 0; i < vertexCount; i++) {
+      final x = _num(rawPos[i * 2], 0);
+      final y = _num(rawPos[i * 2 + 1], 0);
+      positions[i * 2] = x;
+      positions[i * 2 + 1] = y;
+      if (x < minX) {
+        minX = x;
+      }
+      if (y < minY) {
+        minY = y;
+      }
+      if (x > maxX) {
+        maxX = x;
+      }
+      if (y > maxY) {
+        maxY = y;
+      }
+    }
+    Int32List? colors;
+    final rawColors = op['colors'];
+    if (rawColors is List && rawColors.length == vertexCount) {
+      colors = Int32List(vertexCount);
+      for (var i = 0; i < vertexCount; i++) {
+        final col = _parseColor(rawColors[i], 0xFFFFFFFF);
+        colors[i] = col
+            .withAlpha(((col.a * opacity).clamp(0.0, 1.0) * 255).round())
+            .toARGB32();
+      }
+    }
+    Uint16List? indices;
+    final rawIndices = op['indices'];
+    if (rawIndices is List && rawIndices.isNotEmpty) {
+      indices = Uint16List(rawIndices.length);
+      for (var i = 0; i < rawIndices.length; i++) {
+        indices[i] = _num(rawIndices[i], 0).round().clamp(0, vertexCount - 1);
+      }
+    }
+    final mode = switch (op['mode']) {
+      'triangleStrip' => ui.VertexMode.triangleStrip,
+      'triangleFan' => ui.VertexMode.triangleFan,
+      _ => ui.VertexMode.triangles,
+    };
+    final vertices = ui.Vertices.raw(
+      mode,
+      positions,
+      colors: colors,
+      indices: indices,
+    );
+    final bounds = ui.Rect.fromLTRB(minX, minY, maxX, maxY);
+    final paint = _buildPaint(op, bounds: bounds) ?? ui.Paint();
+    final vertexBlend = colors != null
+        ? ui.BlendMode.dst
+        : ui.BlendMode.src;
+    canvas.drawVertices(vertices, vertexBlend, paint);
+  }
+
+  void _drawText(ui.Canvas canvas, Map<String, dynamic> op) {
     final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
     if (opacity <= 0.001) {
       return;
     }
-    final centerX = rect.left + _num(op['centerX'], 0) * sx;
-    final spread = math.max(1.0, _num(op['spread'], 170) * sx);
-    final width = _num(op['width'], 3) * sx;
-    final radius = _num(op['radius'], 28) * sx;
-    final col = _parseColor(op['color'], 0xFFB3DDFF);
-    final a = (col.a * opacity).clamp(0.0, 1.0);
-    final shader = ui.Gradient.linear(
-      ui.Offset(centerX - spread * 2.2, rect.top),
-      ui.Offset(centerX + spread * 2.2, rect.top),
-      [
-        col.withAlpha(0),
-        col.withAlpha((a * 0.45 * 255).round()),
-        col.withAlpha((a * 255).round()),
-        col.withAlpha((a * 0.45 * 255).round()),
-        col.withAlpha(0),
-      ],
-      const [0.0, 0.30, 0.50, 0.70, 1.0],
-    );
-    final paint = ui.Paint()
-      ..style = ui.PaintingStyle.stroke
-      ..strokeWidth = width
-      ..isAntiAlias = true
-      ..shader = shader;
-    canvas.drawRRect(
-      ui.RRect.fromRectAndRadius(rect.deflate(width / 2), ui.Radius.circular(radius)),
-      paint,
-    );
-  }
-
-  void _drawTapRipple(
-    ui.Canvas canvas,
-    Map<String, dynamic> op, {
-    required double sx,
-    required double sy,
-  }) {
-    final u = _num(op['progress'], 0);
-    if (u <= 0 || u >= 1) {
+    final spans = _extractTextSpans(op);
+    if (spans.isEmpty) {
       return;
     }
-    final cx = _num(op['cx'], 0) * sx;
-    final cy = _num(op['cy'], 0) * sy;
-    final minR = _num(op['minRadius'], 17) * sx;
-    final maxR = _num(op['maxRadius'], 91) * sx;
-    final r = minR + (maxR - minR) * (1 - (1 - u) * (1 - u));
-    final fillColor = _parseColor(op['fillColor'], 0xFFA9CDFF);
-    final strokeColor = _parseColor(op['strokeColor'], 0xFFD8EAFF);
-    final fillAlpha = ((70 / 255) * (1 - u) * 255).round().clamp(0, 255);
-    final strokeAlpha = ((1 - u) * 255).round().clamp(0, 255);
-    canvas.drawCircle(
-      ui.Offset(cx, cy),
-      r,
-      ui.Paint()
-        ..isAntiAlias = true
-        ..color = fillColor.withAlpha(fillAlpha),
-    );
-    canvas.drawCircle(
-      ui.Offset(cx, cy),
-      r,
-      ui.Paint()
-        ..isAntiAlias = true
-        ..style = ui.PaintingStyle.stroke
-        ..strokeWidth = _num(op['strokeWidth'], 4) * sx
-        ..color = strokeColor.withAlpha(strokeAlpha),
-    );
-  }
-
-  void _drawText(
-    ui.Canvas canvas,
-    Map<String, dynamic> op, {
-    required double sx,
-    required double sy,
-  }) {
-    var text = op['text'] as String? ?? '';
-    final maxChars = op['maxChars'];
-    if (maxChars is num) {
-      final count = maxChars.floor();
-      if (count <= 0) {
-        return;
-      }
-      final runes = text.runes.toList();
-      if (count < runes.length) {
-        text = String.fromCharCodes(runes.take(count));
-      }
-    }
-    if (text.isEmpty) {
-      return;
-    }
-    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
-    if (opacity <= 0.001) {
-      return;
-    }
-    final fontSize = _num(op['fontSize'], 48) * sx;
+    final fontSize = _num(op['fontSize'], 48);
     final weight = _parseFontWeight(op['weight']);
     final family = _resolveFontFamily(op['fontFamily'] as String?);
     final align = _parseTextAlign(op['align']);
-    final maxWidth = _num(op['maxWidth'], 2000) * sx;
+    final hasExplicitMaxWidth = op['maxWidth'] is num;
+    final maxWidth = _num(op['maxWidth'], 4000);
     final lineHeight = op['lineHeight'] is num
         ? (op['lineHeight'] as num).toDouble()
         : null;
-    final color = _parseColor(op['color'], 0xFFFFFFFF);
-    final effColor = color.withAlpha(((color.a * opacity).clamp(0.0, 1.0) * 255).round());
+    final letterSpacing = op['letterSpacing'] is num
+        ? (op['letterSpacing'] as num).toDouble()
+        : null;
+    final maxLines = op['maxLines'] is num
+        ? (op['maxLines'] as num).round().clamp(1, 1000)
+        : null;
+    final ellipsis = op['ellipsis'] is String ? op['ellipsis'] as String : null;
+    final baseColor = _parseColor(op['color'], 0xFFFFFFFF);
+    final blendMode = _parseBlendMode(op['blendMode']);
+    final blur = _num(op['blur'], 0);
+    final colorMatrix = _parseColorMatrix(op['colorMatrix']);
+    final italic = op['italic'] == true;
 
-    final strokeWidth = _num(op['strokeWidth'], 0) * sx;
-    ui.Paragraph buildParagraph(ui.Paint? foreground) {
+    ui.Paragraph buildParagraph({
+      ui.Paint? overridePaint,
+      required bool applyBackgrounds,
+    }) {
       final pb = ui.ParagraphBuilder(
         ui.ParagraphStyle(
           textAlign: align,
           fontFamily: family,
           fontSize: fontSize,
           fontWeight: weight,
+          fontStyle: italic ? ui.FontStyle.italic : ui.FontStyle.normal,
           height: lineHeight,
+          maxLines: maxLines,
+          ellipsis: ellipsis,
         ),
       );
-      pb.pushStyle(
-        ui.TextStyle(
-          fontFamily: family,
-          fontFamilyFallback: _fontFallbacks,
-          fontSize: fontSize,
-          fontWeight: weight,
-          color: foreground == null ? effColor : null,
-          foreground: foreground,
-          height: lineHeight,
-        ),
-      );
-      pb.addText(text);
-      final p = pb.build();
-      p.layout(ui.ParagraphConstraints(width: maxWidth));
-      return p;
-    }
-
-    final fillPara = buildParagraph(null);
-    final measuredW = fillPara.maxIntrinsicWidth;
-    final measuredH = fillPara.height;
-    final anchorX = _num(op['anchorX'], 0);
-    final anchorY = _num(op['anchorY'], 0);
-    final x = _num(op['x'], 0) * sx - measuredW * anchorX;
-    final y = _num(op['y'], 0) * sy - measuredH * anchorY;
-
-    if (strokeWidth > 0) {
-      final strokeCol = _parseColor(op['strokeColor'], color.toARGB32());
-      final strokePaint = ui.Paint()
-        ..style = ui.PaintingStyle.stroke
-        ..strokeWidth = strokeWidth * 2
-        ..strokeJoin = ui.StrokeJoin.round
-        ..isAntiAlias = true
-        ..color = strokeCol.withAlpha(
-          ((strokeCol.a * opacity).clamp(0.0, 1.0) * 255).round(),
+      for (final span in spans) {
+        final spanColor = span.color ?? baseColor;
+        final effColor = spanColor.withAlpha(
+          ((spanColor.a * opacity).clamp(0.0, 1.0) * 255).round(),
         );
-      final strokePara = buildParagraph(strokePaint);
-      canvas.drawParagraph(strokePara, ui.Offset(x, y));
-      strokePara.dispose();
-    }
-    canvas.drawParagraph(fillPara, ui.Offset(x, y));
-    fillPara.dispose();
-  }
-
-  /// 渲染带金属光泽扫光 + 斜向刀光劈裂分离的标题（精准还原「姿势要帅」劈裂效果）。
-  void _drawSplitTitle(
-    ui.Canvas canvas,
-    Map<String, dynamic> op, {
-    required double sx,
-    required double sy,
-  }) {
-    final text = op['text'] as String? ?? '';
-    if (text.isEmpty) {
-      return;
-    }
-    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
-    if (opacity <= 0.001) {
-      return;
-    }
-    final cx = _num(op['cx'], 540) * sx;
-    final cy = _num(op['cy'], 945) * sy;
-    final fontSize = _num(op['fontSize'], 164) * sx;
-    final weight = _parseFontWeight(op['weight'] ?? 800);
-    final family = _resolveFontFamily(op['fontFamily'] as String?);
-    final slope = _num(op['slope'], 0.244);
-    final splitOffset = _num(op['splitOffset'], 0) * sx;
-    final sheenProgress = _num(op['sheenProgress'], -1.0);
-    final sheenStrength = _num(op['sheenStrength'], 0.0);
-    final shadowStrength = _num(op['shadowStrength'], 0.0).clamp(0.0, 1.0);
-    final strokeWidth = _num(op['strokeWidth'], 4) * sx;
-    final baseColor = _parseColor(op['color'], 0xFFF3F9FF);
-
-    ui.Paragraph makeParagraph(ui.Paint paint) {
-      final pb = ui.ParagraphBuilder(
-        ui.ParagraphStyle(
-          textAlign: ui.TextAlign.left,
-          fontFamily: family,
-          fontSize: fontSize,
-          fontWeight: weight,
-        ),
-      );
-      pb.pushStyle(
-        ui.TextStyle(
-          fontFamily: family,
-          fontFamilyFallback: _fontFallbacks,
-          fontSize: fontSize,
-          fontWeight: weight,
-          foreground: paint,
-        ),
-      );
-      pb.addText(text);
+        ui.Paint? bgPaint;
+        if (applyBackgrounds && span.backgroundColor != null) {
+          final bg = span.backgroundColor!;
+          bgPaint = ui.Paint()
+            ..color = bg.withAlpha(
+              ((bg.a * opacity).clamp(0.0, 1.0) * 255).round(),
+            );
+        }
+        pb.pushStyle(
+          ui.TextStyle(
+            fontFamily: span.fontFamily ?? family,
+            fontFamilyFallback: _fontFallbacks,
+            fontSize: span.fontSize ?? fontSize,
+            fontWeight: span.weight ?? weight,
+            fontStyle: (span.italic ?? italic)
+                ? ui.FontStyle.italic
+                : ui.FontStyle.normal,
+            color: overridePaint == null ? effColor : null,
+            foreground: overridePaint,
+            background: bgPaint,
+            height: lineHeight,
+            letterSpacing: span.letterSpacing ?? letterSpacing,
+          ),
+        );
+        pb.addText(span.text);
+        pb.pop();
+      }
       final para = pb.build();
-      para.layout(const ui.ParagraphConstraints(width: 4000));
+      para.layout(ui.ParagraphConstraints(width: maxWidth));
       return para;
     }
 
-    // 先测量精确包围尺寸
-    final probe = makeParagraph(ui.Paint()..color = baseColor);
-    final tw = probe.maxIntrinsicWidth;
-    final th = probe.height;
-    probe.dispose();
+    // 先测量精确排版包围盒，以便锚点对齐与 gradient(units:'bounds') 精确映射。
+    final probe = buildParagraph(overridePaint: null, applyBackgrounds: false);
+    final measuredW = (hasExplicitMaxWidth && align != ui.TextAlign.left)
+        ? maxWidth
+        : probe.longestLine;
+    final measuredH = probe.height;
+    final anchorX = _num(op['anchorX'], 0);
+    final anchorY = _num(op['anchorY'], 0);
+    final originX = _num(op['x'], 0) - measuredW * anchorX;
+    final originY = _num(op['y'], 0) - measuredH * anchorY;
+    final localTextBounds = ui.Rect.fromLTWH(0, 0, measuredW, measuredH);
 
-    final originX = cx - tw / 2;
-    final originY = cy - th / 2;
+    final needsCustomFillPaint = op['gradient'] is Map ||
+        blendMode != ui.BlendMode.srcOver ||
+        blur > 0.1 ||
+        colorMatrix != null;
 
-    // 构造从上到下微冷金属渐变 + 扫光高光
-    final topCol = baseColor.withAlpha((opacity * 255).round());
-    final botR = (baseColor.r * (1 - 0.22 * shadowStrength)).clamp(0.0, 1.0);
-    final botG = (baseColor.g * (1 - 0.22 * shadowStrength) + 7 / 255 * shadowStrength).clamp(0.0, 1.0);
-    final botB = (baseColor.b * (1 - 0.22 * shadowStrength) + 16 / 255 * shadowStrength).clamp(0.0, 1.0);
-    final botCol = ui.Color.from(alpha: opacity, red: botR, green: botG, blue: botB);
+    // 1. 可选文字投影
+    final shadow = _buildShadow(op);
+    if (shadow != null) {
+      final shadowPara = buildParagraph(
+        overridePaint: shadow.paint,
+        applyBackgrounds: false,
+      );
+      canvas.drawParagraph(
+        shadowPara,
+        ui.Offset(originX + shadow.offset.dx, originY + shadow.offset.dy),
+      );
+      shadowPara.dispose();
+    }
 
-    final fillShader = ui.Gradient.linear(
-      ui.Offset(originX, originY),
-      ui.Offset(originX, originY + th),
-      [topCol, botCol],
-    );
-
-    final fillPaint = ui.Paint()..shader = fillShader;
-    final strokePaint = strokeWidth > 0
-        ? (ui.Paint()
-          ..style = ui.PaintingStyle.stroke
-          ..strokeWidth = strokeWidth * 2
-          ..strokeJoin = ui.StrokeJoin.round
-          ..isAntiAlias = true
-          ..shader = fillShader)
-        : null;
-
-    // 扫光叠加画笔
-    ui.Paint? sheenPaint;
-    if (sheenStrength > 0.005 && sheenProgress > -0.6 && sheenProgress < 1.8) {
-      final sweepX = originX + tw * sheenProgress;
-      final halfW = math.max(20.0, tw * 0.22);
-      sheenPaint = ui.Paint()
-        ..blendMode = ui.BlendMode.plus
-        ..shader = ui.Gradient.linear(
-          ui.Offset(sweepX - halfW, originY - th * 0.3),
-          ui.Offset(sweepX + halfW, originY + th * 0.3),
-          [
-            const ui.Color(0x00FFFFFF),
-            ui.Color.fromARGB((sheenStrength * 0.45 * opacity * 255).round(), 220, 240, 255),
-            const ui.Color(0x00FFFFFF),
-          ],
-          const [0.0, 0.5, 1.0],
+    // 2. 可选描边（支持纯色或渐变）
+    final strokeWidth = _num(op['strokeWidth'], 0);
+    if (strokeWidth > 0) {
+      final strokeColor = _parseColor(op['strokeColor'], baseColor.toARGB32());
+      final strokePaint = ui.Paint()
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = strokeWidth * 2
+        ..strokeJoin = _parseStrokeJoin(op['strokeJoin'], ui.StrokeJoin.round)
+        ..strokeCap = _parseStrokeCap(op['strokeCap'], ui.StrokeCap.round)
+        ..isAntiAlias = true
+        ..blendMode = blendMode
+        ..color = strokeColor.withAlpha(
+          ((strokeColor.a * opacity).clamp(0.0, 1.0) * 255).round(),
         );
-    }
-
-    final fillPara = makeParagraph(fillPaint);
-    final strokePara = strokePaint != null ? makeParagraph(strokePaint) : null;
-    final sheenPara = sheenPaint != null ? makeParagraph(sheenPaint) : null;
-
-    try {
-      const extent = 4000.0;
-      for (final side in const [-1.0, 1.0]) {
-        canvas.save();
-        // 与 edit.py 一致：上/下半块沿对角线分离 (-side*offset, +side*offset)
-        canvas.translate(-side * splitOffset, side * splitOffset);
-
-        // 构造半平面裁剪多边形：axis = (y - cy) + slope * (x - cx); axis * side > 0
-        final xL = cx - extent;
-        final xR = cx + extent;
-        final yL = cy - slope * (xL - cx);
-        final yR = cy - slope * (xR - cx);
-        final farY = side > 0 ? cy + extent : cy - extent;
-        final clip = ui.Path()
-          ..moveTo(xL, yL)
-          ..lineTo(xR, yR)
-          ..lineTo(xR, farY)
-          ..lineTo(xL, farY)
-          ..close();
-        canvas.clipPath(clip);
-
-        if (strokePara != null) {
-          canvas.drawParagraph(strokePara, ui.Offset(originX, originY));
+      final strokeGrad = op['strokeGradient'] is Map
+          ? op['strokeGradient'] as Map
+          : (op['gradient'] is Map && op['strokeColor'] == null
+                ? op['gradient'] as Map
+                : null);
+      if (strokeGrad != null) {
+        final shader = _buildGradientShader(
+          strokeGrad,
+          opacity: opacity,
+          bounds: localTextBounds,
+          userSpaceOffset: ui.Offset(-originX, -originY),
+        );
+        if (shader != null) {
+          strokePaint.shader = shader;
         }
-        canvas.drawParagraph(fillPara, ui.Offset(originX, originY));
-        if (sheenPara != null) {
-          canvas.drawParagraph(sheenPara, ui.Offset(originX, originY));
-        }
-        canvas.restore();
       }
-    } finally {
-      fillPara.dispose();
-      strokePara?.dispose();
-      sheenPara?.dispose();
+      if (blur > 0.1) {
+        strokePaint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, blur);
+      }
+      if (colorMatrix != null) {
+        strokePaint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
+      }
+      final strokePara = buildParagraph(
+        overridePaint: strokePaint,
+        applyBackgrounds: false,
+      );
+      canvas.drawParagraph(strokePara, ui.Offset(originX, originY));
+      strokePara.dispose();
     }
-  }
 
-  /// 渲染斜向银蓝剑光 + 拖尾光带 + 飞溅火花 + 闪白高光（加法混合）。
-  void _drawEnergySlash(
-    ui.Canvas canvas,
-    Map<String, dynamic> op,
-    double w,
-    double h,
-  ) {
-    final strength = _num(op['strength'], 1.0);
-    final cut = _num(op['cut'], 0.0);
-    if (strength <= 0.001 && cut <= 0.001) {
+    // 3. 主填充文字
+    if (!needsCustomFillPaint) {
+      // 如果有 span 背景色需要重新 build，否则直接复用 probe
+      final hasSpanBg = spans.any((s) => s.backgroundColor != null);
+      if (hasSpanBg) {
+        probe.dispose();
+        final fillPara = buildParagraph(
+          overridePaint: null,
+          applyBackgrounds: true,
+        );
+        canvas.drawParagraph(fillPara, ui.Offset(originX, originY));
+        fillPara.dispose();
+      } else {
+        canvas.drawParagraph(probe, ui.Offset(originX, originY));
+        probe.dispose();
+      }
       return;
     }
-    final glintX = _num(op['glintX'], 0.5);
-    final slope = _num(op['slope'], 0.244);
-    final centerY = _num(op['centerY'], 0.492);
-    final haloColor = _parseColorRgb(
-      op['haloColor'],
-      const [65 / 255, 151 / 255, 255 / 255],
-    );
-    final coreColor = _parseColorRgb(
-      op['coreColor'],
-      const [250 / 255, 245 / 255, 234 / 255],
-    );
-    final flashColor = _parseColorRgb(
-      op['flashColor'],
-      const [213 / 255, 227 / 255, 245 / 255],
-    );
 
-    final shader = _energySlash!.fragmentShader();
-    try {
-      shader.getUniformVec2('uSize').set(w, h);
-      shader.getUniformFloat('uGlintX').set(glintX);
-      shader.getUniformFloat('uSlope').set(slope);
-      shader.getUniformFloat('uCenterY').set(centerY);
-      shader.getUniformFloat('uStrength').set(strength);
-      shader.getUniformFloat('uCut').set(cut);
-      shader.getUniformVec3('uHaloColor').set(
-        haloColor[0],
-        haloColor[1],
-        haloColor[2],
+    probe.dispose();
+    final fillPaint = ui.Paint()
+      ..isAntiAlias = true
+      ..blendMode = blendMode
+      ..color = baseColor.withAlpha(
+        ((baseColor.a * opacity).clamp(0.0, 1.0) * 255).round(),
       );
-      shader.getUniformVec3('uCoreColor').set(
-        coreColor[0],
-        coreColor[1],
-        coreColor[2],
+    if (op['gradient'] is Map) {
+      final shader = _buildGradientShader(
+        op['gradient'] as Map,
+        opacity: opacity,
+        bounds: localTextBounds,
+        userSpaceOffset: ui.Offset(-originX, -originY),
       );
-      shader.getUniformVec3('uFlashColor').set(
-        flashColor[0],
-        flashColor[1],
-        flashColor[2],
-      );
-      canvas.drawRect(
-        ui.Rect.fromLTWH(0, 0, w, h),
-        ui.Paint()
-          ..shader = shader
-          ..blendMode = ui.BlendMode.plus,
-      );
-    } finally {
-      shader.dispose();
-    }
-
-    // 确定性飞溅火星线条（复刻 edit.py 140 条抗锯齿火花）
-    final sparkTime = _num(op['sparkTime'], -1);
-    final sparkCount = _num(op['sparkCount'], 140).round().clamp(0, 300);
-    if (sparkTime > 0 && sparkCount > 0) {
-      final seed = _num(op['seed'], 197).round();
-      final rand = _DetRng(seed);
-      final sx = w / 540.0;
-      final sy = h / 960.0;
-      final cyRef = centerY * 960.0;
-      final sparkCol = _parseColorRgb(
-        op['sparkColor'],
-        const [0.66, 0.82, 1.0],
-      );
-      final paint = ui.Paint()
-        ..isAntiAlias = true
-        ..strokeCap = ui.StrokeCap.round
-        ..strokeWidth = math.max(1.2, 1.6 * sx)
-        ..blendMode = ui.BlendMode.plus;
-
-      for (var j = 0; j < sparkCount; j++) {
-        var x = rand.range(0, 540);
-        var y = cyRef - (x - 270) * slope;
-        final dx = rand.range(0, 5);
-        final dy = rand.normal() * 4;
-        final jitter = rand.range(-1, 2);
-        final bright = rand.range(80 / 255, 1.0);
-        final age = sparkTime - x * 0.021 - jitter;
-        if (age > 0 && age < 20) {
-          x += age * dx;
-          y += age * dy;
-          final fade = (1.0 - age / 20.0) * bright;
-          paint.color = ui.Color.from(
-            alpha: 1.0,
-            red: (sparkCol[0] * fade).clamp(0.0, 1.0),
-            green: (sparkCol[1] * fade).clamp(0.0, 1.0),
-            blue: (sparkCol[2] * fade).clamp(0.0, 1.0),
-          );
-          canvas.drawLine(
-            ui.Offset(x * sx, y * sy),
-            ui.Offset((x + dx * 1.4) * sx, (y + dy * 1.4) * sy),
-            paint,
-          );
-        }
+      if (shader != null) {
+        fillPaint.shader = shader;
       }
     }
+    if (blur > 0.1) {
+      fillPaint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, blur);
+    }
+    if (colorMatrix != null) {
+      fillPaint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
+    }
+    final fillPara = buildParagraph(
+      overridePaint: fillPaint,
+      applyBackgrounds: true,
+    );
+    canvas.drawParagraph(fillPara, ui.Offset(originX, originY));
+    fillPara.dispose();
+  }
+
+  List<_TextSpanSpec> _extractTextSpans(Map<String, dynamic> op) {
+    final maxCharsRaw = op['maxChars'];
+    int? remaining = maxCharsRaw is num ? maxCharsRaw.floor() : null;
+    if (remaining != null && remaining <= 0) {
+      return const [];
+    }
+
+    String clampRunes(String s) {
+      if (remaining == null) {
+        return s;
+      }
+      if (remaining! <= 0) {
+        return '';
+      }
+      final runes = s.runes.toList(growable: false);
+      if (runes.length <= remaining!) {
+        remaining = remaining! - runes.length;
+        return s;
+      }
+      final take = remaining!;
+      remaining = 0;
+      return String.fromCharCodes(runes.take(take));
+    }
+
+    final rawSpans = op['spans'];
+    if (rawSpans is List && rawSpans.isNotEmpty) {
+      final out = <_TextSpanSpec>[];
+      for (final item in rawSpans) {
+        if (item is! Map) {
+          continue;
+        }
+        final rawText = item['text']?.toString() ?? '';
+        final text = clampRunes(rawText);
+        if (text.isEmpty) {
+          continue;
+        }
+        out.add(
+          _TextSpanSpec(
+            text: text,
+            color: item['color'] != null
+                ? _parseColor(item['color'], 0xFFFFFFFF)
+                : null,
+            backgroundColor: item['backgroundColor'] != null
+                ? _parseColor(item['backgroundColor'], 0x00000000)
+                : null,
+            fontSize: item['fontSize'] is num
+                ? (item['fontSize'] as num).toDouble()
+                : null,
+            weight: item['weight'] != null
+                ? _parseFontWeight(item['weight'])
+                : null,
+            fontFamily: item['fontFamily'] is String
+                ? _resolveFontFamily(item['fontFamily'] as String)
+                : null,
+            italic: item['italic'] is bool ? item['italic'] as bool : null,
+            letterSpacing: item['letterSpacing'] is num
+                ? (item['letterSpacing'] as num).toDouble()
+                : null,
+          ),
+        );
+        if (remaining != null && remaining! <= 0) {
+          break;
+        }
+      }
+      return out;
+    }
+
+    final rawText = op['text'] as String? ?? '';
+    final text = clampRunes(rawText);
+    if (text.isEmpty) {
+      return const [];
+    }
+    return [_TextSpanSpec(text: text)];
+  }
+
+  ui.Paint? _buildPaint(
+    Map<String, dynamic> op, {
+    bool defaultStroke = false,
+    ui.StrokeCap defaultCap = ui.StrokeCap.butt,
+    ui.Rect? bounds,
+  }) {
+    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
+    if (opacity <= 0.0005) {
+      return null;
+    }
+    final isStroke = op['style'] == 'stroke' ||
+        (op['style'] == null && defaultStroke);
+    final color = _parseColor(op['color'], 0xFFFFFFFF);
+    final paint = ui.Paint()
+      ..isAntiAlias = true
+      ..style = isStroke ? ui.PaintingStyle.stroke : ui.PaintingStyle.fill
+      ..blendMode = _parseBlendMode(op['blendMode'])
+      ..color = color.withAlpha(
+        ((color.a * opacity).clamp(0.0, 1.0) * 255).round(),
+      );
+    if (isStroke) {
+      paint
+        ..strokeWidth = _num(op['strokeWidth'], 1)
+        ..strokeCap = _parseStrokeCap(op['strokeCap'], defaultCap)
+        ..strokeJoin = _parseStrokeJoin(op['strokeJoin'], ui.StrokeJoin.miter);
+      if (op['miterLimit'] is num) {
+        paint.strokeMiterLimit = _num(op['miterLimit'], 4);
+      }
+    }
+    if (op['gradient'] is Map) {
+      final shader = _buildGradientShader(
+        op['gradient'] as Map,
+        opacity: opacity,
+        bounds: bounds,
+      );
+      if (shader != null) {
+        paint.shader = shader;
+      }
+    }
+    final blur = _num(op['blur'], 0);
+    if (blur > 0.1) {
+      final blurStyle = switch (op['blurStyle']) {
+        'solid' => ui.BlurStyle.solid,
+        'outer' => ui.BlurStyle.outer,
+        'inner' => ui.BlurStyle.inner,
+        _ => ui.BlurStyle.normal,
+      };
+      paint.maskFilter = ui.MaskFilter.blur(blurStyle, blur);
+    }
+    final cm = _parseColorMatrix(op['colorMatrix']);
+    if (cm != null) {
+      paint.colorFilter = ui.ColorFilter.matrix(cm);
+    }
+    return paint;
+  }
+
+  _ShadowSpec? _buildShadow(
+    Map<String, dynamic> op, {
+    bool stroke = false,
+    double strokeWidth = 1,
+  }) {
+    final raw = op['shadow'];
+    if (raw is! Map) {
+      return null;
+    }
+    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
+    final col = _parseColor(raw['color'], 0x80000000);
+    final effAlpha = ((col.a * opacity).clamp(0.0, 1.0) * 255).round();
+    if (effAlpha <= 0) {
+      return null;
+    }
+    final blur = _num(raw['blur'], 12);
+    final paint = ui.Paint()
+      ..isAntiAlias = true
+      ..style = stroke ? ui.PaintingStyle.stroke : ui.PaintingStyle.fill
+      ..strokeWidth = strokeWidth
+      ..color = col.withAlpha(effAlpha);
+    if (blur > 0.1) {
+      paint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, blur);
+    }
+    return _ShadowSpec(
+      offset: ui.Offset(_num(raw['dx'], 0), _num(raw['dy'], 4)),
+      paint: paint,
+    );
+  }
+
+  ui.Shader? _buildGradientShader(
+    Map grad, {
+    required double opacity,
+    ui.Rect? bounds,
+    ui.Offset userSpaceOffset = ui.Offset.zero,
+  }) {
+    final rawColors = grad['colors'];
+    if (rawColors is! List || rawColors.length < 2) {
+      return null;
+    }
+    final colors = <ui.Color>[
+      for (final c in rawColors)
+        (() {
+          final parsed = _parseColor(c, 0xFFFFFFFF);
+          return parsed.withAlpha(
+            ((parsed.a * opacity).clamp(0.0, 1.0) * 255).round(),
+          );
+        })(),
+    ];
+    List<double>? stops;
+    final rawStops = grad['stops'];
+    if (rawStops is List && rawStops.length == colors.length) {
+      stops = [for (final s in rawStops) _num(s, 0.0)];
+    }
+    final tileMode = switch (grad['tileMode']) {
+      'repeated' => ui.TileMode.repeated,
+      'mirror' => ui.TileMode.mirror,
+      'decal' => ui.TileMode.decal,
+      _ => ui.TileMode.clamp,
+    };
+    final useBounds = grad['units'] == 'bounds' && bounds != null;
+
+    ui.Offset mapPoint(double x, double y) {
+      if (useBounds) {
+        return ui.Offset(
+          bounds.left + x * bounds.width,
+          bounds.top + y * bounds.height,
+        );
+      }
+      return ui.Offset(x + userSpaceOffset.dx, y + userSpaceOffset.dy);
+    }
+
+    final type = grad['type'] as String? ?? 'linear';
+    if (type == 'radial') {
+      final center = _parseVec2(grad['center'], const [0.5, 0.5]);
+      final rawRadius = _num(grad['radius'], useBounds ? 0.5 : 100);
+      final radius = useBounds
+          ? rawRadius * math.max(bounds.width, bounds.height)
+          : rawRadius;
+      ui.Offset? focal;
+      if (grad['focal'] is List) {
+        final f = _parseVec2(grad['focal'], center);
+        focal = mapPoint(f[0], f[1]);
+      }
+      final focalRadius = _num(grad['focalRadius'], 0);
+      return ui.Gradient.radial(
+        mapPoint(center[0], center[1]),
+        math.max(0.001, radius),
+        colors,
+        stops,
+        tileMode,
+        null,
+        focal,
+        focalRadius,
+      );
+    }
+    if (type == 'sweep') {
+      final center = _parseVec2(grad['center'], const [0.5, 0.5]);
+      return ui.Gradient.sweep(
+        mapPoint(center[0], center[1]),
+        colors,
+        stops,
+        tileMode,
+        _num(grad['startAngle'], 0.0),
+        _num(grad['endAngle'], math.pi * 2),
+      );
+    }
+    final from = _parseVec2(grad['from'], const [0.0, 0.0]);
+    final to = _parseVec2(
+      grad['to'],
+      useBounds ? const [1.0, 0.0] : const [100.0, 0.0],
+    );
+    return ui.Gradient.linear(
+      mapPoint(from[0], from[1]),
+      mapPoint(to[0], to[1]),
+      colors,
+      stops,
+      tileMode,
+    );
+  }
+
+  static ui.Color _particleColor(
+    Float32List items,
+    int offset,
+    double opacity,
+  ) => ui.Color.from(
+    red: items[offset].clamp(0.0, 1.0),
+    green: items[offset + 1].clamp(0.0, 1.0),
+    blue: items[offset + 2].clamp(0.0, 1.0),
+    alpha: (items[offset + 3] * opacity).clamp(0.0, 1.0),
+  );
+
+  static List<Map<String, dynamic>> _parseEffectsList(Object? raw) {
+    if (raw is! List || raw.isEmpty) {
+      return const [];
+    }
+    return [
+      for (final item in raw)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  static List<double>? _parseColorMatrix(Object? raw) {
+    if (raw is! List || raw.length != 20) {
+      return null;
+    }
+    return [for (var i = 0; i < 20; i++) _num(raw[i], 0.0)];
+  }
+
+  static ui.RRect? _readRRect(Map<String, dynamic> op) {
+    final rect = _readRect(op['rect']);
+    if (rect == null) {
+      return null;
+    }
+    final radii = op['radii'];
+    if (radii is List && radii.length == 4) {
+      return ui.RRect.fromRectAndCorners(
+        rect,
+        topLeft: ui.Radius.circular(_num(radii[0], 0)),
+        topRight: ui.Radius.circular(_num(radii[1], 0)),
+        bottomRight: ui.Radius.circular(_num(radii[2], 0)),
+        bottomLeft: ui.Radius.circular(_num(radii[3], 0)),
+      );
+    }
+    final r = _num(op['radius'], 0);
+    return ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(r));
   }
 
   static final List<String> _fontFallbacks = [
@@ -1152,16 +1967,55 @@ class ComposeCanvasRenderer {
   static ui.TextAlign _parseTextAlign(Object? raw) => switch (raw) {
     'center' => ui.TextAlign.center,
     'right' => ui.TextAlign.right,
+    'justify' => ui.TextAlign.justify,
     _ => ui.TextAlign.left,
   };
 
+  static ui.StrokeCap _parseStrokeCap(Object? raw, ui.StrokeCap fallback) =>
+      switch (raw) {
+        'butt' => ui.StrokeCap.butt,
+        'round' => ui.StrokeCap.round,
+        'square' => ui.StrokeCap.square,
+        _ => fallback,
+      };
+
+  static ui.StrokeJoin _parseStrokeJoin(Object? raw, ui.StrokeJoin fallback) =>
+      switch (raw) {
+        'miter' => ui.StrokeJoin.miter,
+        'round' => ui.StrokeJoin.round,
+        'bevel' => ui.StrokeJoin.bevel,
+        _ => fallback,
+      };
+
   static ui.BlendMode _parseBlendMode(Object? raw) => switch (raw) {
+    'clear' => ui.BlendMode.clear,
+    'src' => ui.BlendMode.src,
+    'dst' => ui.BlendMode.dst,
+    'srcOver' => ui.BlendMode.srcOver,
+    'dstOver' => ui.BlendMode.dstOver,
+    'srcIn' => ui.BlendMode.srcIn,
+    'dstIn' => ui.BlendMode.dstIn,
+    'srcOut' => ui.BlendMode.srcOut,
+    'dstOut' => ui.BlendMode.dstOut,
+    'srcATop' => ui.BlendMode.srcATop,
+    'dstATop' => ui.BlendMode.dstATop,
+    'xor' => ui.BlendMode.xor,
     'plus' => ui.BlendMode.plus,
     'screen' => ui.BlendMode.screen,
     'multiply' => ui.BlendMode.multiply,
     'overlay' => ui.BlendMode.overlay,
+    'darken' => ui.BlendMode.darken,
     'lighten' => ui.BlendMode.lighten,
-    'src' => ui.BlendMode.src,
+    'colorDodge' => ui.BlendMode.colorDodge,
+    'colorBurn' => ui.BlendMode.colorBurn,
+    'hardLight' => ui.BlendMode.hardLight,
+    'softLight' => ui.BlendMode.softLight,
+    'difference' => ui.BlendMode.difference,
+    'exclusion' => ui.BlendMode.exclusion,
+    'hue' => ui.BlendMode.hue,
+    'saturation' => ui.BlendMode.saturation,
+    'color' => ui.BlendMode.color,
+    'luminosity' => ui.BlendMode.luminosity,
     _ => ui.BlendMode.srcOver,
   };
 
@@ -1180,11 +2034,11 @@ class ComposeCanvasRenderer {
     return null;
   }
 
-  static ui.Rect? _scaleRect(ui.Rect? r, double sx, double sy) {
-    if (r == null) {
-      return null;
+  static List<double> _parseVec2(Object? raw, List<double> fallback) {
+    if (raw is List && raw.length >= 2) {
+      return [_num(raw[0], fallback[0]), _num(raw[1], fallback[1])];
     }
-    return ui.Rect.fromLTWH(r.left * sx, r.top * sy, r.width * sx, r.height * sy);
+    return fallback;
   }
 
   static List<double> _parseVec3(Object? raw, List<double> fallback) {
@@ -1203,7 +2057,6 @@ class ComposeCanvasRenderer {
       final a = _num(raw[0], fallback[0]);
       final b = _num(raw[1], fallback[1]);
       final c = _num(raw[2], fallback[2]);
-      // 自动兼容 [0..255] 与 [0..1] 两种写法
       if (a > 1.0 || b > 1.0 || c > 1.0) {
         return [a / 255.0, b / 255.0, c / 255.0];
       }
@@ -1224,7 +2077,14 @@ class ComposeCanvasRenderer {
       final s = raw.trim();
       if (s.startsWith('#')) {
         final hex = s.substring(1);
-        if (hex.length == 6) {
+        if (hex.length == 3) {
+          final r = int.tryParse('${hex[0]}${hex[0]}', radix: 16);
+          final g = int.tryParse('${hex[1]}${hex[1]}', radix: 16);
+          final b = int.tryParse('${hex[2]}${hex[2]}', radix: 16);
+          if (r != null && g != null && b != null) {
+            return ui.Color.fromARGB(255, r, g, b);
+          }
+        } else if (hex.length == 6) {
           final v = int.tryParse(hex, radix: 16);
           if (v != null) {
             return ui.Color(0xFF000000 | v);
@@ -1241,8 +2101,18 @@ class ComposeCanvasRenderer {
           final r = (double.tryParse(parts[0].trim()) ?? 255).round().clamp(0, 255);
           final g = (double.tryParse(parts[1].trim()) ?? 255).round().clamp(0, 255);
           final b = (double.tryParse(parts[2].trim()) ?? 255).round().clamp(0, 255);
-          final a = ((double.tryParse(parts[3].trim()) ?? 1.0) * 255).round().clamp(0, 255);
+          final a = ((double.tryParse(parts[3].trim()) ?? 1.0) * 255)
+              .round()
+              .clamp(0, 255);
           return ui.Color.fromARGB(a, r, g, b);
+        }
+      } else if (s.startsWith('rgb(') && s.endsWith(')')) {
+        final parts = s.substring(4, s.length - 1).split(',');
+        if (parts.length == 3) {
+          final r = (double.tryParse(parts[0].trim()) ?? 255).round().clamp(0, 255);
+          final g = (double.tryParse(parts[1].trim()) ?? 255).round().clamp(0, 255);
+          final b = (double.tryParse(parts[2].trim()) ?? 255).round().clamp(0, 255);
+          return ui.Color.fromARGB(255, r, g, b);
         }
       }
     }
@@ -1250,24 +2120,56 @@ class ComposeCanvasRenderer {
   }
 }
 
-class _DetRng {
-  _DetRng(int seed) : _state = (seed == 0 ? 1 : seed) & 0xFFFFFFFF;
-  int _state;
+class _CanvasTarget {
+  _CanvasTarget({
+    required this.canvas,
+    required this.recorder,
+    this.isOffscreenLayer = false,
+    this.offscreenRect,
+    this.offscreenEffects = const [],
+    this.offscreenOpacity = 1.0,
+    this.offscreenBlendMode = ui.BlendMode.srcOver,
+    this.offscreenBlur = 0.0,
+    this.offscreenColorMatrix,
+  });
 
-  double next() {
-    _state = (_state + 0x6D2B79F5) & 0xFFFFFFFF;
-    var t = _imul(_state ^ (_state >> 15), 1 | _state);
-    t = (t + _imul(t ^ (t >> 7), 61 | t)) ^ t;
-    return ((t ^ (t >> 14)) & 0xFFFFFFFF) / 4294967296.0;
-  }
+  final ui.Canvas canvas;
+  final ui.PictureRecorder recorder;
+  final List<bool> saveTransformMarks = [];
+  bool hasLocalTransform = false;
+  final bool isOffscreenLayer;
+  final ui.Rect? offscreenRect;
+  final List<Map<String, dynamic>> offscreenEffects;
+  final double offscreenOpacity;
+  final ui.BlendMode offscreenBlendMode;
+  final double offscreenBlur;
+  final List<double>? offscreenColorMatrix;
+}
 
-  double range(double a, double b) => a + (b - a) * next();
+class _ShadowSpec {
+  const _ShadowSpec({required this.offset, required this.paint});
+  final ui.Offset offset;
+  final ui.Paint paint;
+}
 
-  double normal() {
-    final u = math.max(1e-12, next());
-    final v = next();
-    return math.sqrt(-2.0 * math.log(u)) * math.cos(2.0 * math.pi * v);
-  }
+class _TextSpanSpec {
+  const _TextSpanSpec({
+    required this.text,
+    this.color,
+    this.backgroundColor,
+    this.fontSize,
+    this.weight,
+    this.fontFamily,
+    this.italic,
+    this.letterSpacing,
+  });
 
-  static int _imul(int a, int b) => (a * b) & 0xFFFFFFFF;
+  final String text;
+  final ui.Color? color;
+  final ui.Color? backgroundColor;
+  final double? fontSize;
+  final ui.FontWeight? weight;
+  final String? fontFamily;
+  final bool? italic;
+  final double? letterSpacing;
 }

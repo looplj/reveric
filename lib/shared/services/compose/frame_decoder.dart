@@ -242,6 +242,35 @@ class ComposeFrameDecoder {
     MediaCancellation cancellation,
   ) async {
     final proxy = File(p.join(tempDir.path, 'intra_proxy_${_batchSeq++}.mp4'));
+    if (Platform.isMacOS || Platform.isIOS) {
+      try {
+        await _executeDecode(
+          [
+            '-i',
+            source.path,
+            '-an',
+            '-vf',
+            'format=yuv420p',
+            '-c:v',
+            'h264_videotoolbox',
+            '-q:v',
+            '84',
+            '-allow_sw',
+            '1',
+            '-g',
+            '1',
+            proxy.path,
+          ],
+          cancellation,
+        );
+        return proxy;
+      } on MediaException catch (error) {
+        if (error.reason == MediaFailure.cancelled) {
+          rethrow;
+        }
+        // VideoToolbox 硬件编码不可用时平滑回退到 libx264。
+      }
+    }
     await _executeDecode(
       [
         '-i',
@@ -257,6 +286,8 @@ class ComposeFrameDecoder {
         '12',
         '-g',
         '1',
+        '-threads',
+        '0',
         proxy.path,
       ],
       cancellation,

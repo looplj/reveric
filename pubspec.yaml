@@ -187,6 +187,10 @@ flutter:
     - shaders/compose/energy_slash.frag
     - shaders/compose/luma_key.frag
     - shaders/compose/chromatic_glitch.frag
+    - shaders/compose/displacement.frag
+    - shaders/compose/radial_blur.frag
+    - shaders/compose/chroma_key.frag
+    - shaders/compose/bloom_glow.frag
   config:
     enable-windowing: true
 

@@ -18,10 +18,10 @@ float hash11(float p) {
   return fract(p);
 }
 
-vec3 sampleSrc(vec2 uv) {
+vec4 sampleSrc(vec2 uv) {
   vec2 c = clamp(uv, vec2(0.0), vec2(1.0));
   vec2 texUv = uSrcRect.xy + c * uSrcRect.zw;
-  return texture(uTexture, clamp(texUv, vec2(0.0005), vec2(0.9995))).rgb;
+  return texture(uTexture, clamp(texUv, vec2(0.0005), vec2(0.9995)));
 }
 
 void main() {
@@ -33,8 +33,9 @@ void main() {
       uv.x += (hash11(band * 3.1 + uTime) - 0.5) * uGlitch * 0.12;
     }
   }
-  float r = sampleSrc(uv + vec2(uShift, 0.0)).r;
-  float g = sampleSrc(uv).g;
-  float b = sampleSrc(uv - vec2(uShift, 0.0)).b;
-  fragColor = vec4(vec3(r, g, b) * uOpacity, uOpacity);
+  vec4 sr = sampleSrc(uv + vec2(uShift, 0.0));
+  vec4 sg = sampleSrc(uv);
+  vec4 sb = sampleSrc(uv - vec2(uShift, 0.0));
+  float a = max(sr.a, max(sg.a, sb.a)) * uOpacity;
+  fragColor = vec4(vec3(sr.r, sg.g, sb.b) * uOpacity, a);
 }

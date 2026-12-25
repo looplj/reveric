@@ -1,11 +1,12 @@
-// 职责: 构建代码合成沙箱的 JS 预置库（数学/缓动/样条插值/DrawList 构建器/音频编排器）。
+// 职责: 构建代码合成沙箱的 JS 预置库（Layer 1 绘图上下文、数学/物理/样条/矩阵工具与 Layer 2 纯 JS 动效标准库 std.*）。
 // 关联文件:
 //   lib/shared/services/compose/js_runtime.dart
 //   lib/shared/services/compose/draw_list.dart
+//   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/compose/spec.dart
 
 /// 注入到 QuickJS 的合成预置环境。
-/// 暴露纯数学/样条工具、`compose({...})` 注册入口和供宿主调用的 `__compose_*` 内部函数。
+/// 暴露数学/物理/样条/矩阵工具、Layer 1 `ctx` 原语、Layer 2 `std.*` 动效组件、`Sequence` 与 `compose({...})` 注册入口。
 const String composeJsPrelude = r'''
 (function (global) {
   'use strict';
@@ -26,17 +27,67 @@ const String composeJsPrelude = r'''
     return u * u * (3 - 2 * u);
   }
 
+  function easeInCubic(x, a, b) {
+    if (a !== undefined && b !== undefined) {
+      if (b === a) return x < a ? 0 : 1;
+      x = clamp((x - a) / (b - a), 0, 1);
+    } else {
+      x = clamp(x, 0, 1);
+    }
+    return x * x * x;
+  }
+
   function easeOutCubic(x, a, b) {
-    if (b === a) return x < a ? 0 : 1;
-    var u = clamp((x - a) / (b - a), 0, 1);
-    var inv = 1 - u;
+    if (a !== undefined && b !== undefined) {
+      if (b === a) return x < a ? 0 : 1;
+      x = clamp((x - a) / (b - a), 0, 1);
+    } else {
+      x = clamp(x, 0, 1);
+    }
+    var inv = 1 - x;
     return 1 - inv * inv * inv;
   }
 
   function easeInOutCubic(x, a, b) {
-    if (b === a) return x < a ? 0 : 1;
-    var u = clamp((x - a) / (b - a), 0, 1);
-    return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    if (a !== undefined && b !== undefined) {
+      if (b === a) return x < a ? 0 : 1;
+      x = clamp((x - a) / (b - a), 0, 1);
+    } else {
+      x = clamp(x, 0, 1);
+    }
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+
+  function easeOutQuart(u) {
+    u = clamp(u, 0, 1);
+    var inv = 1 - u;
+    return 1 - inv * inv * inv * inv;
+  }
+
+  function easeInOutQuart(u) {
+    u = clamp(u, 0, 1);
+    return u < 0.5 ? 8 * u * u * u * u : 1 - Math.pow(-2 * u + 2, 4) / 2;
+  }
+
+  function easeOutExpo(u) {
+    u = clamp(u, 0, 1);
+    return u >= 1 ? 1 : 1 - Math.pow(2, -10 * u);
+  }
+
+  function easeOutBack(u, overshoot) {
+    u = clamp(u, 0, 1);
+    var c1 = overshoot === undefined ? 1.70158 : overshoot;
+    var c3 = c1 + 1;
+    return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+  }
+
+  function easeOutBounce(u) {
+    u = clamp(u, 0, 1);
+    var n1 = 7.5625, d1 = 2.75;
+    if (u < 1 / d1) return n1 * u * u;
+    if (u < 2 / d1) return n1 * (u -= 1.5 / d1) * u + 0.75;
+    if (u < 2.5 / d1) return n1 * (u -= 2.25 / d1) * u + 0.9375;
+    return n1 * (u -= 2.625 / d1) * u + 0.984375;
   }
 
   function interp(x, xs, ys) {
@@ -55,7 +106,76 @@ const String composeJsPrelude = r'''
     return ys[lo] + (ys[hi] - ys[lo]) * t;
   }
 
-  // Exact Fritsch-Carlson monotone cubic PCHIP interpolator (matches scipy.interpolate.PchipInterpolator)
+  // Remotion-style piecewise interpolation with extrapolation and optional easing
+  function interpolate(value, inputRange, outputRange, opts) {
+    var n = Math.min(inputRange.length, outputRange.length);
+    if (n === 0) return 0;
+    if (n === 1) return outputRange[0];
+    var o = opts || {};
+    var exL = o.extrapolateLeft || o.extrapolate || 'extend';
+    var exR = o.extrapolateRight || o.extrapolate || 'extend';
+    var easing = typeof o.easing === 'function' ? o.easing : null;
+
+    var seg = 0;
+    if (value <= inputRange[0]) {
+      if (exL === 'clamp') return outputRange[0];
+      seg = 0;
+    } else if (value >= inputRange[n - 1]) {
+      if (exR === 'clamp') return outputRange[n - 1];
+      seg = n - 2;
+    } else {
+      var lo = 0, hi = n - 1;
+      while (hi - lo > 1) {
+        var mid = (lo + hi) >> 1;
+        if (inputRange[mid] <= value) lo = mid; else hi = mid;
+      }
+      seg = lo;
+    }
+    var span = inputRange[seg + 1] - inputRange[seg];
+    if (span === 0) return outputRange[seg];
+    var t = (value - inputRange[seg]) / span;
+    if (easing && t >= 0 && t <= 1) {
+      t = easing(t);
+    }
+    return outputRange[seg] + (outputRange[seg + 1] - outputRange[seg]) * t;
+  }
+
+  // Analytical damped harmonic oscillator spring (Remotion-compatible semantics)
+  function spring(opts) {
+    var o = opts || {};
+    var frame = (o.frame || 0) - (o.delay || 0);
+    var from = o.from === undefined ? 0 : o.from;
+    var to = o.to === undefined ? 1 : o.to;
+    if (frame <= 0) return from;
+    var fps = o.fps || 48;
+    var cfg = o.config || {};
+    var mass = Math.max(0.01, cfg.mass === undefined ? 1 : cfg.mass);
+    var stiffness = Math.max(0.01, cfg.stiffness === undefined ? 180 : cfg.stiffness);
+    var damping = Math.max(0.01, cfg.damping === undefined ? 18 : cfg.damping);
+    var t = frame / fps;
+    var w0 = Math.sqrt(stiffness / mass);
+    var zeta = damping / (2 * Math.sqrt(stiffness * mass));
+    var progress;
+    if (zeta < 1) {
+      var wd = w0 * Math.sqrt(1 - zeta * zeta);
+      progress = 1 - Math.exp(-zeta * w0 * t) * (
+        Math.cos(wd * t) + (zeta * w0 / wd) * Math.sin(wd * t)
+      );
+    } else if (Math.abs(zeta - 1) < 1e-5) {
+      progress = 1 - Math.exp(-w0 * t) * (1 + w0 * t);
+    } else {
+      var sq = Math.sqrt(zeta * zeta - 1);
+      var r1 = -w0 * (zeta - sq);
+      var r2 = -w0 * (zeta + sq);
+      progress = 1 - (r2 * Math.exp(r1 * t) - r1 * Math.exp(r2 * t)) / (r2 - r1);
+    }
+    if (cfg.overshootClamping) {
+      progress = clamp(progress, 0, 1);
+    }
+    return from + (to - from) * progress;
+  }
+
+  // Exact Fritsch-Carlson monotone cubic PCHIP interpolator
   function pchip(points) {
     var n = points.length;
     if (n === 0) return function () { return 0; };
@@ -92,7 +212,7 @@ const String composeJsPrelude = r'''
     return _buildHermiteEvaluator(xs, ys, d);
   }
 
-  // Exact clamped cubic spline (matches scipy.interpolate.CubicSpline(..., bc_type='clamped'))
+  // Exact clamped cubic spline
   function cubicSpline(points) {
     var n = points.length;
     if (n === 0) return function () { return 0; };
@@ -104,7 +224,6 @@ const String composeJsPrelude = r'''
     }
     var h = new Array(n - 1);
     for (var i = 0; i < n - 1; i++) h[i] = xs[i + 1] - xs[i];
-    // Solve tridiagonal system for second derivatives M (clamped: y'(x0)=0, y'(xn-1)=0)
     var a = new Array(n), b = new Array(n), c = new Array(n), rhs = new Array(n);
     b[0] = 2 * h[0];
     c[0] = h[0];
@@ -118,7 +237,6 @@ const String composeJsPrelude = r'''
     a[n - 1] = h[n - 2];
     b[n - 1] = 2 * h[n - 2];
     rhs[n - 1] = -6 * ((ys[n - 1] - ys[n - 2]) / h[n - 2]);
-    // Thomas algorithm
     for (var i = 1; i < n; i++) {
       var m = a[i] / b[i - 1];
       b[i] -= m * c[i - 1];
@@ -129,7 +247,6 @@ const String composeJsPrelude = r'''
     for (var i = n - 2; i >= 0; i--) {
       M[i] = (rhs[i] - c[i] * M[i + 1]) / b[i];
     }
-    // Convert to slopes d[i] at knots for fast evaluation
     var d = new Array(n);
     d[0] = 0;
     for (var i = 0; i < n - 1; i++) {
@@ -198,6 +315,138 @@ const String composeJsPrelude = r'''
     };
   }
 
+  // Column-major 4x4 matrix helpers for 2D/2.5D/3D perspective transforms
+  var mat4 = {
+    identity: function () {
+      return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+    },
+    multiply: function (a, b) {
+      var out = new Array(16);
+      for (var c = 0; c < 4; c++) {
+        for (var r = 0; r < 4; r++) {
+          out[c * 4 + r] =
+            a[0 * 4 + r] * b[c * 4 + 0] +
+            a[1 * 4 + r] * b[c * 4 + 1] +
+            a[2 * 4 + r] * b[c * 4 + 2] +
+            a[3 * 4 + r] * b[c * 4 + 3];
+        }
+      }
+      return out;
+    },
+    compose: function () {
+      var acc = mat4.identity();
+      for (var i = 0; i < arguments.length; i++) {
+        acc = mat4.multiply(acc, arguments[i]);
+      }
+      return acc;
+    },
+    translate: function (x, y, z) {
+      return [1,0,0,0, 0,1,0,0, 0,0,1,0, x || 0, y || 0, z || 0, 1];
+    },
+    scale: function (sx, sy, sz) {
+      return [sx,0,0,0, 0, sy === undefined ? sx : sy, 0,0, 0,0, sz === undefined ? 1 : sz, 0, 0,0,0,1];
+    },
+    perspective: function (distance) {
+      var d = distance === undefined ? 1000 : distance;
+      var p = d === 0 ? 0 : -1 / d;
+      return [1,0,0,0, 0,1,0,0, 0,0,1,p, 0,0,0,1];
+    },
+    rotateX: function (rad) {
+      var c = Math.cos(rad), s = Math.sin(rad);
+      return [1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1];
+    },
+    rotateY: function (rad) {
+      var c = Math.cos(rad), s = Math.sin(rad);
+      return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1];
+    },
+    rotateZ: function (rad) {
+      var c = Math.cos(rad), s = Math.sin(rad);
+      return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1];
+    },
+  };
+
+  // 4x5 ColorFilter matrix helpers (compatible with Flutter ColorFilter.matrix)
+  var colorMatrix = {
+    identity: function () {
+      return [1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0];
+    },
+    grayscale: function (amount) {
+      var a = amount === undefined ? 1 : clamp(amount, 0, 1);
+      var inv = 1 - a;
+      var r = 0.2126 * a, g = 0.7152 * a, b = 0.0722 * a;
+      return [
+        inv + r, g, b, 0, 0,
+        r, inv + g, b, 0, 0,
+        r, g, inv + b, 0, 0,
+        0, 0, 0, 1, 0,
+      ];
+    },
+    saturate: function (s) {
+      var inv = 1 - s;
+      var r = 0.2126 * inv, g = 0.7152 * inv, b = 0.0722 * inv;
+      return [
+        r + s, g, b, 0, 0,
+        r, g + s, b, 0, 0,
+        r, g, b + s, 0, 0,
+        0, 0, 0, 1, 0,
+      ];
+    },
+    brightness: function (bias) {
+      var b = (bias || 0) * 255;
+      return [1,0,0,0,b, 0,1,0,0,b, 0,0,1,0,b, 0,0,0,1,0];
+    },
+    contrast: function (c) {
+      var t = (1 - c) * 127.5;
+      return [c,0,0,0,t, 0,c,0,0,t, 0,0,c,0,t, 0,0,0,1,0];
+    },
+    sepia: function (amount) {
+      var a = amount === undefined ? 1 : clamp(amount, 0, 1);
+      var inv = 1 - a;
+      return [
+        inv + 0.393 * a, 0.769 * a, 0.189 * a, 0, 0,
+        0.349 * a, inv + 0.686 * a, 0.168 * a, 0, 0,
+        0.272 * a, 0.534 * a, inv + 0.131 * a, 0, 0,
+        0, 0, 0, 1, 0,
+      ];
+    },
+    invert: function (amount) {
+      var a = amount === undefined ? 1 : clamp(amount, 0, 1);
+      var s = 1 - 2 * a;
+      var t = 255 * a;
+      return [s,0,0,0,t, 0,s,0,0,t, 0,0,s,0,t, 0,0,0,1,0];
+    },
+  };
+
+  function parseHexRgb(hex, fallback) {
+    if (typeof hex !== 'string') return fallback || [255, 255, 255];
+    var s = hex.trim();
+    if (s.charAt(0) === '#') {
+      var h = s.slice(1);
+      if (h.length === 6) {
+        return [
+          parseInt(h.slice(0, 2), 16),
+          parseInt(h.slice(2, 4), 16),
+          parseInt(h.slice(4, 6), 16),
+        ];
+      }
+      if (h.length === 8) {
+        return [
+          parseInt(h.slice(2, 4), 16),
+          parseInt(h.slice(4, 6), 16),
+          parseInt(h.slice(6, 8), 16),
+        ];
+      }
+    }
+    return fallback || [255, 255, 255];
+  }
+
+  function rgbaStr(r, g, b, a) {
+    return 'rgba(' + Math.round(clamp(r, 0, 255)) + ',' +
+      Math.round(clamp(g, 0, 255)) + ',' +
+      Math.round(clamp(b, 0, 255)) + ',' +
+      clamp(a, 0, 1).toFixed(4) + ')';
+  }
+
   function copyRect(r) {
     if (!Array.isArray(r) || r.length !== 4) {
       invalid('rect', 'expected [x, y, width, height]');
@@ -205,16 +454,141 @@ const String composeJsPrelude = r'''
     return r.slice();
   }
 
-  function makeCtx() {
+  // Timeline Sequence helper (Remotion-style local time container)
+  function Sequence(ctx, opts, fn) {
+    var o = opts || {};
+    var from = o.from || 0;
+    var dur = o.durationInFrames;
+    var f = ctx.frame;
+    if (f < from) return false;
+    if (dur !== undefined && dur !== null && f >= from + dur) return false;
+    var localFrame = f - from;
+    var localT = localFrame / ctx.fps;
+    var progress = (dur && dur > 1) ? clamp(localFrame / (dur - 1), 0, 1) : 1;
+    ctx.save();
+    try {
+      fn(localFrame, localT, progress);
+    } finally {
+      ctx.restore();
+    }
+    return true;
+  }
+
+  function makeCtx(frame, cfg) {
     var ops = [];
-    return {
+    var ctx = {
       _ops: ops,
+      frame: frame,
+      fps: cfg.fps,
+      t: frame / cfg.fps,
+      width: cfg.width,
+      height: cfg.height,
+      durationFrames: cfg.durationFrames,
+
+      // ---- Layer 1: State & Transform Stack ----
       clear: function (color) {
         ops.push({ op: 'clear', color: color || '#000000' });
       },
-      ambientBg: function (opts) {
-        ops.push(Object.assign({ op: 'ambientBg' }, opts || {}));
+      save: function () { ops.push({ op: 'save' }); },
+      restore: function () { ops.push({ op: 'restore' }); },
+      translate: function (dx, dy) {
+        ops.push({ op: 'translate', dx: dx || 0, dy: dy || 0 });
       },
+      rotate: function (angle, cx, cy) {
+        var o = { op: 'rotate', angle: angle || 0 };
+        if (cx !== undefined) o.cx = cx;
+        if (cy !== undefined) o.cy = cy;
+        ops.push(o);
+      },
+      scale: function (sx, sy, cx, cy) {
+        var o = { op: 'scale', sx: sx === undefined ? 1 : sx, sy: sy === undefined ? sx : sy };
+        if (cx !== undefined) o.cx = cx;
+        if (cy !== undefined) o.cy = cy;
+        ops.push(o);
+      },
+      skew: function (sx, sy) {
+        ops.push({ op: 'skew', sx: sx || 0, sy: sy || 0 });
+      },
+      transform: function (matrix) {
+        ops.push({ op: 'transform', matrix: Array.prototype.slice.call(matrix) });
+      },
+
+      // ---- Layer 1: Clipping & Offscreen Compositing ----
+      clipRect: function (rect) {
+        ops.push({ op: 'clipRect', rect: copyRect(rect) });
+      },
+      clipRRect: function (rect, radius) {
+        var o = { op: 'clipRRect', rect: copyRect(rect) };
+        if (Array.isArray(radius)) o.radii = radius;
+        else o.radius = radius || 0;
+        ops.push(o);
+      },
+      clipPath: function (path, opts) {
+        ops.push(Object.assign({ op: 'clipPath', path: path }, opts || {}));
+      },
+      saveLayer: function (opts) {
+        var o = Object.assign({ op: 'saveLayer' }, opts || {});
+        if (o.rect) o.rect = copyRect(o.rect);
+        ops.push(o);
+      },
+
+      // ---- Layer 1: Shapes & Vector Paths ----
+      drawRect: function (rect, opts) {
+        ops.push(Object.assign({ op: 'drawRect', rect: copyRect(rect) }, opts || {}));
+      },
+      fillRect: function (rect, color, opts) {
+        ops.push(Object.assign({ op: 'drawRect', rect: copyRect(rect), style: 'fill', color: color || '#FFFFFF' }, opts || {}));
+      },
+      strokeRect: function (rect, color, strokeWidth, opts) {
+        ops.push(Object.assign({ op: 'drawRect', rect: copyRect(rect), style: 'stroke', color: color || '#FFFFFF', strokeWidth: strokeWidth || 1 }, opts || {}));
+      },
+      drawRRect: function (rect, radius, opts) {
+        var o = Object.assign({ op: 'drawRRect', rect: copyRect(rect) }, opts || {});
+        if (Array.isArray(radius)) o.radii = radius;
+        else o.radius = radius || 0;
+        ops.push(o);
+      },
+      fillRRect: function (rect, radius, color, opts) {
+        var o = Object.assign({ op: 'drawRRect', rect: copyRect(rect), style: 'fill', color: color || '#FFFFFF' }, opts || {});
+        if (Array.isArray(radius)) o.radii = radius;
+        else o.radius = radius || 0;
+        ops.push(o);
+      },
+      strokeRRect: function (rect, radius, color, strokeWidth, opts) {
+        var o = Object.assign({ op: 'drawRRect', rect: copyRect(rect), style: 'stroke', color: color || '#FFFFFF', strokeWidth: strokeWidth || 1 }, opts || {});
+        if (Array.isArray(radius)) o.radii = radius;
+        else o.radius = radius || 0;
+        ops.push(o);
+      },
+      drawOval: function (cx, cy, rx, ry, opts) {
+        ops.push(Object.assign({ op: 'drawOval', cx: cx, cy: cy, rx: rx, ry: ry === undefined ? rx : ry }, opts || {}));
+      },
+      fillOval: function (cx, cy, rx, ry, color, opts) {
+        ops.push(Object.assign({ op: 'drawOval', cx: cx, cy: cy, rx: rx, ry: ry, style: 'fill', color: color || '#FFFFFF' }, opts || {}));
+      },
+      strokeOval: function (cx, cy, rx, ry, color, strokeWidth, opts) {
+        ops.push(Object.assign({ op: 'drawOval', cx: cx, cy: cy, rx: rx, ry: ry, style: 'stroke', color: color || '#FFFFFF', strokeWidth: strokeWidth || 1 }, opts || {}));
+      },
+      drawLine: function (x1, y1, x2, y2, color, strokeWidth, opts) {
+        ops.push(Object.assign({
+          op: 'drawLine', x1: x1, y1: y1, x2: x2, y2: y2,
+          style: 'stroke', color: color || '#FFFFFF', strokeWidth: strokeWidth || 1,
+        }, opts || {}));
+      },
+      drawPath: function (path, opts) {
+        ops.push(Object.assign({ op: 'drawPath', path: path }, opts || {}));
+      },
+
+      // ---- Layer 1: Rich Text ----
+      drawText: function (textOrSpans, opts) {
+        if (Array.isArray(textOrSpans)) {
+          ops.push(Object.assign({ op: 'drawText', spans: textOrSpans }, opts || {}));
+        } else {
+          ops.push(Object.assign({ op: 'drawText', text: String(textOrSpans == null ? '' : textOrSpans) }, opts || {}));
+        }
+      },
+
+      // ---- Layer 1: Media, Shaders & Batch GPU Primitives ----
       drawVideo: function (source, timeSec, opts) {
         var o = Object.assign({ op: 'drawVideo', source: source, timeSec: timeSec || 0 }, opts || {});
         if (o.srcRect) o.srcRect = copyRect(o.srcRect);
@@ -227,68 +601,408 @@ const String composeJsPrelude = r'''
         if (o.dstRect) o.dstRect = copyRect(o.dstRect);
         ops.push(o);
       },
-      fillRRect: function (rect, radius, color, opts) {
-        ops.push(Object.assign({
-          op: 'fillRRect',
-          rect: copyRect(rect),
-          radius: radius || 0,
-          color: color || '#FFFFFF',
-        }, opts || {}));
+      drawShader: function (shaderName, opts) {
+        var o = Object.assign({ op: 'drawShader', shader: shaderName }, opts || {});
+        if (o.rect) o.rect = copyRect(o.rect);
+        ops.push(o);
       },
-      strokeRRect: function (rect, radius, color, strokeWidth, opts) {
-        ops.push(Object.assign({
-          op: 'strokeRRect',
-          rect: copyRect(rect),
-          radius: radius || 0,
-          color: color || '#FFFFFF',
-          strokeWidth: strokeWidth || 1,
-        }, opts || {}));
+      drawParticles: function (opts) {
+        if (!(opts.items instanceof Float32Array)) {
+          invalid('items', 'expected a flat Float32Array');
+        }
+        var base = !opts.kind || opts.kind === 'circle' ? 3 : 4;
+        if (opts.stride !== base && opts.stride !== base + 4) {
+          invalid('stride', 'invalid particle stride');
+        }
+        ops.push(Object.assign({ op: 'drawParticles' }, opts, {items: Array.from(opts.items)}));
       },
-      fillOval: function (cx, cy, rx, ry, color, opts) {
-        ops.push(Object.assign({
-          op: 'fillOval', cx: cx, cy: cy, rx: rx, ry: ry, color: color || '#FFFFFF',
-        }, opts || {}));
+      drawVertices: function (opts) {
+        ops.push(Object.assign({ op: 'drawVertices' }, opts || {}));
       },
-      strokeOval: function (cx, cy, rx, ry, color, strokeWidth, opts) {
-        ops.push(Object.assign({
-          op: 'strokeOval', cx: cx, cy: cy, rx: rx, ry: ry,
-          color: color || '#FFFFFF', strokeWidth: strokeWidth || 1,
-        }, opts || {}));
-      },
-      drawLine: function (x1, y1, x2, y2, color, strokeWidth, opts) {
-        ops.push(Object.assign({
-          op: 'drawLine', x1: x1, y1: y1, x2: x2, y2: y2,
-          color: color || '#FFFFFF', strokeWidth: strokeWidth || 1,
-        }, opts || {}));
-      },
-      glow: function (cx, cy, w, h, opts) {
-        ops.push(Object.assign({ op: 'glow', cx: cx, cy: cy, w: w, h: h }, opts || {}));
-      },
-      rimLight: function (rect, radius, opts) {
-        ops.push(Object.assign({ op: 'rimLight', rect: copyRect(rect), radius: radius || 0 }, opts || {}));
-      },
-      tapRipple: function (cx, cy, progress, opts) {
-        ops.push(Object.assign({ op: 'tapRipple', cx: cx, cy: cy, progress: progress }, opts || {}));
-      },
-      drawText: function (text, opts) {
-        ops.push(Object.assign({ op: 'drawText', text: String(text == null ? '' : text) }, opts || {}));
-      },
-      splitTitle: function (text, opts) {
-        ops.push(Object.assign({ op: 'splitTitle', text: String(text == null ? '' : text) }, opts || {}));
-      },
-      energySlash: function (opts) {
-        ops.push(Object.assign({ op: 'energySlash' }, opts || {}));
-      },
-      save: function () { ops.push({ op: 'save' }); },
-      restore: function () { ops.push({ op: 'restore' }); },
-      clipRRect: function (rect, radius) {
-        ops.push({ op: 'clipRRect', rect: copyRect(rect), radius: radius || 0 });
-      },
-      saveLayer: function (opts) {
-        ops.push(Object.assign({ op: 'saveLayer' }, opts || {}));
+
+      // ---- Convenience Timeline Helper ----
+      sequence: function (from, durationInFrames, fn) {
+        return Sequence(ctx, { from: from, durationInFrames: durationInFrames }, fn);
       },
     };
+    return ctx;
   }
+
+  // =========================================================================
+  // Layer 2: Pure JS Motion-Graphics Standard Library (`std.*`)
+  // Built 100% on top of Layer 1 orthogonal primitives — zero Dart coupling!
+  // =========================================================================
+  var std = {
+    ambientBg: function (ctx, opts) {
+      ctx.drawShader('proceduralBg', { params: opts || {} });
+    },
+
+    glow: function (ctx, cx, cy, w, h, opts) {
+      var o = opts || {};
+      var opacity = o.opacity === undefined ? 0.4 : o.opacity;
+      if (opacity <= 0.001) return;
+      ctx.drawRRect(
+        [cx - w / 2, cy - h / 2, w, h],
+        o.radius === undefined ? 24 : o.radius,
+        {
+          style: 'fill',
+          color: o.color || '#8974FF',
+          opacity: opacity,
+          blur: o.blur === undefined ? 26 : o.blur,
+          blendMode: o.blendMode || 'srcOver',
+        }
+      );
+    },
+
+    rimLight: function (ctx, rect, radius, opts) {
+      var r = copyRect(rect);
+      var o = opts || {};
+      var opacity = o.opacity === undefined ? 1 : clamp(o.opacity, 0, 1);
+      if (opacity <= 0.001) return;
+      var width = o.width === undefined ? 3 : o.width;
+      var spread = Math.max(1, o.spread === undefined ? 170 : o.spread);
+      var centerX = r[0] + (o.centerX || 0);
+      var rgb = parseHexRgb(o.color || '#B3DDFF', [179, 221, 255]);
+      var half = width / 2;
+      ctx.drawRRect(
+        [r[0] + half, r[1] + half, r[2] - width, r[3] - width],
+        radius || 0,
+        {
+          style: 'stroke',
+          strokeWidth: width,
+          gradient: {
+            type: 'linear',
+            from: [centerX - spread * 2.2, r[1]],
+            to: [centerX + spread * 2.2, r[1]],
+            colors: [
+              rgbaStr(rgb[0], rgb[1], rgb[2], 0),
+              rgbaStr(rgb[0], rgb[1], rgb[2], 0.45 * opacity),
+              rgbaStr(rgb[0], rgb[1], rgb[2], opacity),
+              rgbaStr(rgb[0], rgb[1], rgb[2], 0.45 * opacity),
+              rgbaStr(rgb[0], rgb[1], rgb[2], 0),
+            ],
+            stops: [0.0, 0.30, 0.50, 0.70, 1.0],
+          },
+        }
+      );
+    },
+
+    tapRipple: function (ctx, cx, cy, progress, opts) {
+      var u = progress || 0;
+      if (u <= 0 || u >= 1) return;
+      var o = opts || {};
+      var minR = o.minRadius === undefined ? 17 : o.minRadius;
+      var maxR = o.maxRadius === undefined ? 91 : o.maxRadius;
+      var r = minR + (maxR - minR) * (1 - (1 - u) * (1 - u));
+      ctx.fillOval(cx, cy, r, r, o.fillColor || '#A9CDFF', {
+        opacity: (70 / 255) * (1 - u),
+      });
+      ctx.strokeOval(cx, cy, r, r, o.strokeColor || '#D8EAFF', o.strokeWidth === undefined ? 4 : o.strokeWidth, {
+        opacity: 1 - u,
+      });
+    },
+
+    // Diagonal split metallic sheen title built from Layer 1 clipPath + gradient drawText
+    splitTitle: function (ctx, text, opts) {
+      if (!text) return;
+      var o = opts || {};
+      var opacity = o.opacity === undefined ? 1 : clamp(o.opacity, 0, 1);
+      if (opacity <= 0.001) return;
+      var cx = o.cx === undefined ? ctx.width / 2 : o.cx;
+      var cy = o.cy === undefined ? ctx.height / 2 : o.cy;
+      var fontSize = o.fontSize === undefined ? 164 : o.fontSize;
+      var weight = o.weight === undefined ? 800 : o.weight;
+      var slope = o.slope === undefined ? 0.244 : o.slope;
+      var splitOffset = o.splitOffset || 0;
+      var sheenProgress = o.sheenProgress === undefined ? -1 : o.sheenProgress;
+      var sheenStrength = o.sheenStrength || 0;
+      var shadowStrength = clamp(o.shadowStrength || 0, 0, 1);
+      var strokeWidth = o.strokeWidth === undefined ? 4 : o.strokeWidth;
+      var baseRgb = parseHexRgb(o.color || '#F3F9FF', [243, 249, 255]);
+      var topCol = rgbaStr(baseRgb[0], baseRgb[1], baseRgb[2], 1);
+      var botCol = rgbaStr(
+        baseRgb[0] * (1 - 0.22 * shadowStrength),
+        baseRgb[1] * (1 - 0.22 * shadowStrength) + 7 * shadowStrength,
+        baseRgb[2] * (1 - 0.22 * shadowStrength) + 16 * shadowStrength,
+        1
+      );
+      var metalGrad = {
+        type: 'linear',
+        units: 'bounds',
+        from: [0, 0],
+        to: [0, 1],
+        colors: [topCol, botCol],
+      };
+      var showSheen = sheenStrength > 0.005 && sheenProgress > -0.6 && sheenProgress < 1.8;
+      var sheenGrad = showSheen ? {
+        type: 'linear',
+        units: 'bounds',
+        from: [sheenProgress - 0.22, -0.3],
+        to: [sheenProgress + 0.22, 1.3],
+        colors: [
+          'rgba(220,240,255,0)',
+          rgbaStr(220, 240, 255, sheenStrength * 0.45),
+          'rgba(220,240,255,0)',
+        ],
+        stops: [0.0, 0.5, 1.0],
+      } : null;
+
+      var extent = Math.max(ctx.width, ctx.height) * 2.5;
+      var xL = cx - extent;
+      var xR = cx + extent;
+      var yL = cy - slope * (xL - cx);
+      var yR = cy - slope * (xR - cx);
+      var sides = [-1, 1];
+      for (var i = 0; i < 2; i++) {
+        var side = sides[i];
+        var farY = side > 0 ? cy + extent : cy - extent;
+        var clipD = 'M' + xL + ',' + yL + 'L' + xR + ',' + yR + 'L' + xR + ',' + farY + 'L' + xL + ',' + farY + 'Z';
+        ctx.save();
+        ctx.translate(-side * splitOffset, side * splitOffset);
+        ctx.clipPath(clipD);
+        ctx.drawText(text, {
+          x: cx,
+          y: cy,
+          anchorX: 0.5,
+          anchorY: 0.5,
+          fontSize: fontSize,
+          fontFamily: o.fontFamily,
+          weight: weight,
+          strokeWidth: strokeWidth,
+          gradient: metalGrad,
+          opacity: opacity,
+        });
+        if (sheenGrad) {
+          ctx.drawText(text, {
+            x: cx,
+            y: cy,
+            anchorX: 0.5,
+            anchorY: 0.5,
+            fontSize: fontSize,
+            fontFamily: o.fontFamily,
+            weight: weight,
+            blendMode: 'plus',
+            gradient: sheenGrad,
+            opacity: opacity,
+          });
+        }
+        ctx.restore();
+      }
+    },
+
+    // Additive GPU glint beam + JS-generated deterministic flying spark particles
+    energySlash: function (ctx, opts) {
+      var o = opts || {};
+      var strength = o.strength === undefined ? 1.0 : o.strength;
+      var cut = o.cut === undefined ? 0.0 : o.cut;
+      if (strength <= 0.001 && cut <= 0.001) return;
+      var slope = o.slope === undefined ? 0.244 : o.slope;
+      var centerY = o.centerY === undefined ? 0.492 : o.centerY;
+
+      ctx.drawShader('beamGlint', {
+        blendMode: 'plus',
+        params: {
+          glintX: o.glintX === undefined ? 0.5 : o.glintX,
+          slope: slope,
+          centerY: centerY,
+          strength: strength,
+          cut: cut,
+          haloColor: o.haloColor,
+          coreColor: o.coreColor,
+          flashColor: o.flashColor,
+        },
+      });
+
+      var sparkTime = o.sparkTime === undefined ? -1 : o.sparkTime;
+      var sparkCount = Math.min(300, Math.max(0, Math.round(o.sparkCount === undefined ? 140 : o.sparkCount)));
+      if (sparkTime > 0 && sparkCount > 0) {
+        var rand = rng(o.seed === undefined ? 197 : o.seed);
+        var sx = ctx.width / 540.0;
+        var sy = ctx.height / 960.0;
+        var cyRef = centerY * 960.0;
+        var sc = o.sparkColor ? parseHexRgb(o.sparkColor, [168, 209, 255]) : [168, 209, 255];
+        var sr = sc[0] / 255, sg = sc[1] / 255, sb = sc[2] / 255;
+        var items = new Float32Array(sparkCount * 8);
+        var used = 0;
+        for (var j = 0; j < sparkCount; j++) {
+          var x = rand.range(0, 540);
+          var y = cyRef - (x - 270) * slope;
+          var dx = rand.range(0, 5);
+          var dy = rand.normal() * 4;
+          var jitter = rand.range(-1, 2);
+          var bright = rand.range(80 / 255, 1.0);
+          var age = sparkTime - x * 0.021 - jitter;
+          if (age > 0 && age < 20) {
+            x += age * dx;
+            y += age * dy;
+            var fade = (1.0 - age / 20.0) * bright;
+            items[used++] = x * sx;
+            items[used++] = y * sy;
+            items[used++] = (x + dx * 1.4) * sx;
+            items[used++] = (y + dy * 1.4) * sy;
+            items[used++] = clamp(sr * fade, 0, 1);
+            items[used++] = clamp(sg * fade, 0, 1);
+            items[used++] = clamp(sb * fade, 0, 1);
+            items[used++] = 1;
+          }
+        }
+        if (used > 0) {
+          ctx.drawParticles({
+            kind: 'line',
+            stride: 8,
+            blendMode: 'plus',
+            strokeWidth: Math.max(1.2, 1.6 * sx),
+            items: items.subarray(0, used),
+          });
+        }
+      }
+    },
+
+    cameraShake: function (ctx, frame, opts, fn) {
+      var o = opts || {};
+      var intensity = o.intensity === undefined ? 12 : o.intensity;
+      var decay = o.decay === undefined ? 1 : clamp(o.decay, 0, 1);
+      var rot = o.rotation === undefined ? 0.012 : o.rotation;
+      var r = rng((o.seed || 77) + Math.floor(frame) * 31);
+      var dx = (r.next() * 2 - 1) * intensity * decay;
+      var dy = (r.next() * 2 - 1) * intensity * decay;
+      var ang = (r.next() * 2 - 1) * rot * decay;
+      ctx.save();
+      ctx.translate(dx, dy);
+      if (Math.abs(ang) > 1e-5) {
+        ctx.rotate(ang, ctx.width / 2, ctx.height / 2);
+      }
+      try {
+        fn();
+      } finally {
+        ctx.restore();
+      }
+    },
+
+    progressRing: function (ctx, cx, cy, radius, progress, opts) {
+      var o = opts || {};
+      var sw = o.strokeWidth || 12;
+      var u = clamp(progress || 0, 0, 1);
+      if (o.trackColor !== 'none') {
+        ctx.strokeOval(cx, cy, radius, radius, o.trackColor || 'rgba(255,255,255,0.16)', sw);
+      }
+      if (u > 0.001) {
+        // Circle path starting from 12 o'clock clockwise
+        var d = 'M' + cx + ',' + (cy - radius) +
+          'A' + radius + ',' + radius + ' 0 1 1 ' + cx + ',' + (cy + radius) +
+          'A' + radius + ',' + radius + ' 0 1 1 ' + cx + ',' + (cy - radius);
+        ctx.drawPath(d, {
+          style: 'stroke',
+          strokeWidth: sw,
+          strokeCap: o.strokeCap || 'round',
+          color: o.color || '#56B4FF',
+          gradient: o.gradient,
+          trimStart: 0,
+          trimEnd: u,
+          opacity: o.opacity === undefined ? 1 : o.opacity,
+          shadow: o.shadow,
+        });
+      }
+      if (o.label !== undefined && o.label !== null) {
+        ctx.drawText(String(o.label), {
+          x: cx,
+          y: cy,
+          anchorX: 0.5,
+          anchorY: 0.5,
+          fontSize: o.fontSize || radius * 0.45,
+          weight: o.weight || 700,
+          color: o.labelColor || '#FFFFFF',
+        });
+      }
+    },
+
+    cardFlip3D: function (ctx, cx, cy, progress, renderFront, renderBack, opts) {
+      var o = opts || {};
+      var u = clamp(progress || 0, 0, 1);
+      var angle = u * Math.PI;
+      var showBack = u >= 0.5;
+      var persp = o.perspective === undefined ? 1200 : o.perspective;
+      var m = mat4.compose(
+        mat4.translate(cx, cy, 0),
+        mat4.perspective(persp),
+        mat4.rotateY(showBack ? angle - Math.PI : angle),
+        mat4.translate(-cx, -cy, 0)
+      );
+      ctx.save();
+      ctx.transform(m);
+      try {
+        if (showBack) {
+          if (typeof renderBack === 'function') renderBack();
+        } else {
+          if (typeof renderFront === 'function') renderFront();
+        }
+      } finally {
+        ctx.restore();
+      }
+    },
+
+    barChart: function (ctx, rect, items, progress, opts) {
+      var r = copyRect(rect);
+      if (!items || items.length === 0) return;
+      var o = opts || {};
+      var u = clamp(progress === undefined ? 1 : progress, 0, 1);
+      var maxVal = o.maxValue || 0;
+      if (maxVal <= 0) {
+        for (var i = 0; i < items.length; i++) {
+          if (items[i].value > maxVal) maxVal = items[i].value;
+        }
+      }
+      if (maxVal <= 0) maxVal = 1;
+      var gap = o.gap === undefined ? 18 : o.gap;
+      var labelH = o.labelHeight === undefined ? 40 : o.labelHeight;
+      var plotH = Math.max(10, r[3] - labelH);
+      var barW = (r[2] - gap * (items.length - 1)) / items.length;
+      var radius = o.radius === undefined ? 12 : o.radius;
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var stagger = o.stagger ? clamp((u - i * o.stagger) / Math.max(0.1, 1 - items.length * o.stagger), 0, 1) : u;
+        var eased = easeOutCubic(stagger);
+        var bh = Math.max(2, (it.value / maxVal) * plotH * eased);
+        var bx = r[0] + i * (barW + gap);
+        var by = r[1] + plotH - bh;
+        ctx.drawRRect([bx, by, barW, bh], [radius, radius, 4, 4], {
+          color: it.color || o.color || '#58B6FF',
+          gradient: it.gradient || o.gradient,
+        });
+        if (it.label) {
+          ctx.drawText(it.label, {
+            x: bx + barW / 2,
+            y: r[1] + plotH + labelH * 0.55,
+            anchorX: 0.5,
+            anchorY: 0.5,
+            fontSize: o.labelFontSize || 24,
+            color: o.labelColor || '#D0D7E2',
+          });
+        }
+      }
+    },
+
+    calloutZoom: function (ctx, source, timeSec, opts) {
+      var o = opts || {};
+      var dst = copyRect(o.dstRect);
+      var radius = o.radius === undefined ? Math.min(dst[2], dst[3]) / 2 : o.radius;
+      if (o.shadow !== false) {
+        ctx.drawRRect(dst, radius, {
+          color: '#000000',
+          opacity: 0.45,
+          blur: o.shadowBlur || 24,
+        });
+      }
+      ctx.drawVideo(source, timeSec, {
+        srcRect: o.srcRect,
+        dstRect: dst,
+        radius: radius,
+        opacity: o.opacity === undefined ? 1 : o.opacity,
+        border: o.border || { color: '#FFFFFF', width: 4 },
+        effects: o.effects,
+      });
+    },
+  };
 
   function invalid(field, message) {
     var error = new TypeError(field + ': ' + message);
@@ -382,13 +1096,25 @@ const String composeJsPrelude = r'''
   global.clamp = clamp;
   global.mix = mix;
   global.smoothstep = smoothstep;
+  global.easeInCubic = easeInCubic;
   global.easeOutCubic = easeOutCubic;
   global.easeInOutCubic = easeInOutCubic;
+  global.easeOutQuart = easeOutQuart;
+  global.easeInOutQuart = easeInOutQuart;
+  global.easeOutExpo = easeOutExpo;
+  global.easeOutBack = easeOutBack;
+  global.easeOutBounce = easeOutBounce;
   global.interp = interp;
+  global.interpolate = interpolate;
+  global.spring = spring;
   global.pchip = pchip;
   global.cubicSpline = cubicSpline;
   global.hermiteSpline = hermiteSpline;
   global.rng = rng;
+  global.mat4 = mat4;
+  global.colorMatrix = colorMatrix;
+  global.Sequence = Sequence;
+  global.std = std;
   global.timeMap = timeMap;
   global.compose = compose;
 
@@ -413,11 +1139,12 @@ const String composeJsPrelude = r'''
       throw new Error('Script did not call compose({ config, renderFrame }).');
     }
     var frames = JSON.parse(framesJson);
-    var fps = registered.config.fps;
+    var cfg = registered.config;
+    var fps = cfg.fps;
     var out = new Array(frames.length);
     for (var i = 0; i < frames.length; i++) {
       var f = frames[i];
-      var ctx = makeCtx();
+      var ctx = makeCtx(f, cfg);
       registered.renderFrame(ctx, f, f / fps);
       out[i] = { frame: f, ops: ctx._ops };
     }

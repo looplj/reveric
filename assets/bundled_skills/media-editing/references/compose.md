@@ -6,7 +6,7 @@
 
 | subcommand | options 与说明 |
 |---|---|
-| `spec` | 可选 `topic`（默认 `core`，可选 `drawing`、`motion`、`shaders`、`audio`、`examples`）。查询内置 JS API 与内置着色器参数 |
+| `spec` | 可选 `topic`（默认 `core`，可选 `drawing`、`stdlib`、`motion`、`shaders`、`audio`、`examples`）。查询 Layer 1 正交原语、Layer 2 `std.*` 标准库与可组合 GPU 着色器参数 |
 | `list` | 分页查看当前作品已保存的合成脚本摘要。可选 `offset`、`limit` |
 | `read` | 必填 `compose_id`，可选 `revision`（默认最新版）。读取完整源码与诊断 |
 | `write` | 必填 `name`（1–60 字符）、完整 `source`（JS 代码）。修订已有脚本时同时传 `compose_id` 和当前 `expected_revision`。保存前自动校验配置、首尾帧 DrawList 与音频计划 |

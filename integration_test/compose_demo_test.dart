@@ -121,7 +121,7 @@ function renderOpening(ctx, f) {
     const w = (c.x2 - c.x) * z;
     const h = (c.y2 - c.y) * z;
     if (a > 0.02) {
-      ctx.glow(cx, cy, c.x2 - c.x, c.y2 - c.y, {
+      std.glow(ctx, cx, cy, c.x2 - c.x, c.y2 - c.y, {
         radius: 28, blur: 24, color: '#66bcff', opacity: 0.65 * a,
       });
     }
@@ -135,7 +135,7 @@ function renderOpening(ctx, f) {
     if (c.hasTap) {
       const u = clamp((f - 29 + 3) / 19);
       if (u > 0 && u < 1) {
-        ctx.tapRipple(cx, cy, u);
+        std.tapRipple(ctx, cx, cy, u);
       }
     }
   }
@@ -188,7 +188,7 @@ function renderTyping(ctx, f) {
   }
 
   // 卡片底部环境投影
-  ctx.glow(cx, cy + 33, 840 * z, 530 * z, {
+  std.glow(ctx, cx, cy + 33, 840 * z, 530 * z, {
     radius: 56 * z, blur: 60 * z, color: '#010104', opacity: a * 0.72,
   });
 
@@ -275,10 +275,10 @@ function renderTyping(ctx, f) {
 
   ctx.restore(); // end clipRRect
 
-  // 卡片边框与滑动扫光（rimLight）
+  // 卡片边框与滑动扫光（std.rimLight）
   ctx.strokeRRect([x0, y0, cardW, cardH], rad, '#686e7b', 2 * z);
   if (f > 82) {
-    ctx.rimLight([x0, y0, cardW, cardH], rad, {
+    std.rimLight(ctx, [x0, y0, cardW, cardH], rad, {
       centerX: (f - 86) * 9 * z,
       spread: 170 * z,
       color: '#b3ddff',
@@ -291,7 +291,7 @@ function renderTyping(ctx, f) {
   if (f < 236) {
     const uTap = clamp((f - 227 + 3) / 19);
     if (uTap > 0 && uTap < 1) {
-      ctx.tapRipple(cx + 371 * z, cy + (cardH / 2 - 79 * z), uTap);
+      std.tapRipple(ctx, cx + 371 * z, cy + (cardH / 2 - 79 * z), uTap);
     }
   }
 }
@@ -402,7 +402,7 @@ function renderTitleSlash(ctx, t) {
   const cut = Math.pow(clamp((t - 306) / 11), 2);
   const scaleGrow = 1 + (51 / 692) * easeOutCubic(t, 284, 311) + (520 / 692) * cut;
   const v = clamp((t - 284) / 7);
-  ctx.splitTitle('姿势要帅', {
+  std.splitTitle(ctx, '姿势要帅', {
     cx: 540,
     cy: 945,
     fontSize: 164 * scaleGrow,
@@ -419,7 +419,7 @@ function renderTitleSlash(ctx, t) {
   if (t >= 294) {
     const glintX = (-35 + 610 * smoothstep(t, 295, 309)) / 540.0;
     const strength = clamp((t - 295) / 8);
-    ctx.energySlash({
+    std.energySlash(ctx, {
       glintX: glintX,
       slope: 0.244,
       centerY: 472.5 / 960.0,
@@ -513,7 +513,7 @@ compose({
 
   renderFrame(ctx, frame, t) {
     if (frame < T0) {
-      ctx.ambientBg({ grain: 0.0038, seed: 3 });
+      std.ambientBg(ctx, { grain: 0.0038, seed: 3 });
       const f = Math.round(timing(Math.min(frame, 284)));
       if (f < 82) renderOpening(ctx, f);
       if (f >= 71 && f <= 249) renderTyping(ctx, f);
@@ -623,6 +623,101 @@ compose({
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('verify Layer 1 orthogonal primitives, new GPU shaders and Layer 2 stdlib', (
+    tester,
+  ) async {
+    const showcaseScript = r'''
+      compose({
+        config: { width: 540, height: 960, fps: 24, durationFrames: 48 },
+        renderFrame(ctx, frame, t) {
+          const p = frame / 47;
+          std.ambientBg(ctx, { grain: 0.003, seed: frame });
+
+          // 1. Rich multi-span text + shadow
+          ctx.drawText([
+            { text: "Layer 1 ", color: "#FFFFFF", weight: 800 },
+            { text: "× ", color: "#64D2FF", weight: 700 },
+            { text: "Layer 2", color: "#FFB86C", weight: 800, italic: true },
+          ], {
+            x: 270, y: 72, anchorX: 0.5, anchorY: 0.5, fontSize: 42,
+            shadow: { color: "rgba(0,0,0,0.6)", blur: 10, dx: 0, dy: 4 },
+          });
+
+          // 2. Progress ring (SVG path + trimEnd) & animated barChart
+          std.progressRing(ctx, 135, 220, 68, easeOutCubic(p), {
+            strokeWidth: 14,
+            label: Math.round(easeOutCubic(p) * 100) + "%",
+            gradient: {
+              type: "linear", units: "bounds", from: [0, 0], to: [1, 1],
+              colors: ["#56B4FF", "#A78BFA"],
+            },
+          });
+          std.barChart(ctx, [250, 150, 240, 145], [
+            { label: "Q1", value: 45, color: "#60A5FA" },
+            { label: "Q2", value: 78, color: "#818CF8" },
+            { label: "Q3", value: 100, color: "#34D399" },
+          ], p, { stagger: 0.12, labelFontSize: 20 });
+
+          // 3. 3D perspective card flip (mat4 + transform)
+          std.cardFlip3D(ctx, 270, 445, easeInOutCubic(p),
+            function () {
+              ctx.drawRRect([110, 365, 320, 160], 24, {
+                gradient: { type: "linear", units: "bounds", from: [0, 0], to: [1, 1], colors: ["#1E3A8A", "#3B82F6"] },
+                shadow: { color: "rgba(59,130,246,0.45)", blur: 24, dx: 0, dy: 8 },
+              });
+              ctx.drawText("FRONT 3D", { x: 270, y: 445, anchorX: 0.5, anchorY: 0.5, fontSize: 34, weight: 800 });
+            },
+            function () {
+              ctx.drawRRect([110, 365, 320, 160], 24, {
+                gradient: { type: "linear", units: "bounds", from: [0, 0], to: [1, 1], colors: ["#7C2D12", "#F97316"] },
+                shadow: { color: "rgba(249,115,22,0.45)", blur: 24, dx: 0, dy: 8 },
+              });
+              ctx.drawText("BACK 3D", { x: 270, y: 445, anchorX: 0.5, anchorY: 0.5, fontSize: 34, weight: 800 });
+            }
+          );
+
+          // 4. Offscreen saveLayer with GPU bloomGlow + displacement + radialBlur
+          ctx.saveLayer({
+            effects: [
+              { type: "bloomGlow", threshold: 0.55, intensity: 0.9, radius: 0.018 },
+              { type: "displacement", mode: "shockwave", center: [0.5, 0.72], radius: p * 0.45, width: 0.06, strength: 0.03 },
+              { type: "radialBlur", center: [0.5, 0.72], strength: 0.05 * Math.sin(p * Math.PI) },
+            ],
+          });
+          ctx.drawVertices({
+            mode: "triangles",
+            positions: [120, 720, 270, 580, 420, 720],
+            colors: ["#38BDF8", "#F472B6", "#FACC15"],
+          });
+          ctx.restore();
+
+          // 5. ChromaKey shader smoke on a green-background offscreen layer
+          ctx.saveLayer({
+            effects: [{ type: "chromaKey", keyColor: "#00FF00", similarity: 0.28, smoothness: 0.08, spill: 0.5 }],
+          });
+          ctx.fillRect([40, 760, 120, 70], "#00FF00");
+          ctx.fillOval(100, 795, 24, 24, "#F8FAFC");
+          ctx.restore();
+        },
+      });
+    ''';
+
+    final orchestrator = ComposeRenderOrchestrator();
+    final sheet = await orchestrator.renderFrames(
+      source: showcaseScript,
+      frameNumbers: const [0, 16, 32, 47],
+      resolveSources: (_) async => const {},
+    );
+    expect(sheet.jpeg.length, greaterThan(10000));
+    final outDir = Directory(
+      p.join(Directory.current.path, 'build', 'compose_demo'),
+    );
+    await outDir.create(recursive: true);
+    final file = File(p.join(outDir.path, 'primitives_sheet.jpg'));
+    await file.writeAsBytes(sheet.jpeg, flush: true);
+    expect(file.lengthSync(), greaterThan(10000));
+  });
+
   testWidgets('render target motion-graphics demo on real GPU via Compose engine', (
     tester,
   ) async {
@@ -643,13 +738,14 @@ void main() {
           compose({
             config: { width: 360, height: 640, fps: 24, durationFrames: 24 },
             renderFrame(ctx, frame, t) {
-              ctx.ambientBg({ grain: 0.004, seed: frame });
-              ctx.splitTitle("姿势要帅", {
+              std.ambientBg(ctx, { grain: 0.004, seed: frame });
+              std.progressRing(ctx, 180, 120, 44, t, { label: Math.round(t * 100) + "%" });
+              std.splitTitle(ctx, "姿势要帅", {
                 cx: 180, cy: 320, fontSize: 56, weight: 800,
                 splitOffset: frame > 12 ? (frame - 12) * 8 : 0,
                 sheenProgress: t, sheenStrength: 0.5,
               });
-              ctx.energySlash({
+              std.energySlash(ctx, {
                 glintX: t, slope: 0.244, centerY: 0.5,
                 strength: 1.0, cut: clamp((frame - 12) / 12), sparkTime: frame,
               });
