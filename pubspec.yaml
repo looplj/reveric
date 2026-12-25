@@ -33,7 +33,7 @@ dependencies:
   flutter:
     sdk: flutter
 
-  flutter_scene: 0.24.6
+  flutter_scene: 0.25.1
   fvp:
     path: third/fvp
   video_player: ^2.14.1

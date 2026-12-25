@@ -32,7 +32,7 @@ class PathViewport extends HookWidget {
       builder: (context, constraints) {
         final size = constraints.biggest;
         List<double>? point(Offset offset) {
-          final ray = camera.screenPointToRay(offset, size);
+          final ray = camera.offsetToRay(offset, size);
           if (ray.direction.y.abs() < 1e-6) {
             return null;
           }
@@ -46,7 +46,7 @@ class PathViewport extends HookWidget {
 
         PathHandle? hit(Offset offset) {
           for (final handle in editor.handles().reversed) {
-            final screen = camera.worldToScreen(
+            final screen = camera.worldToOffset(
               v.Vector3.array(handle.position),
               size,
             );
@@ -158,7 +158,7 @@ class _PathPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    Offset? project(List p) => camera.worldToScreen(
+    Offset? project(List p) => camera.worldToOffset(
       v.Vector3(
         (p[0] as num).toDouble(),
         (p[1] as num).toDouble(),

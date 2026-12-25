@@ -17,7 +17,7 @@ import 'package:reveric/shared/services/director/commands.dart';
 import 'package:reveric/shared/services/director/prop_library.dart';
 import 'package:reveric/shared/services/director/scene_builder.dart';
 
-Future<XFile> _transformedCube() async {
+Future<XFile> _transformedCube({bool firstFaceOnly = false}) async {
   final original = await rootBundle.load(
     'assets/director/models/props/cube.glb',
   );
@@ -25,6 +25,11 @@ Future<XFile> _transformedCube() async {
   final json = jsonDecode(
     utf8.decode(Uint8List.sublistView(original, 20, jsonEnd)),
   );
+  if (firstFaceOnly) {
+    // 只绘制 X = -0.5 的两个三角形，位置缓冲仍包含整个立方体。
+    final primitive = json['meshes'][0]['primitives'][0];
+    json['accessors'][primitive['indices']]['count'] = 6;
+  }
   json['nodes'] = [
     {
       'translation': [13, -15, 21],
@@ -79,12 +84,18 @@ void main() {
         );
         try {
           scene.apply(document, 0, document.defaultCameraId);
+          expect(scene.scene.findInvertedMeshes(), isEmpty);
           final bounds = scene.roots.values.single.combinedLocalBounds!;
           expect(bounds.min.storage, [-1, 0, -2]);
           expect(bounds.max.storage, [1, 3, 2]);
         } finally {
           scene.dispose();
         }
+        final face = await PropImportOrchestrator().run(
+          pick: () => _transformedCube(firstFaceOnly: true),
+          support: temp,
+        );
+        expect(face!.size, [0, 3, 4]);
       } finally {
         history.dispose();
         await temp.delete(recursive: true);

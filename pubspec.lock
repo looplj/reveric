@@ -216,6 +216,14 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "2.1.2"
+  brotli_fast:
+    dependency: transitive
+    description:
+      name: brotli_fast
+      sha256: "1acc8f2170c4582bd7dc475f2ff5a19971866915e26e5bb2f1318833897dd8fc"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "1.0.0"
   build:
     dependency: transitive
     description:
@@ -759,10 +767,10 @@ packages:
     dependency: transitive
     description:
       name: flutter_gpu_shaders
-      sha256: "1e8c5438c24e79629f5688c7b5dfd2b7cf09b36b443a806bc8c083cd8c04644a"
+      sha256: "7f01082ae88cd5eda3e3aa65335129c8c8838513d35788c229289e87e452c0c1"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.5.2"
+    version: "0.5.3"
   flutter_hooks:
     dependency: "direct main"
     description:
@@ -868,10 +876,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_scene
-      sha256: "12637c038aa46e10fcf4ff4b0d80f6b2f8ed98b25a74bbb6658bd646543b8609"
+      sha256: "193e49cd4e1b0c253813f52cf0f26e017c8a5b68b2f9b3c11dc6c3b92266010e"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.24.6"
+    version: "0.25.1"
   flutter_slidable:
     dependency: "direct main"
     description:
@@ -1681,10 +1689,34 @@ packages:
     dependency: transitive
     description:
       name: scene
-      sha256: "0a3758a7923701054886117b4a338928cc84ce71a638b4fe1a2fc52671052d27"
+      sha256: d32dcaf08e6f37043cf18176a139fe8f19c02fe288747d04caaf5e1ba43acf74
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.4.2"
+    version: "0.5.0"
+  scene3d:
+    dependency: transitive
+    description:
+      name: scene3d
+      sha256: "358a720aad3960eabe18959f3185249ab458078c68b737e1f686c12c1ede4fb8"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.25.0"
+  scene_core:
+    dependency: transitive
+    description:
+      name: scene_core
+      sha256: "87c2e93cd1c5ec522740299d813172992e2d3c7c350bc0e8313e429be7583b4a"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.25.0"
+  scene_text:
+    dependency: transitive
+    description:
+      name: scene_text
+      sha256: "78e1b5233c3a2621c4b2bf945d303f10cd13ee359733b6a6744251d46ad650e5"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.1.0"
   screen_retriever:
     dependency: transitive
     description:

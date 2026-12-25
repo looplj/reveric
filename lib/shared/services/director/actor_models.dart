@@ -12,7 +12,7 @@ import 'package:vector_math/vector_math.dart' as v;
 
 import 'package:reveric/shared/models/director/presets.dart';
 
-/// 角色几何 key → glb 资源。资源已离线反转三角形绕序，配合导演台的右手投影。
+/// 角色几何 key → glb 资源。
 const actorModelAssets = {
   'actor.male.v1': 'assets/director/models/quaternius-standard-male.glb',
   'actor.female.v1': 'assets/director/models/quaternius-standard-female.glb',
@@ -31,8 +31,6 @@ class ActorModels {
   static Future<void> _load() async {
     for (final entry in actorModelAssets.entries) {
       final model = await Node.fromGlbAsset(entry.value);
-      // 导入器为左手引擎套了 Z 翻转；文档与 glTF 同为右手系，去掉它。
-      model.localTransform = v.Matrix4.identity();
       // 人偶风格：隐藏眼睛与眉毛。
       for (final name in ['Eyes', 'Eyebrows']) {
         model.getChildByName(name)?.visible = false;

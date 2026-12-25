@@ -10,12 +10,17 @@ import 'package:reveric/shared/services/director/camera.dart';
 
 void main() {
   test('depth effects receive positive perspective clip planes', () {
-    final camera = DirectorCamera(fovNear: 0.05, fovFar: 200);
+    final camera = DirectorCamera(
+      position: Vector3.zero(),
+      target: Vector3(0, 0, -1),
+      fovNear: 0.05,
+      fovFar: 200,
+    );
     expect(camera.projection, isA<PerspectiveProjection>());
     final lens = camera.projection as PerspectiveProjection;
     expect(lens.near, 0.05);
     expect(lens.far, 200);
-    final matrix = lens.getProjectionMatrix(16 / 9);
+    final matrix = camera.getViewTransform(const Size2D(16, 9));
     for (final entry in [(0.05, 0.0), (200.0, 1.0)]) {
       final clip = matrix.transform(Vector4(0, 0, -entry.$1, 1));
       expect(clip.z / clip.w, closeTo(entry.$2, 1e-6));
@@ -28,9 +33,10 @@ void main() {
     );
     const size = Size(720, 1280);
     final point = Vector3(-0.8, 1.15, 0),
-        screen = camera.worldToScreen(point, size)!;
+        screen = camera.worldToOffset(point, size)!;
     expect(screen.dx, lessThan(360));
-    final ray = camera.screenPointToRay(screen, size),
+    expect(camera.worldToOffset(Vector3(0, 1, 6), size), isNull);
+    final ray = camera.offsetToRay(screen, size),
         direction = point - ray.origin;
     expect(
       direction.normalized().dot(ray.direction.normalized()),

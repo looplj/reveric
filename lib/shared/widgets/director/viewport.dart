@@ -6,6 +6,7 @@
 //   lib/shared/widgets/director/frame_content.dart
 //   lib/shared/widgets/director/prop_content.dart
 // 遵循的 Rules: .agents/rules/hooks.md
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -13,7 +14,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../../shared/theme/theme.dart';
-import 'package:flutter_scene/scene.dart';
+import 'package:flutter_scene/scene.dart' as scene;
 import 'package:vector_math/vector_math.dart' as v;
 
 import 'package:reveric/shared/models/director/document.dart';
@@ -119,7 +120,7 @@ class _LoadedDirectorViewport extends HookWidget {
   final DirectorSession session;
   final ViewState view;
   final bool preview;
-  final Map<String, Node> props;
+  final Map<String, scene.Node> props;
   const _LoadedDirectorViewport({
     required this.session,
     required this.view,
@@ -148,6 +149,16 @@ class _LoadedDirectorViewport extends HookWidget {
       [layout, view.output, props],
     );
     useEffect(() => builder.dispose, [builder]);
+    final controller = useMemoized(scene.SceneViewController.new);
+    useEffect(() {
+      // 静止视口不会随默认环境光的预过滤完成而重绘。视口卸载后 requestFrame 自动失效。
+      unawaited(
+        scene.Material.getDefaultEnvironmentMap().radianceComplete.then(
+          (_) => controller.requestFrame(),
+        ),
+      );
+      return null;
+    }, [controller]);
     final selectionColor = RevericTheme.colorsOf(context).accent;
     for (final entry in builder.roots.entries) {
       entry.value.highlightColor = !preview && entry.key == session.selected
@@ -241,7 +252,7 @@ class _LoadedDirectorViewport extends HookWidget {
                   if (session.readOnly) {
                     final cameraHit = overlay?.hitCamera(e.localPosition);
                     final hit = builder.scene.raycast(
-                      camera.screenPointToRay(e.localPosition, size),
+                      camera.offsetToRay(e.localPosition, size),
                     );
                     final id =
                         cameraHit ??
@@ -266,7 +277,7 @@ class _LoadedDirectorViewport extends HookWidget {
                     if (gesture.handle == null) {
                       final cameraHit = overlay?.hitCamera(e.localPosition);
                       final hit = builder.scene.raycast(
-                        camera.screenPointToRay(e.localPosition, size),
+                        camera.offsetToRay(e.localPosition, size),
                       );
                       id =
                           cameraHit ??
@@ -443,8 +454,9 @@ class _LoadedDirectorViewport extends HookWidget {
                             painter: DirectorGridPainter(camera, colors.border),
                           ),
                         ),
-                      SceneView(
+                      scene.SceneView(
                         builder.scene,
+                        controller: controller,
                         camera: camera,
                         autoTick: false,
                         pixelRatio: MediaQuery.devicePixelRatioOf(context),

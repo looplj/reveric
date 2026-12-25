@@ -33,13 +33,13 @@ class GizmoProjection {
     required this.mode,
   });
   v.Vector3 get center => position + v.Vector3(0, 0.04, 0);
-  Offset? get origin => camera.worldToScreen(center, size);
-  Offset? endpoint(GizmoHandle axis) => camera.worldToScreen(
+  Offset? get origin => camera.worldToOffset(center, size);
+  Offset? endpoint(GizmoHandle axis) => camera.worldToOffset(
     center +
         (axis == GizmoHandle.x ? v.Vector3(0.9, 0, 0) : v.Vector3(0, 0, 0.9)),
     size,
   );
-  Offset? ringPoint(double angle) => camera.worldToScreen(
+  Offset? ringPoint(double angle) => camera.worldToOffset(
     center + v.Vector3(math.sin(angle) * radius, 0, math.cos(angle) * radius),
     size,
   );

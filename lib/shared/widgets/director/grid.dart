@@ -28,8 +28,8 @@ class DirectorGridPainter extends CustomPainter {
       }
       final clippedA = da < near ? a + (b - a) * ((near - da) / (db - da)) : a;
       final clippedB = db < near ? b + (a - b) * ((near - db) / (da - db)) : b;
-      final p = camera.worldToScreen(clippedA, size);
-      final q = camera.worldToScreen(clippedB, size);
+      final p = camera.worldToOffset(clippedA, size);
+      final q = camera.worldToOffset(clippedB, size);
       if (p != null && q != null) {
         canvas.drawLine(p, q, pen);
       }

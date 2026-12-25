@@ -129,17 +129,10 @@ class _Geometry {
 }
 
 Mesh _upload(SetMesh batch) {
-  // 只改本次生成的索引，反向绕序以匹配导演台右手机位，保留向外法线。
-  final indices = batch.indices;
-  for (var i = 0; i < indices.length; i += 3) {
-    final b = indices[i + 1];
-    indices[i + 1] = indices[i + 2];
-    indices[i + 2] = b;
-  }
   final geometry = MeshGeometry.fromArrays(
     positions: batch.positions,
     normals: batch.normals,
-    indices: indices,
+    indices: batch.indices,
     retainCpuData: false,
   );
   double linear(int shift) {

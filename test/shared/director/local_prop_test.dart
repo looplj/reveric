@@ -123,6 +123,20 @@ void main() {
         (g) => g['accessors'][2]['componentType'] = 5122,
         (g) => g['accessors'][2]['normalized'] = true,
         (g) => g['accessors'][2]['byteOffset'] = 2,
+        (g) => g['meshes'][0]['primitives'][0]['indices'] = 3,
+        // 索引字节范围仍合法，但立方体引用了第 24 个顶点。
+        for (final type in [5121, 5123])
+          (g) {
+            g['accessors'][0]['count'] = 23;
+            g['accessors'][1]['count'] = 23;
+            g['accessors'][2]['componentType'] = type;
+            g['accessors'][2]['count'] = type == 5121 ? 72 : 36;
+          },
+        (g) {
+          // 按 uint32 读两个连续的 uint16，首个索引就超出了顶点范围。
+          g['accessors'][2]['componentType'] = 5125;
+          g['accessors'][2]['count'] = 18;
+        },
         (g) => g['bufferViews'][2]['byteOffset'] = 577,
         (g) => g['bufferViews'][2]['byteStride'] = 4,
         (g) => g['bufferViews'][0]['byteStride'] = 8,

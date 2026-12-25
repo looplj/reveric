@@ -22,8 +22,8 @@ void main() {
         target: Vector3(0, 2, 0),
       );
       const size = Size(800, 600), offset = Offset(40, 60);
-      final start = camera.worldToScreen(Vector3(0, 2, 0), size)! + offset;
-      final end = camera.worldToScreen(Vector3(1, 2, 1), size)! + offset;
+      final start = camera.worldToOffset(Vector3(0, 2, 0), size)! + offset;
+      final end = camera.worldToOffset(Vector3(1, 2, 1), size)! + offset;
       final gesture = ViewportGesture()
         ..camera = camera
         ..viewportSize = size

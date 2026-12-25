@@ -48,7 +48,7 @@ class StageOverlay {
       final center = p + forward * length;
       final corners = <Offset>[];
       for (final (sx, sy) in [(-1, 1), (1, 1), (1, -1), (-1, -1)]) {
-        final o = camera.worldToScreen(
+        final o = camera.worldToOffset(
           center +
               right * (sx * half * aspect * length) +
               up * (sy * half * length),
@@ -58,7 +58,7 @@ class StageOverlay {
           corners.add(o);
         }
       }
-      final origin = camera.worldToScreen(p, size);
+      final origin = camera.worldToOffset(p, size);
       if (origin == null || corners.length < 4) {
         continue;
       }
@@ -66,14 +66,14 @@ class StageOverlay {
           entry.key == selected &&
               c['orientation_mode'] == 'look_at' &&
               c['camera_target']['type'] != 'point'
-          ? camera.worldToScreen(t, size)
+          ? camera.worldToOffset(t, size)
           : null;
       cameras.add(CameraGlyph(entry.key, c['name'], origin, corners, look));
     }
     for (final o in sample.objects.where(
       (o) => o['kind'] == 'actor' && o['visible'] == true,
     )) {
-      final head = camera.worldToScreen(
+      final head = camera.worldToOffset(
         vec(boneWorldPoint(o, 'head', [0, 0.25, 0])),
         size,
       );
@@ -89,7 +89,7 @@ class StageOverlay {
       final first = keys.first['frame'] as int,
           last = keys.last['frame'] as int;
       for (var f = first; f <= last; f += 2) {
-        final p = camera.worldToScreen(
+        final p = camera.worldToOffset(
           vec(sampleTrack(path, f)) + v.Vector3(0, 0.02, 0),
           size,
         );
@@ -98,7 +98,7 @@ class StageOverlay {
         }
       }
       for (final k in keys) {
-        final p = camera.worldToScreen(
+        final p = camera.worldToOffset(
           vec(k['value']) + v.Vector3(0, 0.02, 0),
           size,
         );

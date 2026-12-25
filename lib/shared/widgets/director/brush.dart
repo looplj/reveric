@@ -61,7 +61,7 @@ class DirectorBrush extends HookWidget {
       if (!(Offset.zero & size).contains(offset)) {
         return null;
       }
-      final ray = camera.screenPointToRay(offset, size);
+      final ray = camera.offsetToRay(offset, size);
       if (ray.direction.y.abs() < 1e-6) {
         return null;
       }
@@ -268,7 +268,7 @@ class _Draft extends CustomPainter {
     var valid = 0;
     for (var i = 0; i <= segments; i++) {
       final a = i * math.pi * 2 / segments;
-      final projected = camera.worldToScreen(
+      final projected = camera.worldToOffset(
         v.Vector3(x + math.cos(a) * radius, 0, z + math.sin(a) * radius),
         size,
       );
@@ -303,7 +303,7 @@ class _Draft extends CustomPainter {
     final radius = _reticleRadius(kind);
     if (hover case final h? when points.isEmpty) {
       _drawGroundRing(canvas, size, h[0], h[1], radius, accent);
-      final center = camera.worldToScreen(v.Vector3(h[0], 0, h[1]), size);
+      final center = camera.worldToOffset(v.Vector3(h[0], 0, h[1]), size);
       if (center != null) {
         canvas.drawCircle(center, 3.5, Paint()..color = accent);
       }
@@ -313,7 +313,7 @@ class _Draft extends CustomPainter {
     }
     final projected = <Offset>[];
     for (final p in points) {
-      final screen = camera.worldToScreen(v.Vector3(p[0], 0, p[1]), size);
+      final screen = camera.worldToOffset(v.Vector3(p[0], 0, p[1]), size);
       if (screen != null) {
         projected.add(screen);
       }
@@ -346,7 +346,7 @@ class _Draft extends CustomPainter {
           accent,
           fillAlpha: 0.16,
         );
-        final screen = camera.worldToScreen(v.Vector3(x, 0, z), size);
+        final screen = camera.worldToOffset(v.Vector3(x, 0, z), size);
         if (screen != null) {
           canvas.drawCircle(screen, 4, dotPaint);
         }

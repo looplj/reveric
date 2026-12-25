@@ -37,6 +37,8 @@ class DirectorRenderer implements FrameRenderer {
     String cameraId,
   ) async {
     await Scene.initializeStaticResources();
+    // 默认环境光分帧预过滤，导出前等待完成，保证回到同一帧时反射一致。
+    await Material.getDefaultEnvironmentMap().radianceComplete;
     await ActorModels.load();
     final layout = SceneBuilder.layoutOf(document);
     if (_identity != layout) {

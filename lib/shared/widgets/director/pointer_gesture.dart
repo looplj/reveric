@@ -29,7 +29,7 @@ class ViewportGesture {
 
   /// 在对象当前高度的水平面上求交，旋转环再抬高 0.04 米。
   v.Vector3? planePoint(Offset global, {bool ring = false}) {
-    final ray = camera!.screenPointToRay(global - originGlobal!, viewportSize!);
+    final ray = camera!.offsetToRay(global - originGlobal!, viewportSize!);
     if (ray.direction.y.abs() < 1e-6) {
       return null;
     }

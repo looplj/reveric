@@ -1,13 +1,16 @@
-// 职责: 用真实 GPU 验证室内背景、局部灯、发光材质和随骨骼运动的武器。
+// 职责: 用真实 GPU 验证静帧重绘、室内背景、局部灯、发光材质和随骨骼运动的武器。
 // 关联文件:
 //   lib/shared/services/director/renderer.dart
 //   lib/shared/services/director/background_image.dart
 //   lib/shared/services/director/scene_builder.dart
+//   lib/shared/widgets/director/viewport.dart
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_scene/scene.dart' as scene;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
@@ -18,6 +21,9 @@ import 'package:reveric/shared/services/director/commands.dart';
 import 'package:reveric/shared/services/director/prop_models.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
 import 'package:reveric/shared/services/director/scene_builder.dart';
+import 'package:reveric/shared/services/director/session.dart';
+import 'package:reveric/shared/theme/theme.dart';
+import 'package:reveric/shared/widgets/director/viewport.dart';
 import 'package:vector_math/vector_math.dart' as v;
 
 Future<Uint8List> _pixels(Uint8List bytes) async {
@@ -35,6 +41,49 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
   tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
+
+  // 首次打开时默认环境光仍在分帧预过滤，必须先于离屏导出测试运行。
+  testWidgets(
+    'idle viewport repaints when the default environment finishes filtering',
+    (tester) async {
+      await tester.runAsync(scene.Scene.initializeStaticResources);
+      final session = DirectorSession(DirectorDocument.blank('Studio'));
+      final view = ViewState()..output = true;
+      try {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: RevericTheme(
+              data: RevericThemeData.reveric,
+              child: RepaintBoundary(
+                child: DirectorViewport(session: session, view: view),
+              ),
+            ),
+          ),
+        );
+        final viewport = tester.widget<scene.SceneView>(
+          find.byType(scene.SceneView),
+        );
+        final stats = viewport.scene!.renderStats;
+        final first = stats.frameCount;
+        expect(first, greaterThan(0));
+        await tester.runAsync(
+          () => scene.Material.getDefaultEnvironmentMap().radianceComplete,
+        );
+        await tester.pump();
+        expect(stats.frameCount, greaterThan(first));
+        final settled = stats.frameCount;
+        await tester.pump();
+        expect(stats.frameCount, settled);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        view.dispose();
+        session.dispose();
+      }
+    },
+    semanticsEnabled: false,
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
   testWidgets(
     'studio lights, image and held props reach GPU output',
@@ -203,6 +252,7 @@ void main() {
                     );
                   }
                 }
+                expect(scene.scene.findInvertedMeshes(), isEmpty);
                 await draw(doc, geometry);
               } finally {
                 scene.dispose();

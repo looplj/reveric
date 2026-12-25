@@ -1,4 +1,4 @@
-// 职责: 验证静态 GLB，按实际场景变换测量本机道具并将网格转至导演台坐标系。
+// 职责: 验证并加载静态 GLB，按实际场景变换测量本机道具并将底面居中。
 // 关联文件:
 //   lib/shared/services/director/prop_models.dart
 //   lib/shared/services/director/prop_library.dart
@@ -17,8 +17,6 @@ typedef DecodedProp = ({Node model, List<double> size});
 
 Future<DecodedProp> decodePropGlb(Uint8List bytes, {bool local = false}) async {
   validatePropGlb(bytes, local: local);
-  final low = v.Vector3.all(double.infinity);
-  final high = v.Vector3.all(double.negativeInfinity);
   final model = await Node.fromGlbBytes(
     bytes,
     maxTextureSize: 2048,
@@ -33,61 +31,50 @@ Future<DecodedProp> decodePropGlb(Uint8List bytes, {bool local = false}) async {
           }
         : null,
   );
-  model.localTransform = v.Matrix4.identity();
-  void reverse(Node node) {
-    for (final primitive in node.mesh?.primitives ?? <MeshPrimitive>[]) {
+  if (!local) {
+    return (model: model, size: const <double>[]);
+  }
+
+  final low = v.Vector3.all(double.infinity);
+  final high = v.Vector3.all(double.negativeInfinity);
+  final point = v.Vector3.zero();
+  for (final node in model.meshNodes) {
+    final transform = node.globalTransform;
+    for (final primitive in node.mesh!.primitives) {
       final geometry = primitive.geometry;
-      // GLB 导入器返回 UnskinnedGeometry；MeshGeometry 只是其程序化子类。
       if (geometry is! UnskinnedGeometry || !geometry.isReadable) {
         throw StateError('unsupported_prop_geometry');
       }
       final mesh = geometry.extractMeshData();
-      final indices = mesh.indices == null
-          ? List.generate(mesh.positions.length ~/ 3, (i) => i)
-          : List<int>.from(mesh.indices!);
-      if (indices.isEmpty || indices.length % 3 != 0) {
+      final indices = mesh.indices;
+      final count = indices?.length ?? mesh.vertexCount;
+      if (count == 0 || count % 3 != 0) {
         throw StateError('unsupported_prop_geometry');
       }
-      if (local) {
-        final point = v.Vector3.zero();
-        final transform = node.globalTransform;
-        for (final index in indices) {
-          final offset = index * 3;
-          point.setValues(
-            mesh.positions[offset],
-            mesh.positions[offset + 1],
-            mesh.positions[offset + 2],
-          );
-          transform.transform3(point);
-          if (point.isNaN || point.isInfinite) {
-            throw const FormatException('Invalid GLB vertex');
+      // 未引用的顶点不计入工程尺寸。同一网格挂在不同节点时仍要分别应用各自的变换。
+      final measured = indices == null ? null : Uint8List(mesh.vertexCount);
+      for (var i = 0; i < count; i++) {
+        final index = indices?[i] ?? i;
+        if (measured != null) {
+          if (measured[index] != 0) {
+            continue;
           }
-          v.Vector3.min(low, point, low);
-          v.Vector3.max(high, point, high);
+          measured[index] = 1;
         }
+        final offset = index * 3;
+        point.setValues(
+          mesh.positions[offset],
+          mesh.positions[offset + 1],
+          mesh.positions[offset + 2],
+        );
+        transform.transform3(point);
+        if (point.isNaN || point.isInfinite) {
+          throw const FormatException('Invalid GLB vertex');
+        }
+        v.Vector3.min(low, point, low);
+        v.Vector3.max(high, point, high);
       }
-      for (var i = 0; i < indices.length; i += 3) {
-        final v = indices[i + 1];
-        indices[i + 1] = indices[i + 2];
-        indices[i + 2] = v;
-      }
-      primitive.geometry = MeshGeometry.fromArrays(
-        positions: mesh.positions,
-        normals: mesh.normals,
-        texCoords: mesh.texCoords,
-        texCoords1: mesh.texCoords1,
-        colors: mesh.colors,
-        tangents: mesh.tangents,
-        indices: indices,
-      );
     }
-    node.children.forEach(reverse);
-  }
-
-  reverse(model);
-
-  if (!local) {
-    return (model: model, size: const <double>[]);
   }
   final extent = high - low;
   final size = [extent.x, extent.y, extent.z];
@@ -240,7 +227,14 @@ void _checkBudget(Map<String, dynamic> gltf, Uint8List bytes) {
       throw const FormatException('GLB accessor outside buffer view');
     }
   }
-  // 单个 mesh 可被多个节点复用，解包和逐实例反转索引都要纳入预算。
+  Map accessor(Object? index) {
+    if (index is! int || index < 0 || index >= accessors.length) {
+      throw const FormatException('Invalid GLB accessor reference');
+    }
+    return accessors[index] as Map;
+  }
+
+  // 单个 mesh 可被多个节点复用，解包和逐实例测量都要纳入预算。
   final costs = <int>[];
   var remaining = 2000000;
   for (final mesh in meshes) {
@@ -252,37 +246,55 @@ void _checkBudget(Map<String, dynamic> gltf, Uint8List bytes) {
         throw const FormatException('Use static uncompressed triangles');
       }
       final attributes = p['attributes'] as Map;
-      final position = accessors[attributes['POSITION']];
+      final position = accessor(attributes['POSITION']);
       final vertices = position['count'] as int;
       if (position['type'] != 'VEC3' ||
           attributes.length > 16 ||
-          attributes.values.any((id) => accessors[id]['count'] != vertices)) {
+          attributes.values.any((id) => accessor(id)['count'] != vertices)) {
         throw const FormatException('Invalid GLB attributes');
       }
-      var indices = vertices;
-      if (p['indices'] != null) {
-        final indexAccessor = accessors[p['indices']];
+      final indexAccessor = p['indices'] == null
+          ? null
+          : accessor(p['indices']);
+      final indices = (indexAccessor?['count'] as int?) ?? vertices;
+      if (indices % 3 != 0) {
+        throw const FormatException('Incomplete GLB triangles');
+      }
+      // 先限制扫描量，防止多个图元反复引用同一大段索引。
+      cost += vertices + indices + 512;
+      if (cost > remaining) {
+        throw const FormatException('GLB mesh budget exceeded');
+      }
+      if (indexAccessor != null) {
+        final view = views[indexAccessor['bufferView']];
         if (indexAccessor['type'] != 'SCALAR' ||
-            !const [
-              5121,
-              5123,
-              5125,
-            ].contains(indexAccessor['componentType']) ||
             indexAccessor['normalized'] == true ||
-            views[indexAccessor['bufferView']]['byteStride'] != null) {
+            view['byteStride'] != null) {
           throw const FormatException('Expected packed unsigned GLB indices');
         }
-        indices = indexAccessor['count'] as int;
+        final start =
+            chunk +
+            8 +
+            (view['byteOffset'] as int? ?? 0) +
+            (indexAccessor['byteOffset'] as int? ?? 0);
+        final type = indexAccessor['componentType'];
+        for (var i = 0; i < indices; i++) {
+          final index = switch (type) {
+            5121 => data.getUint8(start + i),
+            5123 => data.getUint16(start + i * 2, Endian.little),
+            5125 => data.getUint32(start + i * 4, Endian.little),
+            _ => throw const FormatException('Expected unsigned GLB indices'),
+          };
+          if (index >= vertices) {
+            throw const FormatException('GLB index outside vertex range');
+          }
+        }
       } else if (vertices > 65536 && attributes.containsKey('NORMAL')) {
         // flutter_scene 的非索引 + 自带法线分支生成 16 位顺序索引，超出后会回绕。
         throw const FormatException(
           'Large GLB primitives need explicit indices',
         );
       }
-      if (indices % 3 != 0) {
-        throw const FormatException('Incomplete GLB triangles');
-      }
-      cost += vertices + indices + 512;
     }
     costs.add(cost);
     remaining -= cost;

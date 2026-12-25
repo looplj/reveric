@@ -1,7 +1,7 @@
 """Reverse triangle winding of every indexed primitive in a GLB, in place.
 
-The director renders with a right-handed projection on an engine that picks
-winding for a left-handed one, so actor GLBs ship with reversed winding.
+Use only for clockwise source meshes. The director uses standard glTF
+counterclockwise front faces.
 Usage: python3 scripts/reverse_glb_winding.py <in.glb> <out.glb>
 """
 import json

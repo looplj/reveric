@@ -61,7 +61,7 @@ void main() {
   ) {
     final viewport = find.byKey(const ValueKey('director-path-viewport'));
     return tester.getTopLeft(viewport) +
-        camera.worldToScreen(v.Vector3.array(point), tester.getSize(viewport))!;
+        camera.worldToOffset(v.Vector3.array(point), tester.getSize(viewport))!;
   }
 
   testWidgets(

@@ -225,7 +225,7 @@ class SceneBuilder {
   ) {
     final geometry = _geometry.putIfAbsent(
       key,
-      () => _rightHandGeometry(CuboidGeometry(vec(size))),
+      () => CuboidGeometry(vec(size)),
     );
     final node = Node(mesh: Mesh(geometry, _material(color)))
       ..position = vec(position);
@@ -370,25 +370,6 @@ class SceneBuilder {
     _walkerKey = null;
     _applied = null;
   }
-}
-
-// The engine chooses triangle winding from model transforms after binding a
-// material. Reverse each primitive's index winding to pair it with the
-// document's right-handed camera; retain the outward normals unchanged.
-MeshGeometry _rightHandGeometry(MeshGeometry source) {
-  final data = source.extractMeshData();
-  final indices = List<int>.from(data.indices!);
-  for (var i = 0; i < indices.length; i += 3) {
-    final t = indices[i + 1];
-    indices[i + 1] = indices[i + 2];
-    indices[i + 2] = t;
-  }
-  return MeshGeometry.fromArrays(
-    positions: data.positions,
-    normals: data.normals,
-    texCoords: data.texCoords,
-    indices: indices,
-  );
 }
 
 v.Vector3 normalizedDirection(List values) {
