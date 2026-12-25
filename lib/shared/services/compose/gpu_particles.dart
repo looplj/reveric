@@ -8,11 +8,17 @@
 part of 'canvas_renderer.dart';
 
 class _GpuParticles {
-  _GpuParticles(this._context, this._library, this._submit);
+  _GpuParticles(
+    this._context,
+    this._library,
+    this._submit,
+    this._resolveAtlasTexture,
+  );
 
   final gpu.GpuContext _context;
   final gpu.ShaderLibrary _library;
   final void Function(gpu.CommandBuffer) _submit;
+  final Future<gpu.Texture> Function(ui.Image) _resolveAtlasTexture;
 
   // 每个实例共用一条三角形带。线段以局部距离计算端帽，精灵多一组旋转缩放。
   static const _strip = gpu.VertexBuffer(
@@ -123,7 +129,7 @@ class _GpuParticles {
     return false;
   }
 
-  ({ui.Image image, int end})? render(
+  Future<({ui.Image image, int end})?> render(
     List<Map<String, dynamic>> ops,
     int start,
     ComposeFrameDecoder decoder,
@@ -131,7 +137,7 @@ class _GpuParticles {
     int height,
     double sx,
     double sy,
-  ) {
+  ) async {
     // 小批次直接走 Canvas，避免整帧纹理开销。限制在途实例缓冲区大小。
     final threshold = width * height > 2 * 1920 * 1080 ? 4096 : 1024;
     var instances = 0;
@@ -149,6 +155,27 @@ class _GpuParticles {
     }
     if (instances < threshold || !_context.doesSupportOffscreenMSAA) {
       return null;
+    }
+
+    // 在开启 RenderPass 前异步备齐图集纹理，避免持有未结束的编码器跨 await，
+    // 且非 Metal 后端由此走 overwrite 上传缓存以规避 Flutter #195989。
+    Map<int, ({ui.Image image, gpu.Texture texture})>? atlases;
+    for (var i = start; i < end; i++) {
+      final op = ops[i];
+      if (op['op'] == 'drawAtlas') {
+        final source = op['source'];
+        if (source is! String) {
+          return null;
+        }
+        final image = decoder.getCached(source, 0);
+        if (image == null ||
+            image.width > _context.maxRenderTargetWidth ||
+            image.height > _context.maxRenderTargetHeight) {
+          return null;
+        }
+        final texture = await _resolveAtlasTexture(image);
+        (atlases ??= {})[i] = (image: image, texture: texture);
+      }
     }
 
     final output = _context.createTexture(
@@ -182,11 +209,8 @@ class _GpuParticles {
         final op = ops[i];
         pass.clearBindings();
         if (op['op'] == 'drawAtlas') {
-          final image = decoder.getCached(op['source'] as String, 0);
-          if (image == null) {
-            return null;
-          }
-          _drawAtlas(pass, op, image, scaleX, scaleY);
+          final atlas = atlases![i]!;
+          _drawAtlas(pass, op, atlas.image, atlas.texture, scaleX, scaleY);
         } else {
           _drawShapes(pass, op, scaleX, scaleY, 0.5 / math.max(sx, sy));
         }
@@ -289,6 +313,7 @@ class _GpuParticles {
     gpu.RenderPass pass,
     Map<String, dynamic> op,
     ui.Image image,
+    gpu.Texture texture,
     double scaleX,
     double scaleY,
   ) {
@@ -324,7 +349,7 @@ class _GpuParticles {
       )
       ..bindTexture(
         _library['ParticleAtlasF']!.getUniformSlot('uAtlas'),
-        gpu.Texture.fromImage(_context, image),
+        texture,
         sampler: gpu.SamplerOptions(
           minFilter: gpu.MinMagFilter.linear,
           magFilter: gpu.MinMagFilter.linear,

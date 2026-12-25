@@ -30,7 +30,10 @@ class _CaptureRunner extends FfmpegRunner {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
+  tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
+
   testWidgets('partial preview preserves CFR holds and absolute tap time', (
     tester,
   ) async {
@@ -152,5 +155,5 @@ void main() {
         await dir.delete(recursive: true);
       }
     });
-  }, timeout: const Timeout(Duration(minutes: 2)));
+  }, semanticsEnabled: false, timeout: const Timeout(Duration(minutes: 2)));
 }

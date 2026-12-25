@@ -30,7 +30,9 @@ class _Decoder extends ComposeFrameDecoder {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
+  tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
 
   testWidgets(
     'instanced layers preserve particle order, caps, atlas transforms and Canvas fallback',
@@ -48,6 +50,7 @@ void main() {
         picture.dispose();
         final decoder = _Decoder(atlas);
         final renderer = ComposeCanvasRenderer();
+        final uploadRenderer = ComposeCanvasRenderer(wrapGpuImages: false);
         final reference = ComposeCanvasRenderer(enableGpu: false);
         Future<Uint8List> render(
           ComposeCanvasRenderer target,
@@ -104,34 +107,36 @@ void main() {
           line('round', 182),
           line('square', 214),
         ];
-        final expectedGpu = Platform.isMacOS || Platform.isIOS;
-
         try {
-          for (final scale in [1.0, 0.5]) {
-            final actual = await render(renderer, ops, scale);
-            final baseline = await render(reference, ops, scale);
-            int pixel(int x, int y, int c) =>
-                actual[4 *
-                        ((y * scale).round() * (256 * scale).round() +
-                            (x * scale).round()) +
-                    c];
-            expect(pixel(40, 40, 0), closeTo(128, 3));
-            expect(pixel(40, 40, 2), closeTo(127, 3));
-            expect(pixel(56, 56, 0), lessThan(5));
-            expect(pixel(124, 124, 2), greaterThan(250));
-            expect(pixel(180, 40, 1), greaterThan(250));
-            expect(pixel(180, 40, 0), lessThan(5));
-            expect(pixel(180, 72, 1), lessThan(5));
-            expect(pixel(16, 150, 1), lessThan(5));
-            expect(pixel(16, 182, 1), greaterThan(250));
-            expect(pixel(14, 220, 1), greaterThan(250));
-            var total = 0;
-            for (var i = 0; i < actual.length; i++) {
-              total += (actual[i] - baseline[i]).abs();
+          for (final target in [renderer, uploadRenderer]) {
+            for (final scale in [1.0, 0.5]) {
+              final actual = await render(target, ops, scale);
+              final baseline = await render(reference, ops, scale);
+              int pixel(int x, int y, int c) =>
+                  actual[4 *
+                          ((y * scale).round() * (256 * scale).round() +
+                              (x * scale).round()) +
+                      c];
+              expect(pixel(40, 40, 0), closeTo(128, 3));
+              expect(pixel(40, 40, 2), closeTo(127, 3));
+              expect(pixel(56, 56, 0), lessThan(5));
+              expect(pixel(124, 124, 2), greaterThan(250));
+              expect(pixel(180, 40, 1), greaterThan(250));
+              expect(pixel(180, 40, 0), lessThan(5));
+              expect(pixel(180, 72, 1), lessThan(5));
+              expect(pixel(16, 150, 1), lessThan(5));
+              expect(pixel(16, 182, 1), greaterThan(250));
+              expect(pixel(14, 220, 1), greaterThan(250));
+              var total = 0;
+              for (var i = 0; i < actual.length; i++) {
+                total += (actual[i] - baseline[i]).abs();
+              }
+              expect(total / actual.length, lessThan(1.0));
             }
-            expect(total / actual.length, lessThan(1.0));
           }
-          expect(renderer.gpuParticleLayers, expectedGpu ? 2 : 0);
+          expect(uploadRenderer.gpuReadbacks, 0);
+          expect(uploadRenderer.gpuParticleLayers, 2);
+          expect(renderer.gpuParticleLayers, 2);
           final points = <String, dynamic>{
             'op': 'drawParticles',
             'kind': 'circle',
@@ -143,7 +148,7 @@ void main() {
           final batched = await render(renderer, [points, sprites], 1);
           expect(batched[4 * (24 * 256 + 24)], greaterThan(250));
           expect(batched[4 * (40 * 256 + 180) + 1], greaterThan(250));
-          expect(renderer.gpuParticleLayers, expectedGpu ? 2 : 0);
+          expect(renderer.gpuParticleLayers, 2);
           final fallback = await render(renderer, [
             {...rects, 'blendMode': 'plus'},
             {...circles, 'blur': 1},
@@ -151,7 +156,7 @@ void main() {
             rects,
           ], 1);
           expect(fallback[4 * (64 * 256 + 140) + 2], greaterThan(250));
-          expect(renderer.gpuParticleLayers, expectedGpu ? 2 : 0);
+          expect(renderer.gpuParticleLayers, 2);
           await expectLater(
             render(renderer, [
               rects,
@@ -167,6 +172,7 @@ void main() {
           );
         } finally {
           renderer.releaseTextures();
+          uploadRenderer.releaseTextures();
           await decoder.dispose();
           atlas.dispose();
         }

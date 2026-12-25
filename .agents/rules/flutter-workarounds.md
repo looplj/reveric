@@ -58,3 +58,16 @@
 - **规避。** 把作为 Riverpod family 参数、并读取 `.canvas` 的 `PreviewTarget` 做成带 `==` / `hashCode` 的 class。
 - **位置。** [PreviewTarget](../../lib/shared/services/remote_access/previews.dart)
 - **复核。** `fvm flutter assemble` 的 Android Release `kernel_snapshot_program` 应成功；不要只跑 Debug。SDK 升到包含该 Dart 修复后，再评估能否恢复 record。
+
+## Flutter #195989：非 Metal 后端调用 `Texture.fromImage` 导致 GLES 永久内存泄漏与 Vulkan 阻塞 UI 线程
+
+- **问题。** 当前 `.fvmrc` 锁定的 Flutter SDK 在 `flutter_gpu/texture.cc` 的 `GetTextureFromImage` 中会在 UI 线程构造临时 `impeller::AiksContext`（每次 `gpu.Texture.fromImage` 调用两次）：
+  1. 在 Impeller **OpenGL ES 后端**（Windows ANGLE、Linux OpenGL、Android GLES 回退机型）上，UI 线程没有当前 GL Context，构造 `ContentContext` 提交的 1×1 空纹理 blit 会被放进 UI 线程的 `ReactorGLES` 延迟队列且永不消费，导致共享 `GpuSubmissionTracker` 水位线永久卡死。只要调用过 1 次 `Texture.fromImage`，后续应用渲染的每一帧都会持续泄漏 `HostBuffer`，直至花屏或 OOM。
+  2. 在 Impeller **Vulkan 后端**（Android Vulkan 机型）上，该临时 `AiksContext` 析构时会在 UI 线程触发两次 `vkDeviceWaitIdle`，造成明显 UI 掉帧，并与 Raster 线程的并发提交产生外部同步冲突。
+- **上游。** [问题 #195989](https://github.com/flutter/flutter/issues/195989)（`flutter_gpu` 仍处于待修复状态）。
+- **规避。** 借鉴 `flutter_scene`（`_ImpellerGpuHost._wrapsImages`）策略，在 `_GpuRenderer` 中仅对 Apple Metal（macOS / iOS）启用 `gpu.Texture.fromImage` 与 GPU 宽色域 RGBA8 回读；其他平台放开 Flutter GPU 粒子批绘与特效链，但不调用 `Texture.fromImage`：
+  1. `effects()` 改用 `ui.Image.toByteData(rawRgba)` 读出像素并通过复用的 `gpu.Texture.overwrite()` 上传；
+  2. `drawAtlas` 首次通过 `toByteData(rawRgba)` + `overwrite()` 上传并按 `ui.Image` 身份做有界 LRU 缓存（最多 16 张，`releaseTextures()` 时释放），后续帧直接复用；
+  3. `read()` 跳过 GPU Blit，直接调用 `ui.Image.toByteData(rawRgba)` 并照常等待已提交的 GPU 命令队列完成校验。
+- **位置。** [_GpuRenderer](../../lib/shared/services/compose/gpu_renderer.dart)、[_GpuParticles](../../lib/shared/services/compose/gpu_particles.dart)、[ComposeCanvasRenderer](../../lib/shared/services/compose/canvas_renderer.dart)
+- **复核。** 当 Flutter SDK 修复 `GetTextureFromImage` 不再在 UI 线程构造 `AiksContext` 后，在 Windows（ANGLE/GLES）、Linux（OpenGL）及 Android（GLES 与 Vulkan 真机）分别连续渲染 300+ 帧，验证 PSS/Graphics 内存曲线平稳、无 UI 线程 `vkDeviceWaitIdle` 阻塞、且 `enableGpu: true` 与 `enableGpu: false` 的帧画面方向和像素一致，再评估恢复非 Metal 后端的 `Texture.fromImage` 路径并清理本条目。

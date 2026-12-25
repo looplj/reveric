@@ -1,9 +1,11 @@
-// 职责: 复用每次合成导出的 Flutter GPU 纹理，执行离屏特效、粒子批绘与 RGBA8 回读。
+// 职责: 复用每次合成导出的 Flutter GPU 纹理，执行离屏特效、粒子批绘与回读校验。
 // 关联文件:
 //   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/compose/gpu_particles.dart
 //   shaders/compose/gpu_blit.frag
 //   shaders/compose/gpu_grade.frag
+// 遵循的 Rules:
+//   .agents/rules/flutter-workarounds.md
 
 part of 'canvas_renderer.dart';
 
@@ -16,13 +18,19 @@ class _GpuFailure implements Exception {
 }
 
 class _GpuRenderer {
-  _GpuRenderer(this._context, this._library);
+  _GpuRenderer(this._context, this._library, this._wrapsImages);
 
-  static Future<_GpuRenderer?> load() async {
-    // 这里的纹理方向及宽色域回读转换针对 Metal，其他后端沿用 Canvas。
-    if (!Platform.isMacOS && !Platform.isIOS) {
-      return null;
-    }
+  // Flutter #195989: Texture.fromImage 在 UI 线程构造临时 AiksContext，
+  // GLES 后端（Windows ANGLE / Linux OpenGL / Android GLES）永久卡死提交水位线导致逐帧泄漏，
+  // Vulkan 后端每次调用触发两次 vkDeviceWaitIdle 阻塞 UI 线程。
+  // 仅 Metal 后端（macOS / iOS）走 Texture.fromImage 与宽色域 GPU 回读；其他后端改用 overwrite 上传。
+  // 见 https://github.com/flutter/flutter/issues/195989 与 .agents/rules/flutter-workarounds.md。
+  static bool shouldWrapImages({bool? isApple}) =>
+      isApple ?? (Platform.isMacOS || Platform.isIOS);
+
+  static const _maxUploadedImages = 16;
+
+  static Future<_GpuRenderer?> load({bool? wrapsImages}) async {
     try {
       final context = gpu.gpuContext;
       final library = await gpu.ShaderLibrary.fromAsset(
@@ -31,7 +39,11 @@ class _GpuRenderer {
       if (library == null) {
         throw StateError('Invalid compose shader bundle.');
       }
-      return _GpuRenderer(context, library);
+      return _GpuRenderer(
+        context,
+        library,
+        wrapsImages ?? shouldWrapImages(),
+      );
     } catch (error, stack) {
       _gpuLog.error(
         'Flutter GPU unavailable, using Canvas.',
@@ -44,7 +56,13 @@ class _GpuRenderer {
 
   final gpu.GpuContext _context;
   final gpu.ShaderLibrary _library;
-  late final _particles = _GpuParticles(_context, _library, _submit);
+  final bool _wrapsImages;
+  late final _particles = _GpuParticles(
+    _context,
+    _library,
+    _submit,
+    _resolveAtlasTexture,
+  );
   late final _blit = _context.createRenderPipeline(
     _library['BlitV']!,
     _library['BlitF']!,
@@ -53,7 +71,9 @@ class _GpuRenderer {
   late final _triangle = _buffer([-1, -1, 3, -1, -1, 3]);
   final _commands = <Future<bool>>[];
   gpu.Texture? _readTarget;
+  gpu.Texture? _effectSource;
   final _effectTargets = List<gpu.Texture?>.filled(2, null);
+  final _uploadedImages = LinkedHashMap<ui.Image, gpu.Texture>.identity();
   bool _busy = false;
   bool _usedEffects = false;
   int _layers = 0;
@@ -82,7 +102,9 @@ class _GpuRenderer {
 
   void releaseTextures() {
     _readTarget = null;
+    _effectSource = null;
     _effectTargets.fillRange(0, _effectTargets.length, null);
+    _uploadedImages.clear();
   }
 
   void _submit(gpu.CommandBuffer command) {
@@ -114,6 +136,62 @@ class _GpuRenderer {
     );
   }
 
+  gpu.Texture _uploadTexture(gpu.Texture? previous, int width, int height) {
+    if (previous != null &&
+        previous.width == width &&
+        previous.height == height) {
+      return previous;
+    }
+    return _context.createTexture(
+      gpu.StorageMode.devicePrivate,
+      width,
+      height,
+      format: gpu.PixelFormat.r8g8b8a8UNormInt,
+      enableRenderTargetUsage: false,
+    );
+  }
+
+  Future<ByteData> _imageRgbaBytes(ui.Image image) async {
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (bytes == null || bytes.lengthInBytes != image.width * image.height * 4) {
+      throw StateError('Failed to read image pixels for Flutter GPU upload.');
+    }
+    return bytes;
+  }
+
+  Future<gpu.Texture> _resolveEffectSource(ui.Image image) async {
+    if (_wrapsImages) {
+      return gpu.Texture.fromImage(_context, image);
+    }
+    final bytes = await _imageRgbaBytes(image);
+    final texture = _effectSource = _uploadTexture(
+      _effectSource,
+      image.width,
+      image.height,
+    );
+    texture.overwrite(bytes);
+    return texture;
+  }
+
+  Future<gpu.Texture> _resolveAtlasTexture(ui.Image image) async {
+    if (_wrapsImages) {
+      return gpu.Texture.fromImage(_context, image);
+    }
+    final cached = _uploadedImages.remove(image);
+    if (cached != null) {
+      _uploadedImages[image] = cached;
+      return cached;
+    }
+    final bytes = await _imageRgbaBytes(image);
+    final texture = _uploadTexture(null, image.width, image.height);
+    texture.overwrite(bytes);
+    _uploadedImages[image] = texture;
+    while (_uploadedImages.length > _maxUploadedImages) {
+      _uploadedImages.remove(_uploadedImages.keys.first);
+    }
+    return texture;
+  }
+
   gpu.RenderPass _fullScreen(
     gpu.CommandBuffer command,
     gpu.Texture target,
@@ -125,7 +203,7 @@ class _GpuRenderer {
         ..bindPipeline(pipeline)
         ..bindVertexBuffer(_triangle);
 
-  ({ui.Image image, int end})? particles(
+  Future<({ui.Image image, int end})?> particles(
     List<Map<String, dynamic>> ops,
     int start,
     ComposeFrameDecoder decoder,
@@ -133,12 +211,12 @@ class _GpuRenderer {
     int height,
     double sx,
     double sy,
-  ) {
+  ) async {
     if (_layers >= 2) {
       return null;
     }
     try {
-      final result = _particles.render(
+      final result = await _particles.render(
         ops,
         start,
         decoder,
@@ -222,7 +300,7 @@ class _GpuRenderer {
   }
 
   /// 仅接管需要烘焙的连续特效。最后一层的混合、裁剪及透明度仍由 Canvas 处理。
-  ({ui.Image image, int end})? effects(
+  Future<({ui.Image image, int end})?> effects(
     ui.Image image,
     ui.Rect src,
     int width,
@@ -230,12 +308,16 @@ class _GpuRenderer {
     List<Map<String, dynamic>> effects,
     int start,
     int limit,
-  ) {
+  ) async {
     // 返回的图像仍由本帧 Picture 引用。本帧完成回读前不复用这对纹理。
     if (_usedEffects ||
         limit - start < 2 ||
         width > composeMaxDimension ||
-        height > composeMaxDimension) {
+        height > composeMaxDimension ||
+        width > _context.maxRenderTargetWidth ||
+        height > _context.maxRenderTargetHeight ||
+        image.width > _context.maxRenderTargetWidth ||
+        image.height > _context.maxRenderTargetHeight) {
       return null;
     }
     var end = start;
@@ -247,7 +329,7 @@ class _GpuRenderer {
     }
 
     try {
-      var texture = gpu.Texture.fromImage(_context, image);
+      var texture = await _resolveEffectSource(image);
       final command = _context.createCommandBuffer();
       for (var i = start; i < end; i++) {
         final slot = (i - start) % 2;
@@ -291,26 +373,33 @@ class _GpuRenderer {
   Future<ByteData> read(ui.Image image) async {
     ui.Image? rgba;
     try {
-      final source = gpu.Texture.fromImage(_context, image);
-      final target = _readTarget = _target(
-        _readTarget,
-        image.width,
-        image.height,
-      );
-      final command = _context.createCommandBuffer();
-      _fullScreen(command, target, _blit)
-        ..bindTexture(_library['BlitF']!.getUniformSlot('uImage'), source)
-        ..draw(3)
-        ..end();
-      _submit(command);
-      rgba = target.asImage();
-      final data = await rgba.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final ByteData? data;
+      if (_wrapsImages) {
+        final source = gpu.Texture.fromImage(_context, image);
+        final target = _readTarget = _target(
+          _readTarget,
+          image.width,
+          image.height,
+        );
+        final command = _context.createCommandBuffer();
+        _fullScreen(command, target, _blit)
+          ..bindTexture(_library['BlitF']!.getUniformSlot('uImage'), source)
+          ..draw(3)
+          ..end();
+        _submit(command);
+        rgba = target.asImage();
+        data = await rgba.toByteData(format: ui.ImageByteFormat.rawRgba);
+      } else {
+        data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      }
       if (data == null ||
           data.lengthInBytes != image.width * image.height * 4 ||
           (await Future.wait(_commands)).contains(false)) {
         throw StateError('Flutter GPU frame submission or readback failed.');
       }
-      readbacks++;
+      if (_wrapsImages) {
+        readbacks++;
+      }
       return data;
     } catch (error) {
       throw _GpuFailure(error);

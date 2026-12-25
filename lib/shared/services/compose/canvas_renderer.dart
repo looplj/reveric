@@ -7,11 +7,13 @@
 //   lib/shared/services/compose/render_orchestrator.dart
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_gpu/gpu.dart' as gpu;
 
 import '../../logger/app_logger.dart';
@@ -26,9 +28,14 @@ part 'gpu_renderer.dart';
 const _maxParticlesPerOp = 4096;
 
 class ComposeCanvasRenderer {
-  ComposeCanvasRenderer({this.enableGpu = true});
+  ComposeCanvasRenderer({
+    this.enableGpu = true,
+    @visibleForTesting this.wrapGpuImages,
+  });
 
   final bool enableGpu;
+  @visibleForTesting
+  final bool? wrapGpuImages;
   _GpuRenderer? _gpu;
   int get gpuReadbacks => _gpu?.readbacks ?? 0;
   int get gpuParticleLayers => _gpu?.particleLayers ?? 0;
@@ -75,7 +82,7 @@ class ComposeCanvasRenderer {
     _chromaKey = programs[8];
     _chromaticGlitch = programs[9];
     if (enableGpu) {
-      _gpu = await _GpuRenderer.load();
+      _gpu = await _GpuRenderer.load(wrapsImages: wrapGpuImages);
     }
     _shadersLoaded = true;
   }
@@ -170,7 +177,7 @@ class ComposeCanvasRenderer {
           if (kind == 'clipRect' || kind == 'clipRRect' || kind == 'clipPath') {
             rootClip = true;
           } else if (kind == 'drawParticles' || kind == 'drawAtlas') {
-            final layer = gpuRenderer.particles(
+            final layer = await gpuRenderer.particles(
               plan.ops,
               opIndex,
               decoder,
@@ -785,7 +792,7 @@ class ComposeCanvasRenderer {
       final lastBakeIndex = bakeAll ? effects.length : effects.length - 1;
 
       for (var i = 0; i < lastBakeIndex; i++) {
-        final batch = target.gpuRenderer?.effects(
+        final batch = await target.gpuRenderer?.effects(
           activeImage,
           activeSrc,
           tw,

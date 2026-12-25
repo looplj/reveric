@@ -31,7 +31,9 @@ class _TextureDecoder extends ComposeFrameDecoder {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
+  tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
 
   testWidgets(
     'Compose renderer maintains preview framing and draws packed data',
@@ -197,6 +199,7 @@ void main() {
         }
       });
     },
+    semanticsEnabled: false,
     timeout: const Timeout(Duration(minutes: 1)),
   );
 
@@ -217,6 +220,7 @@ void main() {
       picture.dispose();
       final decoder = _TextureDecoder(image);
       final renderer = ComposeCanvasRenderer();
+      final uploadRenderer = ComposeCanvasRenderer(wrapGpuImages: false);
       final reference = ComposeCanvasRenderer(enableGpu: false);
 
       try {
@@ -261,24 +265,31 @@ void main() {
             scale: scale,
           );
           final expected = await draw(reference);
-          final actual = await draw(renderer);
-          expect(actual.length, expected.length);
-          var maxDiff = 0;
-          for (var i = 0; i < actual.length; i++) {
-            final diff = (expected[i] - actual[i]).abs();
-            if (diff > maxDiff) {
-              maxDiff = diff;
+          for (final target in [renderer, uploadRenderer]) {
+            final actual = await draw(target);
+            expect(actual.length, expected.length);
+            var maxDiff = 0;
+            for (var i = 0; i < actual.length; i++) {
+              final diff = (expected[i] - actual[i]).abs();
+              if (diff > maxDiff) {
+                maxDiff = diff;
+              }
             }
+            expect(maxDiff, lessThanOrEqualTo(6), reason: 'scale=$scale');
           }
-          expect(maxDiff, lessThanOrEqualTo(6), reason: 'scale=$scale');
         }
         expect(reference.gpuReadbacks, 0);
+        expect(uploadRenderer.gpuReadbacks, 0);
+        expect(uploadRenderer.gpuEffectPasses, greaterThanOrEqualTo(12));
+        expect(renderer.gpuEffectPasses, greaterThanOrEqualTo(12));
         if (Platform.isMacOS || Platform.isIOS) {
           expect(renderer.gpuReadbacks, 4);
-          expect(renderer.gpuEffectPasses, greaterThanOrEqualTo(12));
+        } else {
+          expect(renderer.gpuReadbacks, 0);
         }
       } finally {
         renderer.releaseTextures();
+        uploadRenderer.releaseTextures();
         await decoder.dispose();
         image.dispose();
       }
