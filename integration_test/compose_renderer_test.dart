@@ -191,10 +191,97 @@ void main() {
             ),
           );
         } finally {
-          decoder.dispose();
+          renderer.releaseTextures();
+          await decoder.dispose();
           image.dispose();
         }
       });
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'GPU effects preserve crop, alpha and separate layers across frames',
+    () async {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder)
+        ..drawColor(const ui.Color(0xCC175DB2), ui.BlendMode.src)
+        ..drawRect(
+          const ui.Rect.fromLTWH(0, 0, 80, 80),
+          ui.Paint()
+            ..blendMode = ui.BlendMode.src
+            ..color = const ui.Color(0x99D75416),
+        );
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(160, 160);
+      picture.dispose();
+      final decoder = _TextureDecoder(image);
+      final renderer = ComposeCanvasRenderer();
+      final reference = ComposeCanvasRenderer(enableGpu: false);
+
+      try {
+        for (final scale in [1.0, 1.0, 0.5, 1.0]) {
+          final plan = ComposeFramePlan(
+            frame: 0,
+            ops: [
+              {'op': 'clear', 'color': '#00000000'},
+              for (final left in [0, 80])
+                {
+                  'op': 'drawImage',
+                  'source': 'test',
+                  'srcRect': [left, 0, 80, 160],
+                  'dstRect': [left, 0, 80, 160],
+                  'opacity': 0.8,
+                  'effects': [
+                    {'type': 'colorGrade', 'contrast': 0.9, 'sharpen': 0},
+                    {
+                      'type': 'directionalBlur',
+                      'angle': 0.6,
+                      'amount': 0.12,
+                      'mix': 0.75,
+                      'streakColor': '#18b428',
+                      'streakStrength': 0.3,
+                    },
+                    {
+                      'type': 'radialBlur',
+                      'mode': 'spin',
+                      'strength': 0.1,
+                      'center': [0.32, 0.42],
+                    },
+                    {'type': 'colorGrade', 'vignette': 0.4, 'sharpen': 0},
+                  ],
+                },
+            ],
+          );
+          Future<Uint8List> draw(ComposeCanvasRenderer r) => r.renderFrame(
+            plan,
+            width: 160,
+            height: 160,
+            decoder: decoder,
+            scale: scale,
+          );
+          final expected = await draw(reference);
+          final actual = await draw(renderer);
+          expect(actual.length, expected.length);
+          var maxDiff = 0;
+          for (var i = 0; i < actual.length; i++) {
+            final diff = (expected[i] - actual[i]).abs();
+            if (diff > maxDiff) {
+              maxDiff = diff;
+            }
+          }
+          expect(maxDiff, lessThanOrEqualTo(6), reason: 'scale=$scale');
+        }
+        expect(reference.gpuReadbacks, 0);
+        if (Platform.isMacOS || Platform.isIOS) {
+          expect(renderer.gpuReadbacks, 4);
+          expect(renderer.gpuEffectPasses, greaterThanOrEqualTo(12));
+        }
+      } finally {
+        renderer.releaseTextures();
+        await decoder.dispose();
+        image.dispose();
+      }
     },
     timeout: const Timeout(Duration(minutes: 1)),
   );

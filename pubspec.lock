@@ -759,12 +759,12 @@ packages:
     source: sdk
     version: "0.0.0"
   flutter_gpu:
-    dependency: transitive
+    dependency: "direct main"
     description: flutter
     source: sdk
     version: "0.0.0"
   flutter_gpu_shaders:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: flutter_gpu_shaders
       sha256: "7f01082ae88cd5eda3e3aa65335129c8c8838513d35788c229289e87e452c0c1"
@@ -974,7 +974,7 @@ packages:
     source: hosted
     version: "2.3.2"
   hooks:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: hooks
       sha256: eaac480a35ec0814146c2c48d96aaa829e0e44a7662c88ae84c9edf4bc35651f

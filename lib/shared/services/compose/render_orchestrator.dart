@@ -219,8 +219,7 @@ class ComposeRenderOrchestrator {
         },
       );
     } finally {
-      decoder.dispose();
-      await session.close();
+      await Future.wait([decoder.dispose(), session.close()]);
     }
   }
 
@@ -286,11 +285,7 @@ class ComposeRenderOrchestrator {
       final outH = math.max(2, ((config.height * scale) / 2).round() * 2);
       return await composeContactSheet(captures, cells, outW, outH);
     } finally {
-      decoder?.dispose();
-      await session.close();
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
-      }
+      await _closeRender(decoder, session, tempDir);
     }
   }
 
@@ -396,7 +391,7 @@ class ComposeRenderOrchestrator {
           }
           final chunkStart = rendered;
 
-          Stream<Uint8List> pixels() async* {
+          Stream<List<int>> pixels() async* {
             await for (final batch in activeDecoder.preparedBatches(
               distinct,
               token,
@@ -429,18 +424,13 @@ class ComposeRenderOrchestrator {
             }
           }
 
-          // addStream 按下游写入速度暂停生产，慢盘上不积压整块 RGBA。
-          final sink = rawChunk.openWrite();
-          try {
-            await sink.addStream(pixels());
-          } finally {
-            await sink.close();
-          }
+          // pipe 保持写入背压。文件流遇错会自行关闭，重复 close 会覆盖原始取消或渲染异常。
+          await pixels().pipe(rawChunk.openWrite());
           if (token.cancelled) {
             throw const MediaException(MediaFailure.cancelled);
           }
-          // 只预取下一块 JS 计划。编码与下一次探测分别绑定取消令牌，解码仍经
-          // FfmpegRunner 串行执行。两个 future 全部完成后才能释放本块文件和会话。
+          // 只预取下一块 JS 计划。编码与下一次探测分别绑定取消令牌。
+          // 连续解码可跨块等待消费，不能占用本块编码所需的串行队列。
           final encodeToken = MediaCancellation();
           void cancelEncode() => unawaited(encodeToken.cancel());
           token.addCancelListener(cancelEncode);
@@ -475,8 +465,9 @@ class ComposeRenderOrchestrator {
         }
       }
 
-      // 释放所有视频帧纹理后再混音封装，降低内存峰值。
-      decoder.dispose();
+      // 混音封装前先结束连续解码并释放帧缓存及渲染目标。
+      _renderer.releaseTextures();
+      await decoder.dispose();
       decoder = null;
 
       onProgress?.call('audio', 0.88, totalFrames, totalFrames);
@@ -610,8 +601,22 @@ class ComposeRenderOrchestrator {
         rethrow;
       }
     } finally {
-      decoder?.dispose();
-      await session.close();
+      await _closeRender(decoder, session, tempDir);
+    }
+  }
+
+  Future<void> _closeRender(
+    ComposeFrameDecoder? decoder,
+    ComposeJsSession session,
+    Directory tempDir,
+  ) async {
+    _renderer.releaseTextures();
+    try {
+      await Future.wait([
+        if (decoder != null) decoder.dispose(),
+        session.close(),
+      ]);
+    } finally {
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }

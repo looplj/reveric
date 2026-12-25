@@ -1,0 +1,121 @@
+// 职责: 验证保留 VFR 采样、小批次软件解码和按访问模式生成帧内代理。
+// 关联文件:
+//   lib/shared/services/compose/frame_decoder.dart
+//   lib/shared/services/production/ffmpeg_runner.dart
+
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/services/compose/frame_decoder.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+
+class _Runner extends FfmpegRunner {
+  _Runner(this.codec);
+
+  final String codec;
+  final commands = <List<String>>[];
+  int probes = 0;
+
+  @override
+  Future<String> execute(
+    List<String> arguments, {
+    required bool probe,
+    required MediaCancellation cancellation,
+  }) async {
+    if (probe) {
+      probes++;
+      return '''{"streams":[{"codec_type":"video","width":2,"height":2,
+        "codec_name":"$codec","avg_frame_rate":"24/1","r_frame_rate":"60/1",
+        "start_time":"0","duration":"12","nb_frames":"288"}],
+        "format":{"duration":"12","start_time":"0"}}''';
+    }
+    commands.add(arguments);
+    if (arguments.last.endsWith('.rgba')) {
+      final count = int.parse(arguments[arguments.indexOf('-frames:v') + 1]);
+      await File(arguments.last).writeAsBytes(Uint8List(16 * count));
+    } else {
+      await File(arguments.last).create();
+    }
+    return '';
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<ComposeFrameDecoder> decoderFor(_Runner runner) async {
+    final dir = await Directory.systemTemp.createTemp('compose_decode_test_');
+    addTearDown(() => dir.delete(recursive: true));
+    final decoder = ComposeFrameDecoder(
+      runner: runner,
+      tempDir: dir,
+      sources: {'v': await File('${dir.path}/video.mp4').create()},
+      enableIntraProxy: true,
+    );
+    addTearDown(decoder.dispose);
+    return decoder;
+  }
+
+  test(
+    'H264 batches preserve VFR resampling without starting a hardware session',
+    () async {
+      final runner = _Runner('h264');
+      final decoder = await decoderFor(runner);
+      final token = MediaCancellation();
+      await decoder.preload({
+        'v': [0, 0.1, 0.2, 0.3],
+      }, token);
+      await decoder.preload({
+        'v': [0.3, 5.0],
+      }, token);
+      expect(runner.probes, 1);
+      expect(runner.commands.length, 2);
+      expect(runner.commands.first, contains('fps=10.000,format=rgba'));
+      expect(runner.commands.last, containsAllInOrder(['-frames:v', '1']));
+      for (final command in runner.commands) {
+        expect(command, isNot(contains('-hwaccel')));
+        expect(await File(command.last).exists(), isFalse);
+      }
+      expect(decoder.getCached('v', 0.3), isNotNull);
+      expect(decoder.getCached('v', 5), isNotNull);
+    },
+  );
+
+  test(
+    'HEVC skips proxy for sequential samples, builds once after repeated seeks and reads it in software',
+    () async {
+      final runner = _Runner('hevc');
+      final decoder = await decoderFor(runner);
+      final token = MediaCancellation();
+      for (final t in [0.0, 0.5, 1.0, 5.0]) {
+        await decoder.preload({
+          'v': [t],
+        }, token);
+      }
+      expect(runner.commands.length, 4);
+      expect(
+        runner.commands.every((call) => call.last.endsWith('.rgba')),
+        isTrue,
+      );
+      for (final t in [2.0, 2.5, 9.0]) {
+        await decoder.preload({
+          'v': [t],
+        }, token);
+      }
+      expect(runner.probes, 1);
+      final proxy = runner.commands.singleWhere(
+        (call) => call.last.endsWith('.mp4'),
+      );
+      expect(proxy, containsAllInOrder(['-g', '1']));
+      if (Platform.isMacOS || Platform.isIOS) {
+        expect(proxy, containsAllInOrder(['-hwaccel', 'videotoolbox']));
+      }
+      expect(runner.commands.length, 8);
+      for (final call in runner.commands.skip(5)) {
+        expect(call, containsAllInOrder(['-i', proxy.last]));
+        expect(call, isNot(contains('-hwaccel')));
+      }
+    },
+  );
+}

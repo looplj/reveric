@@ -1,6 +1,7 @@
 // 职责: 按分块高效解码代码合成所需的源视频/图片帧为 ui.Image，并提供有界 LRU 缓存与自动释放。
 // 关联文件:
 //   lib/shared/services/compose/render_orchestrator.dart
+//   lib/shared/services/compose/continuous_decoder.dart
 //   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/production/ffmpeg_runner.dart
 // 遵循的 Rules: .agents/rules/file-access.md
@@ -15,9 +16,13 @@ import 'dart:ui' as ui;
 
 import 'package:path/path.dart' as p;
 
+import '../../logger/app_logger.dart';
 import '../../models/production/media.dart';
 import '../production/ffmpeg_runner.dart';
+import 'continuous_decoder.dart';
 import 'draw_list.dart';
+
+final _log = AppLogger.forModule('ComposeDecode');
 
 class _SourceMeta {
   const _SourceMeta({
@@ -30,6 +35,7 @@ class _SourceMeta {
     required this.durationSec,
     required this.codecName,
     required this.pixFmt,
+    this.streamFrames,
   });
 
   final File file;
@@ -41,6 +47,7 @@ class _SourceMeta {
   final double durationSec;
   final String codecName;
   final String pixFmt;
+  final int? streamFrames;
 }
 
 const _imageExtensions = <String>{
@@ -70,6 +77,13 @@ class ComposeFrameDecoder {
 
   final Map<String, _SourceMeta> _meta = {};
   final Map<String, File> _proxies = {};
+  final Map<String, double> _previousEnd = {};
+  final Map<String, int> _seeks = {};
+  final Set<String> _failedStreams = {};
+  ContinuousDecoder? _stream;
+  String? _streamKey;
+  int _streamFrame = -1;
+  double? _streamTime;
   int _cachedBytes = 0;
   static final _maxBytes =
       (Platform.isAndroid || Platform.isIOS ? 128 : 384) * 1024 * 1024;
@@ -190,10 +204,13 @@ class ComposeFrameDecoder {
     double avgFps = rFps;
     var codecName = info.videoCodec ?? '';
     var pixFmt = '';
+    int? streamFrames;
     final streams = json['streams'];
     if (streams is List) {
       for (final s in streams) {
-        if (s is Map && s['codec_type'] == 'video') {
+        if (s is Map &&
+            s['codec_type'] == 'video' &&
+            s['disposition']?['attached_pic'] != 1) {
           rFps = _parseRate(s['r_frame_rate']) ?? rFps;
           avgFps = _parseRate(s['avg_frame_rate']) ?? avgFps;
           if (s['codec_name'] is String) {
@@ -201,6 +218,24 @@ class ComposeFrameDecoder {
           }
           if (s['pix_fmt'] is String) {
             pixFmt = s['pix_fmt'] as String;
+          }
+          // 流式按帧号推进，只有时基、视频轨长度、起点均吻合时才使用。
+          // VFR、轨道偏移、旋转和缺少帧数的素材保留原时间戳采样路径。
+          final count = info.frameCount;
+          final duration = double.tryParse('${s['duration']}');
+          if (count != null &&
+              count > 0 &&
+              duration != null &&
+              _parseRate(s['r_frame_rate']) == avgFps &&
+              _parseRate(s['avg_frame_rate']) == avgFps &&
+              avgFps > 0 &&
+              avgFps <= 120 &&
+              (duration * avgFps - count).abs() < 0.01 &&
+              double.tryParse('${s['start_time']}') == 0 &&
+              double.tryParse('${json['format']?['start_time']}') == 0 &&
+              s['side_data_list'] == null &&
+              s['tags']?['rotate'] == null) {
+            streamFrames = count;
           }
           break;
         }
@@ -218,6 +253,7 @@ class ComposeFrameDecoder {
       durationSec: durationSec,
       codecName: codecName,
       pixFmt: pixFmt,
+      streamFrames: streamFrames,
     );
     _meta[sourceKey] = meta;
     return meta;
@@ -229,9 +265,11 @@ class ComposeFrameDecoder {
 
   Future<void> _executeDecode(
     List<String> inputAndOutputArgs,
-    MediaCancellation cancellation,
-  ) async {
-    final hw = _hwAccelArgs();
+    MediaCancellation cancellation, {
+    bool shortH264 = false,
+  }) async {
+    // 小批次和单帧 H.264（含帧内代理）避免反复创建 VideoToolbox 会话。
+    final hw = shortH264 ? const <String>[] : _hwAccelArgs();
     if (hw.isNotEmpty) {
       try {
         await runner.execute(
@@ -364,6 +402,10 @@ class ComposeFrameDecoder {
     Map<String, List<double>> requests,
     MediaCancellation cancellation,
   ) async {
+    if (_streamKey != null && !requests.containsKey(_streamKey)) {
+      // 已切到另一段素材，释放暂停在写端的会话，让新来源接管连续读。
+      await _closeStream();
+    }
     // 批次内已有的纹理全部移到 LRU 末尾，缺失帧入库只会淘汰旧批次。
     for (final entry in requests.entries) {
       for (final time in entry.value) {
@@ -400,16 +442,43 @@ class ComposeFrameDecoder {
         continue;
       }
 
-      // 元数据查询和短片抽帧无需转码。仅首次实际解帧时构建长 GOP 代理。
-      if (enableIntraProxy &&
-          !_proxies.containsKey(sourceKey) &&
-          meta.durationSec > 0 &&
-          meta.durationSec <= 120 &&
-          (meta.codecName == 'hevc' ||
-              meta.codecName == 'av1' ||
-              meta.codecName == 'vp9' ||
-              meta.pixFmt.contains('10'))) {
-        _proxies[sourceKey] = await _buildIntraProxy(meta.file, cancellation);
+      // preparedBatches 已按时间排序，直接调用 preload 的时间序列也要满足相同约束。
+      missing.sort();
+      if (enableIntraProxy && !_proxies.containsKey(sourceKey)) {
+        final first = _clampTime(missing.first, meta.durationSec);
+        final last = _clampTime(missing.last, meta.durationSec);
+        final previous = _previousEnd[sourceKey];
+        _previousEnd[sourceKey] = last;
+        // 相邻分块可重复采同一帧。只对实际回跳或大跨度跳剪计数。
+        final seek =
+            previous != null &&
+            (first < previous - 1 / meta.fps || first - previous > 2);
+        if (seek) {
+          _seeks[sourceKey] = (_seeks[sourceKey] ?? 0) + 1;
+          if (_streamKey == sourceKey) {
+            await _closeStream();
+          }
+        }
+        // 多次跳剪的长 GOP 素材才值得预转码，单次短引用不承担整片成本。
+        if ((_seeks[sourceKey] ?? 0) >= 2 &&
+            meta.durationSec > 0 &&
+            meta.durationSec <= 120 &&
+            (meta.codecName == 'hevc' ||
+                meta.codecName == 'av1' ||
+                meta.codecName == 'vp9' ||
+                meta.pixFmt.contains('10'))) {
+          if (_streamKey == sourceKey) {
+            await _closeStream();
+          }
+          _proxies[sourceKey] = await _buildIntraProxy(meta.file, cancellation);
+        } else if (await _tryContinuous(
+          sourceKey,
+          meta,
+          missing,
+          cancellation,
+        )) {
+          continue;
+        }
       }
 
       // 将缺失时间戳按间隔拆成连续簇（兼容跳剪如 shortRun 的 22->69 跳跃，以及 VFR/CFR 长 GOP），
@@ -494,6 +563,115 @@ class ComposeFrameDecoder {
     }
   }
 
+  Future<void> _closeStream() async {
+    final stream = _stream;
+    _streamKey = null;
+    _stream = null;
+    _streamTime = null;
+    _streamFrame = -1;
+    await stream?.close();
+  }
+
+  Future<bool> _tryContinuous(
+    String key,
+    _SourceMeta meta,
+    List<double> times,
+    MediaCancellation token,
+  ) async {
+    final count = meta.streamFrames;
+    if (count == null ||
+        !(Platform.isMacOS || Platform.isIOS) ||
+        (meta.codecName != 'hevc' && meta.codecName != 'h264') ||
+        _failedStreams.contains(key) ||
+        (_streamKey != null && _streamKey != key)) {
+      return false;
+    }
+    final targets = <int, List<double>>{};
+    for (final t in times) {
+      final frame = (t * meta.fps).round().clamp(0, count - 1);
+      targets.putIfAbsent(frame, () => []).add(t);
+    }
+    final first = targets.keys.first;
+    final last = targets.keys.last;
+    // 不让稀疏抽帧引发长距离顺序读取。一个会话仅保留 FIFO 和本次目标帧。
+    if (last - first + 1 > targets.length * 4 ||
+        first < _streamFrame ||
+        (_streamTime != null &&
+            first == _streamFrame &&
+            getCached(key, _streamTime!) == null)) {
+      await _closeStream();
+      return false;
+    }
+    if (_stream == null && targets.length < 4) {
+      return false;
+    }
+    try {
+      if (_stream == null) {
+        // 向前留四分之一帧，避免微秒舍入把精确边界后的首帧跳过。
+        _stream = await ContinuousDecoder.open([
+          if (meta.codecName == 'hevc') ..._hwAccelArgs(),
+          if (first > 0) ...[
+            '-ss',
+            ((first - 0.25) / meta.fps).toStringAsFixed(6),
+          ],
+          '-i',
+          meta.file.path,
+          '-map',
+          '0:V:0',
+          '-an',
+          '-frames:v',
+          '${count - first}',
+          '-vf',
+          'format=rgba',
+          '-fps_mode',
+          'passthrough',
+          '-f',
+          'rawvideo',
+        ]);
+        _streamKey = key;
+        _streamFrame = first - 1;
+      }
+      for (final entry in targets.entries) {
+        if (token.cancelled) {
+          throw const MediaException(MediaFailure.cancelled);
+        }
+        final ui.Image image;
+        if (entry.key == _streamFrame) {
+          image = getCached(key, _streamTime!)!.clone();
+        } else {
+          final rgba = await _stream!.read(
+            meta.width * meta.height * 4,
+            entry.key - _streamFrame - 1,
+            token,
+          );
+          image = await _rgbaToImage(rgba, meta.width, meta.height);
+        }
+        for (final (i, t) in entry.value.indexed) {
+          final cacheKey = _cacheKey(key, t);
+          // 直接调用 preload 时，同一微秒键可重复出现，不能替换并释放待克隆的句柄。
+          if (i == 0 || !_cache.containsKey(cacheKey)) {
+            _putCached(cacheKey, i == 0 ? image : image.clone());
+          }
+        }
+        _streamTime = entry.value.last;
+        _streamFrame = entry.key;
+      }
+      return true;
+    } catch (error, trace) {
+      await _closeStream();
+      if (token.cancelled) {
+        throw const MediaException(MediaFailure.cancelled);
+      }
+      _failedStreams.add(key);
+      _log.error(
+        'Continuous decode failed, retrying batch codec=${meta.codecName}',
+        error: error,
+        stackTrace: trace,
+      );
+      return false;
+    }
+  }
+
   Future<void> _decodeBatch(
     String sourceKey,
     _SourceMeta meta,
@@ -519,20 +697,24 @@ class ComposeFrameDecoder {
         ? 'fps=${batchFps.toStringAsFixed(3)},format=rgba'
         : 'format=rgba';
     try {
-      await _executeDecode([
-        '-ss',
-        startSec.toStringAsFixed(6),
-        '-i',
-        (_proxies[sourceKey] ?? meta.file).path,
-        '-an',
-        '-frames:v',
-        '$count',
-        '-vf',
-        vf,
-        '-f',
-        'rawvideo',
-        batchFile.path,
-      ], cancellation);
+      await _executeDecode(
+        [
+          '-ss',
+          startSec.toStringAsFixed(6),
+          '-i',
+          (_proxies[sourceKey] ?? meta.file).path,
+          '-an',
+          '-frames:v',
+          '$count',
+          '-vf',
+          vf,
+          '-f',
+          'rawvideo',
+          batchFile.path,
+        ],
+        cancellation,
+        shortH264: _proxies.containsKey(sourceKey) || meta.codecName == 'h264',
+      );
       final totalBytes = await batchFile.length();
       final frameBytes = meta.width * meta.height * 4;
       final availableFrames = totalBytes ~/ frameBytes;
@@ -592,20 +774,24 @@ class ComposeFrameDecoder {
       p.join(tempDir.path, 'src_frame_${_batchSeq++}.rgba'),
     );
     try {
-      await _executeDecode([
-        '-ss',
-        timeSec.toStringAsFixed(6),
-        '-i',
-        (_proxies[sourceKey] ?? meta.file).path,
-        '-an',
-        '-frames:v',
-        '1',
-        '-vf',
-        'format=rgba',
-        '-f',
-        'rawvideo',
-        frameFile.path,
-      ], cancellation);
+      await _executeDecode(
+        [
+          '-ss',
+          timeSec.toStringAsFixed(6),
+          '-i',
+          (_proxies[sourceKey] ?? meta.file).path,
+          '-an',
+          '-frames:v',
+          '1',
+          '-vf',
+          'format=rgba',
+          '-f',
+          'rawvideo',
+          frameFile.path,
+        ],
+        cancellation,
+        shortH264: _proxies.containsKey(sourceKey) || meta.codecName == 'h264',
+      );
       final rgba = await frameFile.readAsBytes();
       final expected = meta.width * meta.height * 4;
       if (rgba.length < expected) {
@@ -660,11 +846,12 @@ class ComposeFrameDecoder {
     return num / den;
   }
 
-  void dispose() {
+  Future<void> dispose() async {
     for (final image in _cache.values) {
       image.dispose();
     }
     _cache.clear();
     _cachedBytes = 0;
+    await _closeStream();
   }
 }

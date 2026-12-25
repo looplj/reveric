@@ -33,6 +33,10 @@ dependencies:
   flutter:
     sdk: flutter
 
+  flutter_gpu:
+    sdk: flutter
+  flutter_gpu_shaders: ^0.5.3
+  hooks: ^2.2.0
   flutter_scene: 0.25.1
   fvp:
     path: third/fvp
@@ -195,6 +199,9 @@ flutter:
     enable-windowing: true
 
   assets:
+    # hook/build.dart 在构建时用当前引擎编译，首次构建前文件尚不存在。
+    # ignore: asset_does_not_exist
+    - build/shaderbundles/compose.shaderbundle
     - assets/plugin_preview/
     - assets/plugins/reveric.memory/
     - assets/plugins/reveric.memory/dist/

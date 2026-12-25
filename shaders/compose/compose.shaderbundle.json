@@ -1,0 +1,11 @@
+{
+  "BlitV": {"type": "vertex", "file": "shaders/compose/gpu_blit.vert"},
+  "BlitF": {"type": "fragment", "file": "shaders/compose/gpu_blit.frag"},
+  "GradeF": {"type": "fragment", "file": "shaders/compose/gpu_grade.frag"},
+  "MotionF": {"type": "fragment", "file": "shaders/compose/gpu_motion.frag"},
+  "RadialF": {"type": "fragment", "file": "shaders/compose/gpu_radial.frag"},
+  "ParticleV": {"type": "vertex", "file": "shaders/compose/gpu_particle.vert"},
+  "ParticleF": {"type": "fragment", "file": "shaders/compose/gpu_particle.frag"},
+  "ParticleAtlasV": {"type": "vertex", "file": "shaders/compose/gpu_particle_atlas.vert"},
+  "ParticleAtlasF": {"type": "fragment", "file": "shaders/compose/gpu_particle_atlas.frag"}
+}

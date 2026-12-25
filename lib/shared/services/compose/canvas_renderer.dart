@@ -6,19 +6,35 @@
 //   lib/shared/services/compose/frame_decoder.dart
 //   lib/shared/services/compose/render_orchestrator.dart
 
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_gpu/gpu.dart' as gpu;
+
+import '../../logger/app_logger.dart';
 import 'draw_list.dart';
 import 'frame_decoder.dart';
 import 'svg_path_parser.dart';
 import 'text_layout.dart';
 
+part 'gpu_particles.dart';
+part 'gpu_renderer.dart';
+
 const _maxParticlesPerOp = 4096;
 
 class ComposeCanvasRenderer {
-  ComposeCanvasRenderer();
+  ComposeCanvasRenderer({this.enableGpu = true});
+
+  final bool enableGpu;
+  _GpuRenderer? _gpu;
+  int get gpuReadbacks => _gpu?.readbacks ?? 0;
+  int get gpuParticleLayers => _gpu?.particleLayers ?? 0;
+  int get gpuEffectPasses => _gpu?.effectPasses ?? 0;
+
+  void releaseTextures() => _gpu?.releaseTextures();
 
   ui.FragmentProgram? _proceduralBg;
   ui.FragmentProgram? _beamGlint;
@@ -58,6 +74,9 @@ class ComposeCanvasRenderer {
     _lumaKey = programs[7];
     _chromaKey = programs[8];
     _chromaticGlitch = programs[9];
+    if (enableGpu) {
+      _gpu = await _GpuRenderer.load();
+    }
     _shadersLoaded = true;
   }
 
@@ -73,6 +92,47 @@ class ComposeCanvasRenderer {
     await _ensureShaders();
     final outW = math.max(2, ((width * scale) / 2).round() * 2);
     final outH = math.max(2, ((height * scale) / 2).round() * 2);
+    Future<Uint8List> draw(_GpuRenderer? gpuRenderer) => _renderFrame(
+      plan,
+      width: width,
+      height: height,
+      decoder: decoder,
+      asPng: asPng,
+      outW: outW,
+      outH: outH,
+      gpuRenderer: gpuRenderer,
+    );
+
+    final renderer = _gpu;
+    if (asPng || renderer == null || !renderer.begin(outW, outH)) {
+      return draw(null);
+    }
+    try {
+      return await draw(renderer);
+    } on _GpuFailure catch (error, stack) {
+      _gpuLog.error(
+        'Flutter GPU failed on frame ${plan.frame}, retrying with Canvas.',
+        error: error.cause,
+        stackTrace: stack,
+      );
+      renderer.releaseTextures();
+      _gpu = null;
+      return draw(null);
+    } finally {
+      renderer.end();
+    }
+  }
+
+  Future<Uint8List> _renderFrame(
+    ComposeFramePlan plan, {
+    required int width,
+    required int height,
+    required ComposeFrameDecoder decoder,
+    required bool asPng,
+    required int outW,
+    required int outH,
+    required _GpuRenderer? gpuRenderer,
+  }) async {
     final sx = outW / width;
     final sy = outH / height;
     final logicalBounds = ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
@@ -87,9 +147,14 @@ class ComposeCanvasRenderer {
     rootCanvas.scale(sx, sy);
 
     final targets = <_CanvasTarget>[
-      _CanvasTarget(canvas: rootCanvas, recorder: rootRecorder),
+      _CanvasTarget(
+        canvas: rootCanvas,
+        recorder: rootRecorder,
+        gpuRenderer: gpuRenderer,
+      ),
     ];
 
+    var rootClip = false;
     var opIndex = 0;
     try {
       for (; opIndex < plan.ops.length; opIndex++) {
@@ -97,6 +162,36 @@ class ComposeCanvasRenderer {
         final target = targets.last;
         final canvas = target.canvas;
         final kind = op['op'] as String;
+        if (gpuRenderer != null &&
+            targets.length == 1 &&
+            !target.hasLocalTransform &&
+            target.saveTransformMarks.isEmpty &&
+            !rootClip) {
+          if (kind == 'clipRect' || kind == 'clipRRect' || kind == 'clipPath') {
+            rootClip = true;
+          } else if (kind == 'drawParticles' || kind == 'drawAtlas') {
+            final layer = gpuRenderer.particles(
+              plan.ops,
+              opIndex,
+              decoder,
+              outW,
+              outH,
+              sx,
+              sy,
+            );
+            if (layer != null) {
+              tempImages.add(layer.image);
+              canvas.drawImageRect(
+                layer.image,
+                ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
+                logicalBounds,
+                ui.Paint()..filterQuality = ui.FilterQuality.none,
+              );
+              opIndex = layer.end - 1;
+              continue;
+            }
+          }
+        }
         switch (kind) {
           case 'clear':
             canvas.drawColor(
@@ -295,9 +390,13 @@ class ComposeCanvasRenderer {
       ui.Image? image;
       try {
         image = await picture.toImage(outW, outH);
-        final data = await image.toByteData(
-          format: asPng ? ui.ImageByteFormat.png : ui.ImageByteFormat.rawRgba,
-        );
+        final data = gpuRenderer == null
+            ? await image.toByteData(
+                format: asPng
+                    ? ui.ImageByteFormat.png
+                    : ui.ImageByteFormat.rawRgba,
+              )
+            : await gpuRenderer.read(image);
         if (data == null) {
           throw const ComposeException(
             'render_failed',
@@ -686,6 +785,22 @@ class ComposeCanvasRenderer {
       final lastBakeIndex = bakeAll ? effects.length : effects.length - 1;
 
       for (var i = 0; i < lastBakeIndex; i++) {
+        final batch = target.gpuRenderer?.effects(
+          activeImage,
+          activeSrc,
+          tw,
+          th,
+          effects,
+          i,
+          lastBakeIndex,
+        );
+        if (batch != null) {
+          tempImages.add(batch.image);
+          activeImage = batch.image;
+          activeSrc = ui.Rect.fromLTWH(0, 0, tw.toDouble(), th.toDouble());
+          i = batch.end - 1;
+          continue;
+        }
         final effect = effects[i];
         final baked = await _bakeShaderPass(tw, th, (c, rect) {
           _applyPostShader(
@@ -876,6 +991,55 @@ class ComposeCanvasRenderer {
     );
   }
 
+  // 两种渲染后端共用参数解析，保持颜色与默认值一致。
+  static ({
+    double sCurve,
+    double sharpen,
+    double brightness,
+    double contrast,
+    double vignette,
+  })
+  _gradeParams(Map<String, dynamic> effect) => (
+    sCurve: _num(effect['sCurve'], 6 / 255),
+    sharpen: _num(effect['sharpen'], 0.14),
+    brightness: _num(effect['brightness'], 0),
+    contrast: _num(effect['contrast'], 1),
+    vignette: _num(effect['vignette'], 0),
+  );
+
+  static ({
+    double amount,
+    double mix,
+    double angle,
+    double flashAlpha,
+    double flashBeta,
+    double streakStrength,
+    double streakOffset,
+    List<double> streakColor,
+  })
+  _motionParams(Map<String, dynamic> effect) => (
+    amount: _num(effect['amount'], 0),
+    mix: _num(effect['mix'], 0),
+    angle: _num(effect['angle'], 0),
+    flashAlpha: _num(effect['flashAlpha'], 1),
+    flashBeta: _num(effect['flashBeta'], 0),
+    streakStrength: _num(effect['streakStrength'], 0),
+    streakOffset: _num(effect['streakOffset'], 0),
+    streakColor: _parseColorRgb(effect['streakColor'], const [
+      106 / 255,
+      128 / 255,
+      147 / 255,
+    ]),
+  );
+
+  static ({List<double> center, double strength, double spin, double flash})
+  _radialParams(Map<String, dynamic> effect) => (
+    center: _parseVec2(effect['center'], const [0.5, 0.5]),
+    strength: _num(effect['strength'], 0.12),
+    spin: effect['mode'] == 'spin' ? 1.0 : 0.0,
+    flash: _num(effect['flash'], 0),
+  );
+
   void _drawColorGradeShader(
     ui.Canvas canvas,
     ui.Image image,
@@ -888,15 +1052,15 @@ class ComposeCanvasRenderer {
     final shader = _colorGrade!.fragmentShader();
     try {
       _setCommonRectUniforms(shader, image, src, drawRect);
-      shader.getUniformVec2('uTexSize').set(
-        image.width.toDouble(),
-        image.height.toDouble(),
-      );
-      shader.getUniformFloat('uSCurve').set(_num(grade['sCurve'], 6.0 / 255.0));
-      shader.getUniformFloat('uSharpen').set(_num(grade['sharpen'], 0.14));
-      shader.getUniformFloat('uBrightness').set(_num(grade['brightness'], 0.0));
-      shader.getUniformFloat('uContrast').set(_num(grade['contrast'], 1.0));
-      shader.getUniformFloat('uVignette').set(_num(grade['vignette'], 0.0));
+      shader
+          .getUniformVec2('uTexSize')
+          .set(image.width.toDouble(), image.height.toDouble());
+      final values = _gradeParams(grade);
+      shader.getUniformFloat('uSCurve').set(values.sCurve);
+      shader.getUniformFloat('uSharpen').set(values.sharpen);
+      shader.getUniformFloat('uBrightness').set(values.brightness);
+      shader.getUniformFloat('uContrast').set(values.contrast);
+      shader.getUniformFloat('uVignette').set(values.vignette);
       shader.getUniformFloat('uOpacity').set(opacity);
       shader.setImageSampler(0, image);
       canvas.drawRect(
@@ -921,22 +1085,16 @@ class ComposeCanvasRenderer {
   }) {
     final shader = _directionalBlur!.fragmentShader();
     try {
-      final streakCol = _parseColorRgb(
-        mb['streakColor'],
-        const [106 / 255, 128 / 255, 147 / 255],
-      );
+      final values = _motionParams(mb);
+      final streakCol = values.streakColor;
       _setCommonRectUniforms(shader, image, src, drawRect);
-      shader.getUniformFloat('uBlurAmount').set(_num(mb['amount'], 0.0));
-      shader.getUniformFloat('uBlurMix').set(_num(mb['mix'], 0.0));
-      shader.getUniformFloat('uAngle').set(_num(mb['angle'], 0.0));
-      shader.getUniformFloat('uFlashAlpha').set(_num(mb['flashAlpha'], 1.0));
-      shader.getUniformFloat('uFlashBeta').set(_num(mb['flashBeta'], 0.0));
-      shader.getUniformFloat('uStreakStrength').set(
-        _num(mb['streakStrength'], 0.0),
-      );
-      shader.getUniformFloat('uStreakOffset').set(
-        _num(mb['streakOffset'], 0.0),
-      );
+      shader.getUniformFloat('uBlurAmount').set(values.amount);
+      shader.getUniformFloat('uBlurMix').set(values.mix);
+      shader.getUniformFloat('uAngle').set(values.angle);
+      shader.getUniformFloat('uFlashAlpha').set(values.flashAlpha);
+      shader.getUniformFloat('uFlashBeta').set(values.flashBeta);
+      shader.getUniformFloat('uStreakStrength').set(values.streakStrength);
+      shader.getUniformFloat('uStreakOffset').set(values.streakOffset);
       shader.getUniformVec3('uStreakColor').set(
         streakCol[0],
         streakCol[1],
@@ -966,13 +1124,12 @@ class ComposeCanvasRenderer {
   }) {
     final shader = _radialBlur!.fragmentShader();
     try {
-      final center = _parseVec2(rb['center'], const [0.5, 0.5]);
-      final isSpin = rb['mode'] == 'spin';
+      final values = _radialParams(rb);
       _setCommonRectUniforms(shader, image, src, drawRect);
-      shader.getUniformVec2('uCenter').set(center[0], center[1]);
-      shader.getUniformFloat('uStrength').set(_num(rb['strength'], 0.12));
-      shader.getUniformFloat('uSpin').set(isSpin ? 1.0 : 0.0);
-      shader.getUniformFloat('uFlash').set(_num(rb['flash'], 0.0));
+      shader.getUniformVec2('uCenter').set(values.center[0], values.center[1]);
+      shader.getUniformFloat('uStrength').set(values.strength);
+      shader.getUniformFloat('uSpin').set(values.spin);
+      shader.getUniformFloat('uFlash').set(values.flash);
       shader.getUniformFloat('uOpacity').set(opacity);
       shader.setImageSampler(0, image);
       canvas.drawRect(
@@ -2093,6 +2250,7 @@ class _CanvasTarget {
   _CanvasTarget({
     required this.canvas,
     required this.recorder,
+    this.gpuRenderer,
     this.isOffscreenLayer = false,
     this.offscreenRect,
     this.offscreenEffects = const [],
@@ -2104,6 +2262,7 @@ class _CanvasTarget {
 
   final ui.Canvas canvas;
   final ui.PictureRecorder recorder;
+  final _GpuRenderer? gpuRenderer;
   final List<bool> saveTransformMarks = [];
   bool hasLocalTransform = false;
   final bool isOffscreenLayer;
