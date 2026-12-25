@@ -16,14 +16,16 @@ import 'walkers.dart';
 /// 地形单独缓存。将静态物体按空间分块，编辑时只让变化的区块重新上传。
 /// 每个场景有自己的节点，多个视口和导出共享不可变的几何与材质。
 class Scenery {
-  static final _recent = <String, WeakReference<_Geometry>>{};
+  static final _recent = <(String, bool), WeakReference<_Geometry>>{};
   final _parts = <_Part>[];
 
-  Scenery(Json world) {
+  Scenery(Json world, {bool retainCpuData = false}) {
     _recent.removeWhere((_, value) => value.target == null);
     void add(String key, _Geometry Function() create) {
-      final geometry = _recent[key]?.target ?? create();
-      _recent[key] = WeakReference(geometry);
+      // 实时视口释放 CPU 顶点，离线导出保留它们。两种上传结果不能共用。
+      final slot = (key, retainCpuData);
+      final geometry = _recent[slot]?.target ?? create();
+      _recent[slot] = WeakReference(geometry);
       _parts.add(_Part(geometry));
     }
 
@@ -32,7 +34,7 @@ class Scenery {
       final flatCells = terrainFlatCells(world);
       add(
         jsonEncode([terrain, flatCells]),
-        () => _Geometry.terrain(terrain, flatCells),
+        () => _Geometry.terrain(terrain, flatCells, retainCpuData),
       );
     }
     final cells = <(int, int), List<Json>>{};
@@ -45,7 +47,7 @@ class Scenery {
       (cells[key] ??= []).add(item);
     }
     for (final items in cells.values) {
-      add(jsonEncode(items), () => _Geometry.items(items));
+      add(jsonEncode(items), () => _Geometry.items(items, retainCpuData));
     }
   }
 
@@ -95,8 +97,12 @@ class _Geometry {
   double _near = double.infinity, _far = double.negativeInfinity;
 
   final int? flatCells;
-  _Geometry.terrain(this.terrain, this.flatCells) : items = const [];
-  _Geometry.items(this.items) : terrain = null, flatCells = null {
+  final bool retainCpuData;
+  _Geometry.terrain(this.terrain, this.flatCells, this.retainCpuData)
+    : items = const [];
+  _Geometry.items(this.items, this.retainCpuData)
+    : terrain = null,
+      flatCells = null {
     for (final item in items) {
       for (final p in item['points']) {
         final x = (p[0] as num).toDouble(), z = (p[1] as num).toDouble();
@@ -124,16 +130,16 @@ class _Geometry {
     final batches = terrain == null
         ? buildItems(items, distant: distant)
         : buildTerrain(terrain!, distant: distant, flatCells: flatCells);
-    return batches.map(_upload).toList();
+    return batches.map((batch) => _upload(batch, retainCpuData)).toList();
   });
 }
 
-Mesh _upload(SetMesh batch) {
+Mesh _upload(SetMesh batch, bool retainCpuData) {
   final geometry = MeshGeometry.fromArrays(
     positions: batch.positions,
     normals: batch.normals,
     indices: batch.indices,
-    retainCpuData: false,
+    retainCpuData: retainCpuData,
   );
   double linear(int shift) {
     final c = ((batch.color >> shift) & 255) / 255;
@@ -159,15 +165,16 @@ class PassersBy {
   PassersBy(
     Scene scene,
     Map<String, dynamic> world,
-    List<Map<String, dynamic>> objects,
-  ) {
+    List<Map<String, dynamic>> objects, {
+    bool retainCpuData = false,
+  }) {
     final meshes = <(int, bool), List<Mesh>>{};
     for (final walker in buildWalkers(world, objects: objects)) {
       Node create(bool leg) {
         final parts = meshes.putIfAbsent(
           (walker.color, leg),
           () => (leg ? walkerLeg(walker.color) : walkerBody(walker.color))
-              .map(_upload)
+              .map((batch) => _upload(batch, retainCpuData))
               .toList(),
         );
         final root = Node();

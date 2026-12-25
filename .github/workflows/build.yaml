@@ -209,6 +209,11 @@ jobs:
           path: build/depth-native/onnxruntime-sdk.tar.gz
           if-no-files-found: error
           retention-days: 1
+      - name: Restore bundled Bob
+        uses: actions/cache@v4
+        with:
+          path: build/bob
+          key: bob-macos-${{ matrix.arch }}-${{ hashFiles('scripts/director/embed_bob.py') }}
       - name: Build installer
         run: fastforge release --name release --jobs macos-dmg --skip-clean
       - name: Build archive for auto-update
@@ -370,6 +375,11 @@ jobs:
           path: build/depth-native/onnxruntime-sdk.tar.gz
           if-no-files-found: error
           retention-days: 1
+      - name: Restore bundled Bob
+        uses: actions/cache@v4
+        with:
+          path: build/bob
+          key: bob-windows-${{ hashFiles('scripts/director/embed_bob.py') }}
       - name: Build installer
         run: fastforge release --name release --jobs windows-exe --skip-clean
       - name: Archive private Windows symbols for crash analysis
@@ -626,6 +636,11 @@ jobs:
             third/fvp/linux/mdk-sdk-linux-x64.tar.xz
           key: mdk-linux-${{ hashFiles('third/fvp/cmake/deps.cmake') }}
       - run: flutter pub get
+      - name: Restore bundled Bob
+        uses: actions/cache@v4
+        with:
+          path: build/bob
+          key: bob-linux-${{ hashFiles('scripts/director/embed_bob.py') }}
       - name: Build archive
         run: fastforge release --name release --jobs linux-zip --skip-clean
       - name: Report native hook inputs modified during build

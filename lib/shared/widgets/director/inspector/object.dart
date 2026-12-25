@@ -3,6 +3,7 @@
 //   lib/shared/services/director/commands.dart
 //   lib/shared/models/director/sampling.dart
 //   lib/shared/widgets/director/inspector/controls.dart
+//   lib/shared/widgets/director/inspector/prop_settings.dart
 //   lib/shared/widgets/director/paths/panel.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/director.json
@@ -25,6 +26,8 @@ import '../paths/panel.dart';
 import '../strings.dart';
 import 'controls.dart';
 import 'property.dart';
+import 'model_lights.dart';
+import 'prop_settings.dart';
 
 class ObjectInspector extends StatelessWidget {
   const ObjectInspector({
@@ -289,6 +292,14 @@ class ObjectInspector extends StatelessWidget {
               ),
             ),
           ),
+          if (object['local_size_m'] != null)
+            ModelLightsInspector(
+              key: ValueKey((id, object['geometry_key'])),
+              session: session,
+              prop: object,
+            ),
+          if (!actor)
+            PropSettings(key: ObjectKey(session), session: session, prop: object),
           for (final property in [
             if (link == null) 'position',
             if (link == null) 'rotation',

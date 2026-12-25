@@ -151,12 +151,35 @@ dynamic samplePropertyTrack(
   );
 }
 
-List<double> objectWorldPoint(Json object, List<double> local) {
-  final rotated = rotateVector(object['rotation'], [
-    for (var i = 0; i < 3; i++) local[i] * object['scale'][i],
-  ]);
-  return [for (var i = 0; i < 3; i++) object['position'][i] + rotated[i]];
+List<double> _scaledPoint(List local, List scale) => [
+  for (var i = 0; i < 3; i++) (local[i] as num).toDouble() * scale[i],
+];
+
+/// 位置轨记录未旋转时的原点；轴心随缩放和平移，但不随旋转移动。
+List objectWorldPivot(Json object) {
+  final pivot = object['pivot_m'];
+  return pivot == null
+      ? object['position']
+      : _add(object['position'], _scaledPoint(pivot, object['scale']));
 }
+
+/// 将绕轴心的旋转折算为根节点平移，保持共享网格与原有局部坐标不变。
+List objectWorldOrigin(Json object) {
+  final pivot = object['pivot_m'];
+  if (pivot == null) {
+    return object['position'];
+  }
+  final offset = _scaledPoint(pivot, object['scale']);
+  return _add(
+    object['position'],
+    _sub(offset, rotateVector(object['rotation'], offset)),
+  );
+}
+
+List<double> objectWorldPoint(Json object, List<double> local) => _add(
+  objectWorldOrigin(object),
+  rotateVector(object['rotation'], _scaledPoint(local, object['scale'])),
+);
 
 final _plans = Expando<AnimationPlan>();
 AnimationPlan animationPlan(DirectorDocument document) =>
@@ -233,10 +256,10 @@ class AnimationPlan {
     for (final link in _baseObjects[id]!['attachments'] ?? const []) {
       // 即使只追踪道具原点，持有者姿态变化也会移动机位目标。
       final end = link['end_frame'] as int?;
-      last = math.max(last, end ?? math.max<int>(
-        link['start_frame'],
-        _objectEnd(link['actor_id']),
-      ));
+      last = math.max(
+        last,
+        end ?? math.max<int>(link['start_frame'], _objectEnd(link['actor_id'])),
+      );
     }
     return last;
   }
@@ -331,16 +354,36 @@ class AnimationPlan {
   void _applyAttachment(Json prop, num frame) {
     final id = prop['id'] as String;
     final links = prop['attachments'] as List;
-    final link = links.lastWhere(
-      (a) => a['start_frame'] <= frame,
-      orElse: () => null,
-    ) as Json?;
+    final link =
+        links.lastWhere((a) => a['start_frame'] <= frame, orElse: () => null)
+            as Json?;
     if (link == null) {
       return;
     }
     Json transform(num at) {
       final actor = object(link['actor_id'], at);
-      return attachedTransform(actor, _rigs[actor['id']]!, link);
+      final result = attachedTransform(actor, _rigs[actor['id']]!, link);
+      if (prop['pivot_m'] case final List pivot) {
+        // 挂点锁定道具轴心。随机跳到松手之后时，要用松手帧的缩放还原交接位置。
+        var scale = prop['scale'];
+        if (at != frame) {
+          final track = tracks[id]!
+              .where((t) => t.property == 'scale')
+              .firstOrNull;
+          if (track != null) {
+            scale = samplePropertyTrack(
+              track,
+              at,
+              base: _baseObjects[id]!['scale'],
+            );
+          }
+        }
+        result['position'] = _sub(
+          result['position'],
+          _scaledPoint(pivot, scale),
+        );
+      }
+      return result;
     }
 
     final end = link['end_frame'] as int?;
@@ -364,7 +407,9 @@ class AnimationPlan {
       prop[field] = _sampleSegment(
         field,
         {'frame': end, 'value': release[field], 'easing': 'linear'},
-        keys != null && index + 1 < keys.length ? keys[index + 1].toJson() : null,
+        keys != null && index + 1 < keys.length
+            ? keys[index + 1].toJson()
+            : null,
         frame,
       );
     }
@@ -433,14 +478,28 @@ class AnimationPlan {
     final os = objects(frame);
     final light = lighting(frame);
     return FrameSample(
-      // 道具仅有三组向量可变，逐帧无需经 JSON 编解码复制。
+      // 隔离道具的可变向量和材质，逐帧无需经 JSON 编解码复制。
       [
         for (final o in os)
           if (o['kind'] == 'prop' && !o.containsKey('attachments'))
             {
               ...o,
-              for (final key in ['position', 'rotation', 'scale'])
-                key: List.of(o[key] as List),
+              for (final key in const [
+                'position',
+                'rotation',
+                'scale',
+                'pivot_m',
+                'local_size_m',
+              ])
+                if (o[key] case final List values) key: List.of(values),
+              if (o['model_lights'] case final Json lights)
+                'model_lights': {
+                  ...lights,
+                  'overrides': [
+                    for (final entry in lights['overrides']) Json.of(entry),
+                  ],
+                },
+              if (o['material'] case final Json m) 'material': Json.of(m),
             }
           else
             cloneJson(o),

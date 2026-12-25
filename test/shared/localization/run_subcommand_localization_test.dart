@@ -33,6 +33,12 @@ const _commands = <String, List<String>>{
   'audios': ['metadata', 'inspect', 'visualize', 'listen'],
   'videos': ['metadata', 'inspect', 'visualize', 'watch', 'frames'],
   'stagings': [
+    'model-spec',
+    'import-texture',
+    'model-list',
+    'model-read',
+    'model-build',
+    'render',
     'schema',
     'presets',
     'sample',

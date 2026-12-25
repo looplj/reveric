@@ -52,7 +52,13 @@ class LocalPropsPanel extends HookWidget {
     final checking = useState<LocalProp?>(null);
     final rejected = useState<LocalProp?>(null);
     final recovery = useValueListenable(session.localPropsRevision);
-    final library = useMemoized(load, [load, revision.value, recovery]);
+    final generated = useValueListenable(DirectorPropLibrary.generatedRevision);
+    final library = useMemoized(load, [
+      load,
+      revision.value,
+      recovery,
+      generated,
+    ]);
     final snapshot = useFuture(library);
     final previous = useRef<List<LocalProp>?>(null);
     if (snapshot.hasData) {

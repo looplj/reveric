@@ -138,8 +138,10 @@ class DirectorWorkspace extends HookWidget {
         session.frame.value,
       ).objects.where((o) => o['id'] == session.selected).firstOrNull;
       if (selected != null) {
-        final target = vec(selected['position']);
-        target.y = 1;
+        final target = vec(objectWorldPivot(selected));
+        if (selected['pivot_m'] == null) {
+          target.y = 1;
+        }
         view.update(() {
           final offset = view.eye - view.target;
           view.target = target;

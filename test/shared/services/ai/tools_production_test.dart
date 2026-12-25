@@ -656,7 +656,7 @@ void main() {
         name: 'Run',
         input: {'command': 'help', 'subcommand': 'stagings'},
       );
-      expect(help['output'], contains('剧本工具使用规范'));
+      expect(help['output'], contains('导演台'));
       expect(help['output'], isNot(contains('stagings_id')));
     },
   );
@@ -718,7 +718,7 @@ void main() {
         name: 'Run',
         input: {'command': 'help', 'subcommand': 'stagings'},
       );
-      expect(help['output'], contains('剧本工具使用规范'));
+      expect(help['output'], contains('导演台'));
       expect(help['output'], isNot(contains('stagings apply:')));
       final oldCommand = await tools.executeTool(
         name: 'Run',
@@ -806,6 +806,73 @@ void main() {
         input: {'command': 'stagings', 'subcommand': 'list'},
       );
       expect(result['error_code'], 'unavailable');
+    },
+  );
+
+  test(
+    'model commands are work-scoped, validate inputs and never edit the active scene',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => previewDirectory.path,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await RevericPaths.initialize();
+      final page = await director('model-list', {});
+      expect(page['entries'], isEmpty, reason: '$page');
+      expect(page['total'], 0);
+      final invalid = [
+        ('model-list', <String, dynamic>{'limit': 0}),
+        ('model-read', <String, dynamic>{'model_id': '../outside'}),
+        ('model-spec', <String, dynamic>{'topic': '--help'}),
+        (
+          'model-build',
+          <String, dynamic>{
+            'name': 'static',
+            'source': 'x=load("outside.glb")',
+          },
+        ),
+        (
+          'model-build',
+          <String, dynamic>{
+            'name': 'ball',
+            'source': 'x=sphere(1)',
+            'expected_revision': 1,
+          },
+        ),
+        (
+          'model-build',
+          <String, dynamic>{
+            'name': 'ball',
+            'source': 'x=sphere(1)',
+            'output': '../foo',
+          },
+        ),
+      ];
+      for (final (action, options) in invalid) {
+        final response = await director(action, options);
+        expect(
+          response['error_code'],
+          'invalid_argument',
+          reason: jsonEncode(response),
+        );
+      }
+      final noImages = await director('model-build', {
+        'name': 'ball',
+        'source': 'x=sphere(1)',
+        'preview': true,
+      });
+      expect(
+        noImages['error_code'],
+        'unsupported',
+        reason: jsonEncode(noImages),
+      );
+      expect((await director('model-list', {}))['entries'], isEmpty);
+      expect(await db.select(db.videoStagings).get(), isEmpty);
     },
   );
 
@@ -2246,6 +2313,19 @@ void main() {
       expect(saved, isNot(contains('document')));
       final savedDoc = await readDocument(id);
       final instance = savedDoc['objects'].single['id'];
+      final missing = await applyEdit(id, 'objects', 'write', {
+        'id': instance,
+        'data': {
+          'model_lights': {
+            'geometry_key': model['geometry_key'],
+            'overrides': [
+              {'index': 0, 'intensity': 1},
+            ],
+          },
+        },
+      });
+      expect(missing['error_code'], 'invalid_argument');
+      expect(missing['error'], contains('model_light_missing'));
       final tampered = cloneJson(savedDoc);
       tampered['objects'].single['local_size_m'] = [1, 2, 1];
       rejected(
@@ -2748,7 +2828,7 @@ void main() {
       expect(unknown['error'], contains('Run stagings list'));
       final unknownAction = await director('not-a-staging-action', {});
       expect(unknownAction['output'], contains('unknown stagings command'));
-      expect(unknownAction['output'], contains('剧本工具使用规范'));
+      expect(unknownAction['output'], contains('导演台'));
       expect(unknownAction['output'], isNot(contains('画布作品工具')));
       expect((await stagingService.require(stagingId)).version, before.version);
     },

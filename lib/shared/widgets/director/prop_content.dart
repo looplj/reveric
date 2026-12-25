@@ -21,6 +21,7 @@ import '../../components/reveric_button.dart';
 import '../../components/reveric_placeholder.dart';
 import '../../models/director/document.dart';
 import '../../services/director/prop_library.dart';
+import '../../services/director/background_image.dart';
 import '../../services/director/prop_models.dart';
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';
@@ -46,21 +47,31 @@ class DirectorPropContent extends HookWidget {
   Widget build(BuildContext context) {
     useListenable(session.history);
     final revision = useValueListenable(session.localPropsRevision);
+    final images = useValueListenable(BackgroundImageOrchestrator.revision);
     final document = session.history.document;
-    final paths = document.objects
+    final objects = useMemoized(() => document.objects, [document]);
+    final paths = objects
         .where((o) => o['kind'] == 'prop')
         // 同一模型可被多个对象引用，尺寸错误必须随实例变更重新定位。
-        .map((o) => (o['geometry_key'], o['local_size_m'], o['id']))
+        .map((o) => (PropMaterials.key(o), o['local_size_m'], o['id']))
         .join('|');
+    final imageRevision =
+        objects.any(
+          (o) =>
+              o['material']?['base_color_map'] != null ||
+              o['material']?['normal_map'] != null,
+        )
+        ? images
+        : 0;
     final cached = useMemoized(
       () => identical(load, PropModels.load)
           ? PropModels.tryCached(document)
           : null,
-      [session, paths, revision, load],
+      [session, paths, revision, imageRevision, load],
     );
     final future = useMemoized(
       () => paths.isEmpty || cached != null ? null : load(document),
-      [session, paths, revision, load, cached],
+      [session, paths, revision, imageRevision, load, cached],
     );
     final loaded = useFuture(future, preserveState: false);
     if (cached != null) {
@@ -70,7 +81,7 @@ class DirectorPropContent extends HookWidget {
       return Center(child: Text(tr(context, 'loading')));
     }
     if (loaded.error case LocalPropUnavailable error) {
-      final object = document.objects.firstWhere(
+      final object = objects.firstWhere(
         (o) =>
             o['geometry_key'] == error.geometry &&
             (error.objectId == null || o['id'] == error.objectId),
@@ -104,6 +115,16 @@ class DirectorPropContent extends HookWidget {
                     onRefresh: () => session.localPropsRevision.value++,
                   ),
           ),
+        ),
+      );
+    }
+    if (loaded.error case PropTextureUnavailable error) {
+      final object = objects.firstWhere((o) => o['id'] == error.objectId);
+      return Center(
+        child: Text(
+          trArgs(context, 'material_unavailable', {
+            'name': object['name'] as String,
+          }),
         ),
       );
     }

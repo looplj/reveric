@@ -426,6 +426,10 @@ void main() {
       );
       expect(loads, 4);
       expect(catalogReads, 2);
+      DirectorPropLibrary.generatedRevision.value++;
+      await tester.pumpAndSettle();
+      expect(catalogReads, 3);
+      expect(loads, 4);
       expect(history.document, same(before));
       expect(history.undoCount, undoCount);
       expect(history.dirty, isFalse);

@@ -136,7 +136,15 @@ void main() {
     bundle = _FileAssetBundle();
   });
 
-  test('scene search instructions stay behind the staging reference', () async {
+  test('director routes by task in screenplay and canvas works', () async {
+    expect(
+      await loader.findByRunCommand(
+        bundle,
+        'stagings',
+        contentKind: contentKindNovel,
+      ),
+      isNull,
+    );
     for (final kind in [contentKindScreenplay, contentKindCanvas]) {
       final skill = (await loader.findByRunCommand(
         bundle,
@@ -155,13 +163,40 @@ void main() {
         instructions: skill.prompt,
         references: skill.references,
       );
-      const path = 'references/stagings.md';
+      expect(skill.callName, '导演台');
+      expect(skill.runCommand, 'stagings');
       expect(summary, contains(skill.callName));
-      expect(summary, isNot(contains(path)));
-      expect(main, contains(path));
+      expect(summary, isNot(contains('references/')));
+      final guides = {
+        for (final ref in skill.references) ref.path: ref.content,
+      };
+      expect(
+        guides.keys,
+        unorderedEquals([
+          'references/stagings.md',
+          'references/scenery.md',
+          'references/motion.md',
+          'references/modeling.md',
+        ]),
+      );
+      for (final path in guides.keys) {
+        expect(main, contains(path));
+      }
       expect(main, isNot(contains('catalog=locations')));
-      final guide = skill.references.singleWhere((r) => r.path == path).content;
-      expect(guide, contains('catalog=locations'));
+      expect(main, isNot(contains('model-build')));
+      expect(guides['references/scenery.md'], contains('catalog=locations'));
+      final motion = guides['references/motion.md']!;
+      expect(motion, contains('只有可通行的桥面会自动升降'));
+      expect(motion, contains('台阶、山坡等高差需手动编排三维路径'));
+      final model = guides['references/modeling.md']!;
+      final build = jsonDecode(model.split('```json').last.split('```').first);
+      expect(build['command'], 'stagings');
+      expect(build['subcommand'], 'model-build');
+      expect(build['options']['source'], isNotEmpty);
+      expect(model, contains('expected_revision'));
+      final guide = guides['references/stagings.md']!;
+      expect(guide, contains('本次剧情依据'));
+      expect(guide, isNot(contains('场次正文')));
       expect(guide, contains('read-collection'));
       expect(guide, contains('read-object'));
       expect(guide, contains('object_id'));
@@ -174,10 +209,8 @@ void main() {
   test(
     'director skill catalogs match executable preset IDs and move requirements',
     () async {
-      final skill = await loader.findByCallName(bundle, '剧本工具使用规范');
-      final guide = skill!.references
-          .singleWhere((r) => r.path == 'references/stagings.md')
-          .content;
+      final skill = (await loader.findByCallName(bundle, '导演台'))!;
+      final guide = skill.references.map((ref) => ref.content).join('\n');
       final sceneExample = jsonDecode(
         guide
             .split('## 布景和环境\n')
@@ -294,7 +327,7 @@ void main() {
       expect(canvas, isNot(contains('创作向导')));
       expect(canvas, isNot(contains('故事连续性维护')));
       expect(canvas, isNot(contains('剧本工具使用规范')));
-      for (final command in ['production', 'styles', 'stagings']) {
+      for (final command in ['production', 'styles']) {
         expect(
           bundledControlSkillForRun(command, contentKind: contentKindCanvas),
           '画布作品工具',
@@ -409,7 +442,7 @@ void main() {
   });
 
   test(
-    'canvas production references reuse neutral sections and registered staging attachment',
+    'production skills reuse neutral sections without embedding staging reference',
     () async {
       final canvas = (await loader.findByCallName(
         bundle,
@@ -421,28 +454,17 @@ void main() {
       expect(canvas.references.map((ref) => ref.path), [
         'references/clips.md',
         'references/production-canvas.md',
-        'references/stagings.md',
         'references/styles.md',
       ]);
       final screenplay = (await loader.findByCallName(bundle, '剧本工具使用规范'))!;
       final byPath = {
         for (final ref in canvas.references) ref.path: ref.content,
       };
-      expect(
-        byPath['references/stagings.md'],
-        screenplay.references
-            .singleWhere((ref) => ref.path == 'references/stagings.md')
-            .content,
-      );
       final structure = screenplay.references
           .singleWhere((ref) => ref.path == 'references/screenplay.md')
           .content;
       expect(structure, contains('场景标题写进场次字段，不写进正文'));
       expect(structure, contains('不得把整场正文或整段 Markdown 塞进一个动作元素'));
-      expect(byPath['references/stagings.md'], contains('本次剧情依据'));
-      expect(byPath['references/stagings.md'], contains('只有可通行的桥面会自动升降'));
-      expect(byPath['references/stagings.md'], contains('台阶、山坡等高差需手动编排三维路径'));
-      expect(byPath['references/stagings.md'], isNot(contains('场次正文')));
       expect(byPath['references/production-canvas.md'], contains('## 文本节点'));
       for (final skill in [canvas, screenplay]) {
         final text = skill.references
@@ -460,9 +482,7 @@ void main() {
       expect(byPath['references/production-canvas.md'], contains('## 全景取景'));
       expect(byPath['references/clips.md'], contains('## 文本输入'));
       expect(byPath['references/clips.md'], isNot(contains('## 人物与地点图集名称')));
-      for (final ref in canvas.references.where(
-        (ref) => !ref.path.endsWith('stagings.md'),
-      )) {
+      for (final ref in canvas.references) {
         expect(ref.content, isNot(contains('/episodes/')));
         expect(ref.content, isNot(contains('`/_schema/clips`')));
         expect(ref.content, isNot(contains('`/clips/')));
@@ -503,6 +523,7 @@ void main() {
             if (ideationCanvasEnabled) '画布构图指南',
             '剧本工具使用规范',
             '画布作品工具',
+            '导演台',
             '故事连续性维护',
             '媒体处理与剪辑',
             '可视化展示',
@@ -784,7 +805,6 @@ void main() {
           'references/clips.md',
           'references/styles.md',
           'references/production-canvas.md',
-          'references/stagings.md',
         ]),
       );
       final media = skills.singleWhere((skill) => skill.callName == '媒体处理与剪辑');

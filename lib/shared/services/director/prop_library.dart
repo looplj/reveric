@@ -1,4 +1,4 @@
-// 职责: 导入系统选择的静态 GLB，并按内容摘要在本机私有目录保存和复用。
+// 职责: 导入系统选择或程序生成的静态 GLB，并按内容摘要在本机私有目录保存和复用。
 // 关联文件:
 //   lib/shared/models/director/local_prop.dart
 //   lib/shared/services/director/prop_glb.dart
@@ -13,6 +13,7 @@ import 'package:crypto/crypto.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+import 'package:flutter_scene/scene.dart' show Scene;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
@@ -31,11 +32,13 @@ String _key(Uint8List bytes) => 'prop.local.${sha256.convert(bytes)}.v1';
 class LocalPropUnavailable implements Exception {
   final String geometry;
   final bool sizeMismatch;
+  final bool missingLight;
   final String? objectId;
 
   const LocalPropUnavailable(
     this.geometry, {
     this.sizeMismatch = false,
+    this.missingLight = false,
     this.objectId,
   });
 }
@@ -59,6 +62,9 @@ void _failure(String stage, Object error, StackTrace stack) {
 }
 
 class DirectorPropLibrary {
+  // Agent 可在素材面板已打开时创建道具，只刷新清单，不重建现有视口。
+  static final generatedRevision = ValueNotifier(0);
+
   static Directory _root(Directory? support) => Directory(
     p.join(support?.path ?? RevericPaths.supportRoot, 'director_props'),
   );
@@ -125,11 +131,16 @@ class DirectorPropLibrary {
   static Future<void> verify(
     String geometry,
     List<num> expectedSize, {
+    int requiredLights = 0,
     Directory? support,
   }) async {
     try {
       final dir = _root(support);
-      await _read(dir, geometry);
+      final bytes = await _read(dir, geometry);
+      if (requiredLights > 0 &&
+          await compute(propLightCount, bytes) < requiredLights) {
+        throw LocalPropUnavailable(geometry, missingLight: true);
+      }
       final metadata = File(p.join(dir.path, '${geometry.split('.')[2]}.json'));
       await RevericPaths.requireNoLinks(dir, metadata.path);
       final prop = await _metadata(metadata);
@@ -243,6 +254,8 @@ class PropImportOrchestrator {
   }) async {
     final platform = Platform.operatingSystem;
     var stage = 'pick';
+    final String name;
+    final Uint8List bytes;
     _log.info('GLB platform=$platform stage=pick status=start');
     try {
       final source = await pick();
@@ -256,11 +269,42 @@ class PropImportOrchestrator {
       if (!_validName(filename) || await source.length() > maxLocalGlbBytes) {
         throw const FormatException('Invalid GLB selection');
       }
-      final name = String.fromCharCodes(
+      name = String.fromCharCodes(
         p.basenameWithoutExtension(filename).trim().runes.take(40),
       ).trim();
-      final bytes = await source.readAsBytes();
-      stage = 'decode';
+      bytes = await source.readAsBytes();
+    } catch (error, stack) {
+      _failure(stage, error, stack);
+      rethrow;
+    }
+    return _importBytes(
+      bytes,
+      name,
+      support: support,
+      expectedGeometry: expectedGeometry,
+    );
+  }
+
+  /// Agent 建模时导演台可能尚未打开，先初始化解码所需的 GPU 资源。
+  Future<LocalProp> importGenerated(
+    Uint8List bytes,
+    String name, {
+    Directory? support,
+  }) async {
+    await Scene.initializeStaticResources();
+    return _importBytes(bytes, name, support: support, generated: true);
+  }
+
+  Future<LocalProp> _importBytes(
+    Uint8List bytes,
+    String name, {
+    Directory? support,
+    String? expectedGeometry,
+    bool generated = false,
+  }) async {
+    final platform = Platform.operatingSystem;
+    var stage = 'decode';
+    try {
       _log.info('GLB platform=$platform stage=decode bytes=${bytes.length}');
       if (bytes.length > maxLocalGlbBytes) {
         throw const FormatException('GLB too large');
@@ -280,6 +324,14 @@ class PropImportOrchestrator {
       final digest = geometry.split('.')[2];
       await RevericPaths.requireNoLinks(dir, dir.path);
       await dir.create(recursive: true);
+      // 不用另一作品中的建模名称覆盖已有的全局道具名。
+      if (generated) {
+        final metadata = File(p.join(dir.path, '$digest.json'));
+        await RevericPaths.requireNoLinks(dir, metadata.path);
+        if (await metadata.exists()) {
+          name = (await DirectorPropLibrary._metadata(metadata)).name;
+        }
+      }
       // 清单最后发布。相同内容重复导入只产生一个条目，也能修复缺失的副本。
       await _publish(dir, '$digest.glb', bytes);
       await _publish(
@@ -287,6 +339,9 @@ class PropImportOrchestrator {
         '$digest.json',
         utf8.encode(jsonEncode({'name': name, 'size': prop.size})),
       );
+      if (generated && support == null) {
+        DirectorPropLibrary.generatedRevision.value++;
+      }
       _log.info('GLB platform=$platform stage=store status=success count=1');
       return prop;
     } catch (error, stack) {

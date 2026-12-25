@@ -404,7 +404,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\necho \"$PRODUCT_NAME.app\" > \"$PROJECT_DIR\"/Flutter/ephemeral/.app_filename\n\"$FLUTTER_ROOT\"/packages/flutter_tools/bin/macos_assemble.sh embed\nbash \"$PROJECT_DIR/../third/depth-native/embed-macos.sh\"\npython3 \"$PROJECT_DIR/architectures.py\" --prepare \"$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME\"\n";
+			shellScript = "set -e\necho \"$PRODUCT_NAME.app\" > \"$PROJECT_DIR\"/Flutter/ephemeral/.app_filename\n\"$FLUTTER_ROOT\"/packages/flutter_tools/bin/macos_assemble.sh embed\nbash \"$PROJECT_DIR/../third/depth-native/embed-macos.sh\"\npython3 \"$PROJECT_DIR/../scripts/director/embed_bob.py\" --macos\npython3 \"$PROJECT_DIR/architectures.py\" --prepare \"$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME\"\n";
 		};
 		33CC111E2044C6BF0003C045 /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;

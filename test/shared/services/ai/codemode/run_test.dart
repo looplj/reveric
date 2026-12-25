@@ -259,6 +259,7 @@ void main() {
       expect(help, contains('images: inspect'));
       expect(help, contains('audios: metadata, inspect'));
       expect(help, contains('capture-frame'));
+      expect(help, contains('model-build'));
       expect(help, contains('read, read-collection, read-object'));
       for (final group in [
         'files',

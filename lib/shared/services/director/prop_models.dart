@@ -9,9 +9,12 @@ import 'package:flutter_scene/scene.dart';
 
 import '../../models/director/document.dart';
 import '../../models/director/presets.dart';
+import 'background_image.dart';
+import 'prop_material.dart';
 import 'prop_glb.dart';
 import 'prop_library.dart';
 
+export 'prop_material.dart' show PropMaterials, PropTextureUnavailable;
 export 'prop_glb.dart' show validatePropGlb;
 export 'prop_library.dart' show LocalPropUnavailable;
 
@@ -21,6 +24,7 @@ class PropModels {
   static final _bundledLoading = <String, Future<Node>>{};
   static final _loading = <String, Future<DecodedProp>>{};
   static final _recent = <String, WeakReference<Node>>{};
+  static final _variants = <String, WeakReference<Node>>{};
   static final _dimensions = Expando<List<double>>();
 
   static Node? _getBundled(String path) {
@@ -95,9 +99,10 @@ class PropModels {
 
   /// 全部道具模板已在内存中且尺寸一致时同步返回，避免增删道具触发加载闪烁或视口重建。
   static Map<String, Node>? tryCached(DirectorDocument document) {
+    final objects = document.objects;
     final models = <String, Node>{};
     final touchedPaths = <String>[];
-    for (final object in document.objects) {
+    for (final object in objects) {
       if (object['kind'] != 'prop') {
         continue;
       }
@@ -134,15 +139,36 @@ class PropModels {
         }
       }
     }
+    for (final object in objects) {
+      final geometry = object['geometry_key'];
+      final key = PropMaterials.key(object);
+      if (key == geometry || models.containsKey(key)) {
+        continue;
+      }
+      for (final suffix in [
+        '',
+        if (models.containsKey('$geometry.lod')) '.lod',
+      ]) {
+        final variant = _variants['$key$suffix']?.target;
+        if (variant == null) {
+          return null;
+        }
+        models['$key$suffix'] = variant;
+      }
+    }
     for (final path in touchedPaths) {
       _getBundled(path);
     }
     return models;
   }
 
-  static Future<Map<String, Node>> load(DirectorDocument document) async {
+  static Future<Map<String, Node>> load(
+    DirectorDocument document, {
+    BackgroundImageOrchestrator? images,
+  }) async {
+    final objects = document.objects;
     final models = <String, Node>{};
-    for (final object in document.objects) {
+    for (final object in objects) {
       if (object['kind'] != 'prop') {
         continue;
       }
@@ -157,6 +183,33 @@ class PropModels {
         models[geometry] = await _loadBundled(prop.asset);
         if (prop.lodTriangles > 0) {
           models['$geometry.lod'] = await _loadBundled('${prop.asset}.lod');
+        }
+      }
+    }
+    // 原模板始终以 geometry_key 保存，独立的贴图版本只随使用它的视口存活。
+    _variants.removeWhere((_, ref) => ref.target == null);
+    for (final object in objects) {
+      final geometry = object['geometry_key'];
+      final key = PropMaterials.key(object);
+      if (key == geometry || models.containsKey(key)) {
+        continue;
+      }
+      for (final suffix in [
+        '',
+        if (models.containsKey('$geometry.lod')) '.lod',
+      ]) {
+        final slot = '$key$suffix';
+        final cached = images == null ? _variants[slot]?.target : null;
+        final variant =
+            cached ??
+            await PropMaterials.textured(
+              models['$geometry$suffix']!,
+              object,
+              images,
+            );
+        models[slot] = variant;
+        if (images == null) {
+          _variants[slot] = WeakReference(variant);
         }
       }
     }

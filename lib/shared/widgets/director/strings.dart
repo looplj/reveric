@@ -49,12 +49,32 @@ const _keys = <String, String>{
   'lighting.key_direction': LocaleKeys.directorKeyDirection,
   'lighting.key_color': LocaleKeys.directorKeyColor,
   'lighting.key_shadows': LocaleKeys.directorKeyShadows,
+  'model_lights': LocaleKeys.directorModelLights,
+  'light_directional': LocaleKeys.directorLightDirectional,
+  'model_light_intensity': LocaleKeys.directorModelLightIntensity,
+  'model_light_missing': LocaleKeys.directorModelLightMissing,
   'light_point': LocaleKeys.directorLightPoint,
   'light_spot': LocaleKeys.directorLightSpot,
   'light_direction': LocaleKeys.directorLightDirection,
   'light_angle': LocaleKeys.directorLightAngle,
   'light_range': LocaleKeys.directorLightRange,
   'light_intensity': LocaleKeys.directorLightIntensity,
+  'pivot_m': LocaleKeys.directorPivotM,
+  'pivot_origin': LocaleKeys.directorPivotOrigin,
+  'pivot_center': LocaleKeys.directorPivotCenter,
+  'material': LocaleKeys.directorMaterial,
+  'material_range': LocaleKeys.directorMaterialRange,
+  'metallic': LocaleKeys.directorMetallic,
+  'roughness': LocaleKeys.directorRoughness,
+  'base_color_map': LocaleKeys.directorBaseColorMap,
+  'normal_map': LocaleKeys.directorNormalMap,
+  'material_unavailable': LocaleKeys.directorMaterialUnavailable,
+  'material_texture_limit': LocaleKeys.directorMaterialTextureLimit,
+  'texture_import_failed': LocaleKeys.directorTextureImportFailed,
+  'texture_target_changed': LocaleKeys.directorTextureTargetChanged,
+  'choose': LocaleKeys.commonChoose,
+  'clear': LocaleKeys.commonClear,
+  'reset': LocaleKeys.commonReset,
   'emissive_strength': LocaleKeys.directorEmissiveStrength,
 
   'bone_hips': LocaleKeys.assetBoneHips,
@@ -697,6 +717,26 @@ const _keys = <String, String>{
   'export_progress': LocaleKeys.directorExportProgress,
   'export_video': LocaleKeys.directorExportVideo,
   'export_still': LocaleKeys.directorExportStill,
+  'export_bob': LocaleKeys.directorExportBob,
+  'export_bob_video': LocaleKeys.directorExportBobVideo,
+  'bob_video_sequence': LocaleKeys.directorBobVideoSequence,
+  'bob_video_hint': LocaleKeys.directorBobVideoHint,
+  'bob_video_encoding': LocaleKeys.directorBobVideoEncoding,
+  'bob_video_unavailable': LocaleKeys.directorBobVideoUnavailable,
+  'bob_video_unsupported': LocaleKeys.directorBobVideoUnsupported,
+  'bob_video_failed': LocaleKeys.directorBobVideoFailed,
+  'bob_frame': LocaleKeys.directorBobFrame,
+  'bob_resolution': LocaleKeys.directorBobResolution,
+  'bob_samples': LocaleKeys.directorBobSamples,
+  'bob_hint': LocaleKeys.directorBobHint,
+  'bob_render': LocaleKeys.directorBobRender,
+  'bob_rendering': LocaleKeys.directorBobRendering,
+  'bob_unavailable': LocaleKeys.directorBobUnavailable,
+  'bob_unsupported': LocaleKeys.directorBobUnsupported,
+  'bob_complex': LocaleKeys.directorBobComplex,
+  'bob_busy': LocaleKeys.directorBobBusy,
+  'bob_timeout': LocaleKeys.directorBobTimeout,
+  'bob_failed': LocaleKeys.directorBobFailed,
   'opening_camera': LocaleKeys.directorOpeningCamera,
   'previous_key': LocaleKeys.directorPreviousKey,
   'next_key': LocaleKeys.directorNextKey,
@@ -786,6 +826,12 @@ const _keys = <String, String>{
   'close': LocaleKeys.commonClose,
 };
 String tr(BuildContext context, String label) {
+  if (label.endsWith(': material_unavailable')) {
+    return context.t(LocaleKeys.directorTextureUnavailable);
+  }
+  if (label.endsWith(': material_texture_limit')) {
+    return context.t(LocaleKeys.directorMaterialTextureLimit);
+  }
   if (label.contains(': ')) {
     final index = label.indexOf(': ');
     return '${label.substring(0, index)}: ${context.t(_keys[label.substring(index + 2)] ?? LocaleKeys.directorInvalid)}';

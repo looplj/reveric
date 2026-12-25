@@ -42,6 +42,43 @@ void main() {
     'preset': id,
   };
 
+  test(
+    'attachment pins the scaled pivot and releases at the sampled scale',
+    () {
+      history.execute((j) {
+        j['objects'][0]['pivot_m'] = [0, .3, 0];
+        j['cameras'][0]['camera_target'] = {
+          'type': 'object',
+          'object_id': prop,
+          'offset': [0, .3, 0],
+        };
+      });
+      history.upsertKey(prop, 'scale', 0, [1, 1, 1]);
+      history.upsertKey(prop, 'scale', 40, [1, 3, 1]);
+      applyDirectorCommands(history, [
+        {...attach, 'end_frame': 20},
+      ]);
+      final doc = history.document;
+      final plan = animationPlan(doc);
+      final grip = boneWorldPoint(plan.object(actor, 20), 'rightHand', [
+        0,
+        0,
+        0,
+      ]);
+      // 首次跳到松手之后，交接帧的 Y 缩放应为 2，而非当前值 3。
+      final late = plan.object(prop, 40);
+      expect(late['position'][1], closeTo(grip[1] - .6, 1e-8));
+      for (final frame in [20, 0, 19.5]) {
+        final held = plan.object(prop, frame);
+        final target = plan.camera(doc.defaultCameraId, frame)['target'];
+        for (var i = 0; i < 3; i++) {
+          expect(objectWorldPivot(held)[i], closeTo(grip[i], 1e-8));
+          expect(target[i], closeTo(grip[i], 1e-8));
+        }
+      }
+    },
+  );
+
   test('catalog and commands expand presets without persisting preset IDs', () {
     expect(directorPresets(), isNot(contains('attachments')));
     final listed =

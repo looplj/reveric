@@ -17,6 +17,9 @@ import 'package:reveric/shared/services/director/camera.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
 import 'atmosphere.dart';
 import 'scenery.dart';
+import 'prop_material.dart';
+import 'model_lights.dart';
+import '../../models/director/local_prop.dart';
 
 v.Vector3 vec(List a) => v.Vector3(
   (a[0] as num).toDouble(),
@@ -53,6 +56,7 @@ class SceneBuilder {
             item['position'],
             item['rotation'],
             item['scale'],
+            item['pivot_m'],
             item['visible'],
           ],
     ]);
@@ -60,7 +64,7 @@ class SceneBuilder {
 
   static String _layout(DirectorDocument document) => jsonEncode([
     document.world,
-    for (final item in document.objects) [item['id'], item['geometry_key']],
+    for (final item in document.objects) [item['id'], PropMaterials.key(item)],
   ]);
 
   late FrameSample sample;
@@ -70,8 +74,11 @@ class SceneBuilder {
   PassersBy? _walkers;
   String? _walkerKey;
   Object? _applied;
+  GradientSkySource? get sky => scene.skybox == null ? null : _atmosphere?.sky;
   bool get hasWorld => _atmosphere != null;
-  final Map<String, (String, double)> _colors = {};
+  final Map<String, (String, double, num?, num?)> _colors = {};
+  final modelLights = <String, List<ModelLight>>{};
+  final modelLightDefaults = <String, List<ModelLightInfo>>{};
   final _localLights = <Node>[];
   String? _localLightKey;
   late final v.Vector3 _keyColor;
@@ -81,10 +88,12 @@ class SceneBuilder {
   final Map<String, ActorRig> actors = {};
   final Map<Node, String> owners = {};
   final Map<String, MeshGeometry> _geometry = {};
+  final bool offline;
   SceneBuilder(
     DirectorDocument document, {
     bool showGround = true,
     Map<String, Node> props = const {},
+    this.offline = false,
   }) {
     scene.environmentIntensity = (document.lighting['ambient_intensity'] as num)
         .toDouble();
@@ -96,9 +105,9 @@ class SceneBuilder {
     final world = document.world;
     final objects = document.objects;
     if (world != null) {
-      _atmosphere = Atmosphere(scene, world);
-      _scenery = Scenery(world);
-      _walkers = PassersBy(scene, world, objects);
+      _atmosphere = Atmosphere(scene, world, retainCpuData: offline);
+      _scenery = Scenery(world, retainCpuData: offline);
+      _walkers = PassersBy(scene, world, objects, retainCpuData: offline);
       _walkerKey = _walkerObstacles(document);
     }
     _keyColor = scene.directionalLight!.color.clone();
@@ -127,20 +136,32 @@ class SceneBuilder {
         root.add(rig.model);
       } else {
         final key = o['geometry_key'];
-        final model = props[key];
+        final variant = PropMaterials.key(o);
+        final model = props[variant];
         if (model == null) {
           throw StateError('prop_not_loaded:$key');
         }
         final prop = model.clone();
         root.add(prop);
+        if (o['local_size_m'] != null) {
+          final lights = ModelLight.collect(prop);
+          if (lights.isNotEmpty) {
+            modelLights[o['id']] = lights;
+          }
+          modelLightDefaults.putIfAbsent(
+            key,
+            () => [for (final light in lights) light.info],
+          );
+        }
         final preset = propByGeometry(key);
-        final distant = props['$key.lod'];
+        final distant = props['$variant.lod'];
         if (distant != null && preset != null) {
           final low = distant.clone()..visible = false;
           root.add(low);
           _levels.add((root, prop, low, vec(preset.size)));
         }
-        if (world != null ||
+        if (variant != key ||
+            world != null ||
             preset?.hasOriginalColors == true ||
             o['local_size_m'] != null) {
           for (final node in root.meshNodes) {
@@ -205,13 +226,17 @@ class SceneBuilder {
 
   PhysicallyBasedMaterial _material(String color) {
     final c = int.parse(color.substring(1), radix: 16);
+    // 视口原生色块直接使用文档的 sRGB 分量。离线材质与 glTF 一样使用线性因子，
+    // 避免 Bob 写出 CSS 颜色时对这些分量重复做 sRGB 编码。
+    final rgb = offline
+        ? linearColor(color)
+        : v.Vector3(
+            ((c >> 16) & 255) / 255,
+            ((c >> 8) & 255) / 255,
+            (c & 255) / 255,
+          );
     return PhysicallyBasedMaterial()
-      ..baseColorFactor = v.Vector4(
-        ((c >> 16) & 255) / 255,
-        ((c >> 8) & 255) / 255,
-        (c & 255) / 255,
-        1,
-      )
+      ..baseColorFactor = v.Vector4(rgb.x, rgb.y, rgb.z, 1)
       ..metallicFactor = 0
       ..roughnessFactor = 0.85;
   }
@@ -250,13 +275,31 @@ class SceneBuilder {
         continue;
       }
       final root = roots[o['id']]!;
-      root.position = vec(o['position']);
+      root.position = vec(objectWorldOrigin(o));
       root.rotation = quat(o['rotation']);
       root.scale = vec(o['scale']);
       root.visible = o['visible'];
+      if (_applied != document.animationIdentity) {
+        final lights = modelLights[o['id']] ?? const <ModelLight>[];
+        final entries = o['model_lights']?['overrides'] as List? ?? const [];
+        if (lights.isNotEmpty || entries.isNotEmpty) {
+          final overrides = <int, Json>{
+            for (final entry in entries) entry['index']: entry,
+          };
+          if (overrides.keys.any((i) => i >= lights.length)) {
+            invalid('objects.${o['id']}.model_lights', 'invalid_reference');
+          }
+          for (final (index, light) in lights.indexed) {
+            light.apply(overrides[index]);
+          }
+        }
+      }
       final String color = o['color'];
       final strength = (o['emissive_strength'] as num?)?.toDouble() ?? 0.0;
-      final appearance = (color, strength);
+      final Json? settings = o['material'];
+      final num? metallic = settings?['metallic'],
+          roughness = settings?['roughness'];
+      final appearance = (color, strength, metallic, roughness);
       if (_colors[o['id']] != appearance) {
         _colors[o['id']] = appearance;
         final emission = strength > 0 ? linearColor(color) : null;
@@ -264,16 +307,41 @@ class SceneBuilder {
           for (final primitive in node.mesh!.primitives) {
             // 白色道具保留 GLB 各部件材质，显式改色仍支持恢复原材质。
             final original = _original[primitive];
+            final tinted = color.toUpperCase() != '#FFFFFF';
             if (original != null &&
-                color.toUpperCase() == '#FFFFFF' &&
-                emission == null) {
+                !tinted &&
+                emission == null &&
+                metallic == null &&
+                roughness == null) {
               primitive.material = original;
               continue;
             }
             // 克隆的 GLB 共享原始材质。只给当前实例替换材质，避免点亮同款道具。
-            final material = _material(color)
-              ..vertexColorWeight = o['kind'] == 'prop' ? 0 : 1
-              ..doubleSided = primitive.material.doubleSided;
+            final PhysicallyBasedMaterial material;
+            if (original != null) {
+              material = copyPropMaterial(original);
+              if (tinted) {
+                final tint = linearColor(color);
+                material
+                  ..baseColorFactor = v.Vector4(
+                    tint.x,
+                    tint.y,
+                    tint.z,
+                    material.baseColorFactor.a,
+                  )
+                  ..vertexColorWeight = 0;
+              }
+            } else {
+              material = _material(color)
+                ..vertexColorWeight = o['kind'] == 'prop' ? 0 : 1
+                ..doubleSided = primitive.material.doubleSided;
+            }
+            if (metallic != null) {
+              material.metallicFactor = metallic.toDouble();
+            }
+            if (roughness != null) {
+              material.roughnessFactor = roughness.toDouble();
+            }
             if (emission != null) {
               material
                 ..emissiveFactor = v.Vector4(
@@ -341,7 +409,12 @@ class SceneBuilder {
       final nextWalkerKey = _walkerObstacles(document);
       if (nextWalkerKey != _walkerKey) {
         _walkers!.dispose(scene);
-        _walkers = PassersBy(scene, document.world!, document.objects);
+        _walkers = PassersBy(
+          scene,
+          document.world!,
+          document.objects,
+          retainCpuData: offline,
+        );
         _walkerKey = nextWalkerKey;
       }
     }
@@ -362,6 +435,8 @@ class SceneBuilder {
     _geometry.clear();
     _colors.clear();
     _localLights.clear();
+    modelLights.clear();
+    modelLightDefaults.clear();
     _original.clear();
     _levels.clear();
     _atmosphere = null;

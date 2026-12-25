@@ -176,7 +176,7 @@ class _Probe {
     final center = low! + half;
     final rotation = rigQuaternion(object['rotation']).asRotationMatrix();
     final scale = rigVector(object['scale']);
-    final position = rigVector(object['position']);
+    final position = rigVector(objectWorldOrigin(object));
     return _Box(position + rotation.transformed(center..multiply(scale)), [
       for (var i = 0; i < 3; i++) rotation.getColumn(i) * (half[i] * scale[i]),
     ]);

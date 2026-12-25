@@ -1,9 +1,10 @@
-// 职责: 导演台顶栏导出 — 选择截图或视频，弹窗渲染并预览结果，可把结果加入制作画布。
+// 职责: 导演台顶栏导出 — 选择截图、普通视频、Bob 高清静帧或高清视频，弹窗渲染并预览结果，可把结果加入制作画布。
 // 关联文件:
 //   lib/shared/services/production/staging_export_orchestrator.dart
 //   lib/shared/providers/asset_resources.dart
 //   lib/shared/services/screenplay/staging.dart
 //   lib/shared/widgets/screenplay/director_workspace.dart
+//   lib/shared/widgets/director/bob_still_dialog.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -28,14 +29,17 @@ import '../../components/reveric_dialog.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../logger/app_logger.dart';
 import '../../models/production/library_asset.dart';
+import '../../models/work_ref.dart';
 import '../../providers/asset_resources.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../services/director/bob_runner.dart';
 import '../../services/director/export_task.dart';
 import '../../services/director/file_output.dart' show DirectorPreviews;
 import '../../services/production/staging_export_orchestrator.dart';
 import '../../services/screenplay/staging.dart';
 import '../../theme/theme.dart';
+import '../director/bob_still_dialog.dart';
 import '../director/strings.dart';
 
 final _log = AppLogger.forModule('DirectorExport');
@@ -59,6 +63,8 @@ abstract interface class DirectorExportPresentation {
   Future<void> share(String path, LibraryAsset asset);
 }
 
+enum _ExportKind { still, bob, video, bob_video }
+
 class DirectorExportButton extends StatelessWidget {
   const DirectorExportButton({
     super.key,
@@ -77,7 +83,8 @@ class DirectorExportButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final session = binding.session;
-    void open({required bool still}) => session.attempt(() async {
+    void open(_ExportKind kind) => session.attempt(() async {
+      final still = kind == _ExportKind.still || kind == _ExportKind.bob;
       FocusScope.of(context).unfocus();
       await WidgetsBinding.instance.endOfFrame;
       if (!context.mounted) {
@@ -91,12 +98,27 @@ class DirectorExportButton extends StatelessWidget {
       final cameraId = still && session.cameraMode == 'fixed'
           ? session.viewCameraId
           : null;
+      ({String resolution, int samples})? bob;
+      if (kind == _ExportKind.bob || kind == _ExportKind.bob_video) {
+        bob = await showRevericDialog<({String resolution, int samples})>(
+          context: context,
+          builder: (_) => BobRenderDialog(
+            document: snapshot.document,
+            frame: frame,
+            cameraId: cameraId,
+          ),
+        );
+        if (!context.mounted || bob == null) {
+          return;
+        }
+      }
       Widget body(BuildContext _) => _DirectorExportDialog(
         binding: binding,
         canvas: canvas,
         snapshot: snapshot,
         frame: frame,
         cameraId: cameraId,
+        bob: bob,
         presentation: presentation,
         onExported: () {
           if (context.mounted) {
@@ -126,11 +148,14 @@ class DirectorExportButton extends StatelessWidget {
         unawaited(() async {
           final still = await mobile.chooseStill(context);
           if (context.mounted && still != null) {
-            open(still: still);
+            open(still ? _ExportKind.still : _ExportKind.video);
           }
         }());
         return;
       }
+      final supportsBob =
+          canvas.source.target.work.source == localSource &&
+          const BobRunner().supported;
       final box = context.findRenderObject()! as RenderBox;
       unawaited(
         showRevericContextMenu(
@@ -144,13 +169,25 @@ class DirectorExportButton extends StatelessWidget {
             RevericMenuItem(
               label: tr(context, 'export_still'),
               icon: RevericIcons.image_outlined,
-              onTap: () => open(still: true),
+              onTap: () => open(_ExportKind.still),
             ),
+            if (supportsBob)
+              RevericMenuItem(
+                label: tr(context, 'export_bob'),
+                icon: RevericIcons.aperture,
+                onTap: () => open(_ExportKind.bob),
+              ),
             RevericMenuItem(
               label: tr(context, 'export_video'),
               icon: RevericIcons.movie_outlined,
-              onTap: () => open(still: false),
+              onTap: () => open(_ExportKind.video),
             ),
+            if (supportsBob)
+              RevericMenuItem(
+                label: tr(context, 'export_bob_video'),
+                icon: RevericIcons.film_slate,
+                onTap: () => open(_ExportKind.bob_video),
+              ),
           ],
         ),
       );
@@ -181,6 +218,7 @@ class _DirectorExportDialog extends HookConsumerWidget {
     required this.onExported,
     required this.frame,
     required this.cameraId,
+    required this.bob,
     required this.presentation,
   });
   final DirectorSceneBinding binding;
@@ -192,17 +230,19 @@ class _DirectorExportDialog extends HookConsumerWidget {
   /// 截图导出的帧和机位；为空机位时按切镜序列取机位。视频按切镜序列导出整段。
   final int? frame;
   final String? cameraId;
+  final ({String resolution, int samples})? bob;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final still = frame != null;
+    final bobVideo = !still && bob != null;
     final attempt = useState(0);
     final task = useMemoized(ExportTaskOrchestrator.new, [attempt.value]);
     useListenable(task);
     final result = useState<DirectorResult?>(null);
-    final failed = useState(false);
+    final failure = useState<String?>(null);
     final adding = useState(false);
     final added = useState(false);
     final document = snapshot.document;
@@ -215,6 +255,7 @@ class _DirectorExportDialog extends HookConsumerWidget {
           task,
           frame: frame,
           cameraId: cameraId,
+          bob: bob,
         );
         onExported();
         if (context.mounted) {
@@ -224,12 +265,24 @@ class _DirectorExportDialog extends HookConsumerWidget {
         if (!context.mounted) {
           return;
         }
-        if (task.cancelled) {
+        if (task.cancelled ||
+            error is BobException && error.code == 'cancelled') {
           Navigator.pop(context);
           return;
         }
         _log.error('Export failed', error: error, stackTrace: stack);
-        failed.value = true;
+        failure.value = bob == null
+            ? 'export_failed'
+            : switch (error is BobException ? error.code : task.errorCode) {
+                'unavailable' =>
+                  bobVideo ? 'bob_video_unavailable' : 'bob_unavailable',
+                'unsupported' =>
+                  bobVideo ? 'bob_video_unsupported' : 'bob_unsupported',
+                'resource_exhausted' => 'bob_complex',
+                'busy' => 'bob_busy',
+                'timeout' => 'bob_timeout',
+                _ => bobVideo ? 'bob_video_failed' : 'bob_failed',
+              };
       }
     }
 
@@ -257,7 +310,7 @@ class _DirectorExportDialog extends HookConsumerWidget {
       return () => unawaited(rendering.whenComplete(task.dispose));
     }, [task]);
 
-    final running = result.value == null && !failed.value;
+    final running = result.value == null && failure.value == null;
     final asset = result.value?.asset;
     final file = asset == null
         ? null
@@ -268,14 +321,20 @@ class _DirectorExportDialog extends HookConsumerWidget {
             )),
           );
     final media = file?.value;
+    final encoding = bobVideo && task.state == OutputState.packaging;
+    final indefinite = (still && bob != null) || encoding || task.total == 0;
     final preview = asset == null
         ? Center(
-            child: failed.value
-                ? Text(
-                    task.errorCode == 'storage_full'
-                        ? context.t(LocaleKeys.editingDiskFull)
-                        : tr(context, 'export_failed'),
-                    style: typo.uiSmall.copyWith(color: colors.error),
+            child: failure.value != null
+                ? Padding(
+                    padding: const EdgeInsets.all(RevericSpacing.lg),
+                    child: Text(
+                      task.errorCode == 'storage_full'
+                          ? context.t(LocaleKeys.editingDiskFull)
+                          : tr(context, failure.value!),
+                      style: typo.uiSmall.copyWith(color: colors.error),
+                      textAlign: TextAlign.center,
+                    ),
                   )
                 : Padding(
                     padding: const EdgeInsets.symmetric(
@@ -285,16 +344,20 @@ class _DirectorExportDialog extends HookConsumerWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         LinearProgressIndicator(
-                          value: task.total == 0
-                              ? null
-                              : task.written / task.total,
+                          value: indefinite ? null : task.written / task.total,
                         ),
                         const SizedBox(height: RevericSpacing.sm),
                         Text(
-                          trArgs(context, 'export_progress', {
-                            'done': '${task.written}',
-                            'total': '${task.total}',
-                          }),
+                          encoding
+                              ? tr(context, 'bob_video_encoding')
+                              : still && bob != null
+                              ? tr(context, 'bob_rendering')
+                              : trArgs(context, 'export_progress', {
+                                  'done': '${task.written}',
+                                  'total': bobVideo
+                                      ? '${document.durationFrames}'
+                                      : '${task.total}',
+                                }),
                           style: typo.uiSmall.copyWith(
                             color: colors.textMuted,
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -357,11 +420,11 @@ class _DirectorExportDialog extends HookConsumerWidget {
                       }
                     }),
             ),
-          if (failed.value)
+          if (failure.value != null)
             RevericButton.primary(
               label: tr(context, 'retry'),
               onPressed: () {
-                failed.value = false;
+                failure.value = null;
                 attempt.value++;
               },
             )
@@ -384,9 +447,11 @@ class _DirectorExportDialog extends HookConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (mobile == null)
-          AspectRatio(
-            aspectRatio: document.width / document.height,
-            child: previewPanel,
+          Flexible(
+            child: AspectRatio(
+              aspectRatio: document.width / document.height,
+              child: previewPanel,
+            ),
           )
         else
           Expanded(child: previewPanel),
@@ -404,7 +469,12 @@ class _DirectorExportDialog extends HookConsumerWidget {
           : RevericDialog.panel(
               width: 560,
               title: Text(
-                tr(context, still ? 'export_still' : 'export_video'),
+                tr(context, switch ((still, bob != null)) {
+                  (true, true) => 'export_bob',
+                  (false, true) => 'export_bob_video',
+                  (true, false) => 'export_still',
+                  (false, false) => 'export_video',
+                }),
                 style: typo.uiSemibold.copyWith(fontSize: typo.body.fontSize),
               ),
               content: content,

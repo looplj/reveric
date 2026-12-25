@@ -85,6 +85,46 @@ void main() {
     expect(free[1], closeTo(0.2 + math.pi / 6, 1e-5));
     expect(free[2], closeTo(-0.4, 1e-5));
   });
+  test('ring drags use the scaled pivot and retain the stored translation', () {
+    final camera = DirectorCamera(
+      position: Vector3(4, 5, 8),
+      target: Vector3(-1, 2, 1),
+    );
+    const size = Size(800, 600);
+    final ring = GizmoProjection(
+      camera: camera,
+      size: size,
+      position: Vector3(-1, 2, 1),
+      mode: 'rotate',
+    );
+    final gesture = ViewportGesture()
+      ..camera = camera
+      ..viewportSize = size
+      ..originGlobal = Offset.zero
+      ..down = ring.ringPoint(0)
+      ..handle = GizmoHandle.y_ring
+      ..lastRingAngle = 0
+      ..original = {
+        'position': [0, 1, 0],
+        'rotation': yawQuaternion(0),
+        'pivot_m': [-.5, .25, .5],
+        'scale': [2, 4, 2],
+      };
+    // 与视口一样从按下的屏幕坐标反投影，检查拖动后的环点与光标重合。
+    final down = gesture.planePoint(gesture.down!, ring: true)!;
+    gesture.lastRingAngle = math.atan2(down.x + 1, down.z - 1);
+    final pointer = ring.ringPoint(.72)!;
+    final angle = quaternionYaw(gesture.rotationAt(pointer));
+    expect((ring.ringPoint(angle)! - pointer).distance, lessThan(.1));
+    gesture.handle = GizmoHandle.x;
+    final start = camera.worldToOffset(Vector3(-1, 2, 1), size)!;
+    final end = camera.worldToOffset(Vector3(1, 2, 1), size)!;
+    gesture.ground = gesture.planePoint(start);
+    final pos = gesture.positionAt(end)!;
+    expect(pos[0], closeTo(2, 1e-4));
+    expect(pos[1], 1);
+    expect(pos[2], 0);
+  });
   test('world X/Z endpoints and Y ring are independently selectable', () {
     final camera = DirectorCamera(
       position: Vector3(4, 4, 6),

@@ -14,6 +14,7 @@ import '../../models/production/library_asset.dart';
 import '../screenplay/staging.dart';
 import '../screenplay/staging_edit.dart';
 import 'asset_queries.dart';
+import '../director/bob_renderer.dart';
 import '../director/export_task.dart';
 import '../director/file_output.dart';
 import '../director/renderer.dart';
@@ -39,6 +40,7 @@ abstract interface class DirectorOutputs {
     ExportTaskOrchestrator task, {
     int? frame,
     String? cameraId,
+    BobRenderSettings? bob,
   });
   Future<CanvasNode> addOutput(DirectorResult result);
 }
@@ -83,6 +85,7 @@ final class LocalDirectorOutputs implements DirectorOutputs {
     ExportTaskOrchestrator task, {
     int? frame,
     String? cameraId,
+    BobRenderSettings? bob,
   }) async {
     _check(source);
     final document = snapshot.document;
@@ -99,7 +102,7 @@ final class LocalDirectorOutputs implements DirectorOutputs {
         novelId: _canvas.novelId,
       ),
       document: document,
-      renderer: renderer(),
+      renderer: bob == null ? renderer() : BobRenderer(bob),
       cameraMode: cameraId == null ? 'sequence' : 'fixed',
       cameraId: cameraId,
       singleFrame: frame,

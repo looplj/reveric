@@ -77,6 +77,7 @@ const Set<String> bundledControlCallNames = {
   if (ideationCanvasEnabled) '画布构图指南',
   '剧本工具使用规范',
   '画布作品工具',
+  '导演台',
   '故事连续性维护',
   '媒体处理与剪辑',
   workDisplaySkillCallName,
@@ -96,7 +97,7 @@ const Map<String, String> bundledControlRunCommandToCallName = {
   'subagents': '系统管理',
   'themes': '系统管理',
   'settings': '系统管理',
-  'stagings': '剧本工具使用规范',
+  'stagings': '导演台',
   'styles': '剧本工具使用规范',
   'production': '剧本工具使用规范',
   'editing': '媒体处理与剪辑',
@@ -111,7 +112,7 @@ const Map<String, String> bundledControlRunCommandToCallName = {
 
 String? bundledControlSkillForRun(String command, {String? contentKind}) =>
     contentKind == contentKindCanvas &&
-        const {'production', 'styles', 'stagings'}.contains(command)
+        const {'production', 'styles'}.contains(command)
     ? '画布作品工具'
     : bundledControlRunCommandToCallName[command];
 
@@ -188,7 +189,6 @@ const List<_BundledControlSkillSpec> _bundledControlSkillSpecs = [
       'assets/bundled_skills/screenplay-tools/references/clips.md',
       'assets/bundled_skills/screenplay-tools/references/styles.md',
       'assets/bundled_skills/screenplay-tools/references/production-canvas.md',
-      'assets/bundled_skills/screenplay-tools/references/stagings.md',
     ],
   ),
   _BundledControlSkillSpec(
@@ -200,7 +200,18 @@ const List<_BundledControlSkillSpec> _bundledControlSkillSpecs = [
       'assets/bundled_skills/canvas-work-tools/references/production-canvas.md',
       'assets/bundled_skills/canvas-work-tools/references/clips.md',
       'assets/bundled_skills/canvas-work-tools/references/styles.md',
-      'assets/bundled_skills/screenplay-tools/references/stagings.md',
+    ],
+  ),
+  _BundledControlSkillSpec(
+    callName: '导演台',
+    contentKinds: {contentKindScreenplay, contentKindCanvas},
+    runCommand: 'stagings',
+    assetPath: 'assets/bundled_skills/director/SKILL.md',
+    referenceAssetPaths: [
+      'assets/bundled_skills/director/references/stagings.md',
+      'assets/bundled_skills/director/references/scenery.md',
+      'assets/bundled_skills/director/references/motion.md',
+      'assets/bundled_skills/director/references/modeling.md',
     ],
   ),
   _BundledControlSkillSpec(

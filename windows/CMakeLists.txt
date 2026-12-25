@@ -104,6 +104,18 @@ install(CODE "file(REMOVE \"\${CMAKE_INSTALL_PREFIX}/depth/bin/depth-native.exe\
 install(DIRECTORY "${DEPTH_RUNTIME_DIR}/" DESTINATION "${CMAKE_INSTALL_PREFIX}/depth"
   COMPONENT Runtime)
 
+set(BOB_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/director/embed_bob.py")
+set(BOB_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/director/bob.LICENSE")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BOB_SCRIPT}" "${BOB_LICENSE}")
+execute_process(
+  COMMAND python "${BOB_SCRIPT}" windows-x86_64.exe "${CMAKE_BINARY_DIR}/bob"
+  RESULT_VARIABLE BOB_RESULT)
+if(NOT "${BOB_RESULT}" STREQUAL "0")
+  message(FATAL_ERROR "Bob preparation failed: ${BOB_RESULT}")
+endif()
+install(DIRECTORY "${CMAKE_BINARY_DIR}/bob/" DESTINATION "${CMAKE_INSTALL_PREFIX}/bob"
+  USE_SOURCE_PERMISSIONS COMPONENT Runtime)
+
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 

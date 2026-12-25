@@ -32,6 +32,9 @@ Json? attachmentAt(Json prop, num frame) => (prop['attachments'] as List?)
     )
     .firstOrNull;
 
+const materialMapKeys = ['base_color_map', 'normal_map'];
+const maxMaterialTextures = 8;
+
 const worldWeather = ['clear', 'overcast', 'rain'];
 const worldGrounds = ['none', 'solid', 'terrain'];
 const worldBackgrounds = ['solid', 'gradient', 'sky', 'image'];
@@ -665,6 +668,7 @@ void validateDocument(Json d) {
     'lighting.key_direction',
   );
   final objects = <String, Json>{};
+  final textures = <(String, String)>{};
   final catalogIds = <String>{};
   for (final entry in list(d['objects'], 'objects').indexed) {
     final p = 'objects[${entry.$1}]', o = entry.$2;
@@ -706,12 +710,79 @@ void validateDocument(Json d) {
         actor ? actorGeometries : propGeometries,
       );
     }
+    if (o.containsKey('model_lights')) {
+      final path = '$p.model_lights';
+      final settings = o['model_lights'];
+      if (actor || !LocalProp.matches(o['geometry_key'])) {
+        invalid(path, 'unknown_field');
+      }
+      exactFields(settings, path, 'geometry_key overrides');
+      if (settings['geometry_key'] != o['geometry_key']) {
+        invalid('$path.geometry_key', 'invalid_reference');
+      }
+      final overrides = list(settings['overrides'], '$path.overrides');
+      final indices = <int>{};
+      for (final (i, entry) in overrides.indexed) {
+        final field = '$path.overrides[$i]';
+        exactFields(entry, field, 'index', optional: 'intensity color');
+        number(
+          entry['index'],
+          '$field.index',
+          0,
+          LocalProp.maxNodes - 1,
+          integer: true,
+        );
+        if (!indices.add(entry['index'])) {
+          invalid('$field.index', 'duplicate');
+        }
+        if (entry.containsKey('color')) {
+          color(entry['color'], '$field.color');
+        }
+        if (entry.containsKey('intensity')) {
+          number(entry['intensity'], '$field.intensity', 0, maxLightIntensity);
+        }
+        if (entry.length == 1) {
+          invalid(field, 'missing_field');
+        }
+      }
+      if (overrides.isEmpty) {
+        o.remove('model_lights');
+      }
+    }
     if (actor) {
-      if (o.containsKey('emissive_strength')) {
-        invalid('$p.emissive_strength', 'unknown_field');
+      for (final field in const ['emissive_strength', 'material', 'pivot_m']) {
+        if (o.containsKey(field)) {
+          invalid('$p.$field', 'unknown_field');
+        }
       }
       o['pose'] = ActorPose.fromJson(o['pose'], '$p.pose').toJson();
     } else {
+      if (o.containsKey('pivot_m')) {
+        vector(o['pivot_m'], '$p.pivot_m', objectPositionLimit);
+      }
+      if (o.containsKey('material')) {
+        final m = o['material'];
+        if (m is! Json) {
+          invalid('$p.material', 'expected_object');
+        }
+        for (final field in m.keys) {
+          final fieldPath = '$p.material.$field';
+          if (field == 'metallic' || field == 'roughness') {
+            number(m[field], fieldPath, 0, 1);
+          } else if (materialMapKeys.contains(field)) {
+            validateBackgroundImage(m[field], fieldPath);
+            textures.add((field, m[field] as String));
+            if (textures.length > maxMaterialTextures) {
+              invalid(fieldPath, 'material_texture_limit');
+            }
+          } else {
+            invalid(fieldPath, 'unknown_field');
+          }
+        }
+        if (m.isEmpty) {
+          o.remove('material');
+        }
+      }
       o.putIfAbsent('emissive_strength', () => 0);
       validatePropertyValue(
         'emissive_strength',

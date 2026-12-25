@@ -1,4 +1,4 @@
-// 职责: 按内容摘要导入、校验和读取本机导演背景图。
+// 职责: 按内容摘要导入、校验和读取导演台本机背景图与道具贴图。
 // 关联文件:
 //   lib/shared/models/director/background_image.dart
 //   lib/shared/services/director/renderer.dart
@@ -129,7 +129,22 @@ class BackgroundImageOrchestrator {
     }
   }
 
-  Future<ui.Image> load(String key) async {
+  /// 只接收宿主已验证归属和路径的本地图片素材。
+  Future<String> importTexture(File asset) async {
+    final key = await importImage(pick: () async => XFile(asset.path));
+    if (key == null) {
+      throw StateError('Texture import returned no digest');
+    }
+    return key;
+  }
+
+  Future<void> verify(String key) async {
+    await _read(key);
+  }
+
+  Future<ui.Image> load(String key) async => _decode(await _read(key));
+
+  Future<Uint8List> _read(String key) async {
     validateBackgroundImage(key, 'world.background_image');
     final file = File(p.join(_root.path, key));
     try {
@@ -141,7 +156,7 @@ class BackgroundImageOrchestrator {
       if (await compute(_digest, bytes) != key) {
         throw const FormatException('Background digest mismatch');
       }
-      return await _decode(bytes);
+      return bytes;
     } catch (error, stack) {
       _log.error(
         'background platform=${Platform.operatingSystem} stage=load failed',

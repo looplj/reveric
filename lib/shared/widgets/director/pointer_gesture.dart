@@ -27,14 +27,14 @@ class ViewportGesture {
   GizmoHandle? handle;
   final Set<int> pointers = {};
 
-  /// 在对象当前高度的水平面上求交，旋转环再抬高 0.04 米。
+  /// 在对象当前轴心高度的水平面上求交，旋转环再抬高 0.04 米。
   v.Vector3? planePoint(Offset global, {bool ring = false}) {
     final ray = camera!.offsetToRay(global - originGlobal!, viewportSize!);
     if (ray.direction.y.abs() < 1e-6) {
       return null;
     }
     final height =
-        (original!['position'][1] as num).toDouble() + (ring ? 0.04 : 0);
+        (objectWorldPivot(original!)[1] as num).toDouble() + (ring ? 0.04 : 0);
     final t = (height - ray.origin.y) / ray.direction.y;
     return t < 0 ? null : ray.origin + ray.direction * t;
   }
@@ -59,7 +59,7 @@ class ViewportGesture {
     if (handle == GizmoHandle.y_ring) {
       final point = planePoint(global, ring: true);
       if (point != null && lastRingAngle != null) {
-        final p = original!['position'] as List;
+        final p = objectWorldPivot(original!);
         final now = math.atan2(point.x - p[0], point.z - p[2]);
         var delta = now - lastRingAngle!;
         if (delta > math.pi) {

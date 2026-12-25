@@ -71,6 +71,7 @@ class DirectorOutputOrchestrator {
         final encoding = library.media.encodeVideo(
           inputPath: p.join(frames.path, 'frame_%06d.png'),
           imageSequence: true,
+          highQuality: manifest['engine'] == 'bob',
           width: manifest['width'] as int,
           height: manifest['height'] as int,
           fps: fps,
@@ -86,6 +87,12 @@ class DirectorOutputOrchestrator {
                 (encoded.info.duration - duration).inMicroseconds.abs() >
                     1000000 / fps) {
               throw const MediaException(MediaFailure.encoding_failed);
+            }
+            if (manifest['engine'] == 'bob') {
+              await task.requireSpace(
+                destination.parent.path,
+                await encoded.file.length(),
+              );
             }
             await encoded.file.openRead().pipe(partial.openWrite());
           } finally {

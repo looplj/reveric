@@ -228,6 +228,47 @@ Json directorSchema() {
     'id': _id,
     'kind': _enum(['actor', 'prop']),
     'name': cameraFields['name'],
+    'pivot_m': {
+      ..._vector(objectPositionLimit, 'unscaled object-local meters'),
+      'rule':
+          'Props only. Defaults to the original origin [0,0,0]. Static rotation pivot and attachment point.',
+    },
+    'model_lights': {
+      ..._shape('geometry_key overrides', {
+        'geometry_key': {
+          'type': 'string',
+          'pattern': LocalProp.geometryPattern,
+        },
+        'overrides': {
+          'type': 'array',
+          'items': _shape('index', {
+            'index': {
+              'type': 'integer',
+              'minimum': 0,
+              'maximum': LocalProp.maxNodes - 1,
+            },
+            'intensity': _number(0, maxLightIntensity),
+            'color': _color,
+          }, 'intensity color'),
+        },
+      }),
+      'rule':
+          'Local props only. Match geometry_key. Unique zero-based light indices in depth-first node order. Supply intensity or color or both. Empty overrides resets all.',
+    },
+    'material': {
+      ..._shape('', {
+        'metallic': _number(0, 1),
+        'roughness': _number(0, 1),
+        for (final k in materialMapKeys)
+          k: {
+            'type': 'string',
+            'pattern': r'^[0-9a-f]{64}$',
+            'reference': 'Local image digest from stagings import-texture',
+          },
+      }, 'metallic roughness ${materialMapKeys.join(' ')}'),
+      'rule':
+          'Props only. Static overrides. Write the whole material, {} clears it. At most $maxMaterialTextures unique (map type, digest) pairs per scene.',
+    },
     'emissive_strength': {
       ...propertyValues['emissive_strength']!,
       'rule': 'Props only. Defaults to 0. Emits the sampled prop color.',

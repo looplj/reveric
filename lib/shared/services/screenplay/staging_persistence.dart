@@ -4,11 +4,13 @@
 //   lib/shared/services/screenplay/staging_edit.dart
 //   lib/shared/database/novel_content_daos/screenplay_dao.dart
 //   lib/shared/services/director/prop_library.dart
+import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import '../../database/novel_content_database.dart';
 import '../../database/novel_content_daos/screenplay_dao.dart';
 import '../../models/director/document.dart';
+import '../director/background_image.dart';
 import '../director/prop_library.dart';
 
 Set<String> stagingCatalogIds(List<Json> objects) =>
@@ -55,7 +57,9 @@ extension StagingPersistence on ScreenplayDao {
     List<Json> previous = const [],
   }) async {
     bool hasAsset(Json item) =>
-        item['asset_id'] != null || item['local_size_m'] != null;
+        item['asset_id'] != null ||
+        item['local_size_m'] != null ||
+        materialMapKeys.any((key) => item['material']?[key] != null);
     if (!objects.any(hasAsset)) {
       return;
     }
@@ -63,11 +67,44 @@ extension StagingPersistence on ScreenplayDao {
       for (final item in previous)
         if (hasAsset(item)) item['id']: item,
     };
-    final verified = <(String, num, num, num)>{};
+    int requiredLights(Json? item) {
+      var count = 0;
+      for (final light in item?['model_lights']?['overrides'] ?? const []) {
+        final index = light['index'] as int;
+        if (index >= count) {
+          count = index + 1;
+        }
+      }
+      return count;
+    }
+
+    // 同一资产按所需的最大灯序号核对一次。只改已有灯的颜色和强度不读 GLB。
+    final checks = <(String, num, num, num), ({int index, int lights})>{};
+    final checkedImages = <String>{};
+    late final images = BackgroundImageOrchestrator();
     for (final (index, item) in objects.indexed) {
       final old = before[item['id']];
       if (item['asset_id'] != null && old?['asset_id'] != item['asset_id']) {
         throw const DocumentError('asset_id', 'asset_binding_unavailable');
+      }
+      for (final key in materialMapKeys) {
+        final digest = item['material']?[key] as String?;
+        if (digest == null ||
+            old?['material']?[key] == digest ||
+            !checkedImages.add(digest)) {
+          continue;
+        }
+        try {
+          await images.verify(digest);
+        } on Object catch (error) {
+          if (error is! FileSystemException && error is! FormatException) {
+            rethrow;
+          }
+          throw DocumentError(
+            'objects[$index].material.$key',
+            'material_unavailable',
+          );
+        }
       }
       if (item['local_size_m'] is! List) {
         continue;
@@ -75,16 +112,33 @@ extension StagingPersistence on ScreenplayDao {
       final geometry = item['geometry_key'] as String;
       final size = (item['local_size_m'] as List).cast<num>();
       // 同一实例沿用原引用时允许继续修改或移除缺失模型，新增实例必须重新校验。
+      final lights = requiredLights(item);
       if (old?['geometry_key'] == geometry &&
-          listEquals(old?['local_size_m'] as List?, size)) {
+          listEquals(old?['local_size_m'] as List?, size) &&
+          requiredLights(old) >= lights) {
         continue;
       }
-      if (!verified.add((geometry, size[0], size[1], size[2]))) {
-        continue;
+      final key = (geometry, size[0], size[1], size[2]);
+      if ((checks[key]?.lights ?? -1) < lights) {
+        checks[key] = (index: index, lights: lights);
       }
+    }
+    for (final entry in checks.entries) {
+      final (geometry, x, y, z) = entry.key;
+      final (:index, :lights) = entry.value;
       try {
-        await DirectorPropLibrary.verify(geometry, size);
+        await DirectorPropLibrary.verify(geometry, [
+          x,
+          y,
+          z,
+        ], requiredLights: lights);
       } on LocalPropUnavailable catch (error) {
+        if (error.missingLight) {
+          throw DocumentError(
+            'objects[$index].model_lights',
+            'model_light_missing',
+          );
+        }
         if (error.sizeMismatch) {
           throw DocumentError(
             'objects[$index].local_size_m',

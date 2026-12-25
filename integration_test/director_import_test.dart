@@ -91,6 +91,25 @@ void main() {
         } finally {
           scene.dispose();
         }
+        // 两个实例共用同一个底面居中的 GLB，偏心旋转只改变指定实例的根变换。
+        history.addLocalProp(item);
+        final pair = history.document.mutate((j) {
+          j['objects'][0]['pivot_m'] = [-1, 0, 0];
+          j['objects'][0]['scale'] = [2, 1, 1];
+          j['objects'][0]['rotation'] = [0, 1, 0, 0];
+        });
+        final twins = SceneBuilder(pair, props: {item.geometry: loaded.model});
+        try {
+          twins.apply(pair, 0, pair.defaultCameraId);
+          final roots = twins.roots.values;
+          expect(roots.first.position.storage, [-4, 0, 0]);
+          expect(roots.last.position.storage, [0, 0, 0]);
+          for (final root in roots) {
+            expect(root.combinedLocalBounds!.min.storage, [-1, 0, -2]);
+          }
+        } finally {
+          twins.dispose();
+        }
         final face = await PropImportOrchestrator().run(
           pick: () => _transformedCube(firstFaceOnly: true),
           support: temp,

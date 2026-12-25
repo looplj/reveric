@@ -12,6 +12,8 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/models/director/aspect_ratio.dart';
 import 'package:reveric/shared/services/director/commands.dart';
+import 'package:reveric/shared/services/director/bob_renderer.dart';
+import 'package:reveric/shared/services/director/bob_runner.dart';
 import 'package:reveric/shared/services/director/export_task.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
 import 'package:reveric/shared/services/director/storage.dart';
@@ -39,10 +41,30 @@ class Frames implements FrameRenderer {
   }
 }
 
+class _BobFrames extends BobRenderer {
+  _BobFrames({this.failAt}) : super((resolution: '2160p', samples: 32));
+  final int? failAt;
+  final frames = <(int, String)>[];
+
+  @override
+  Future<Uint8List> capture(
+    DirectorDocument document,
+    int frame,
+    String cameraId,
+  ) async {
+    if (frame == failAt) {
+      throw const BobException('bob_failed', 'Frame failed.');
+    }
+    frames.add((frame, cameraId));
+    return Uint8List.fromList([137, 80, 78, 71, frame]);
+  }
+}
+
 class Runner extends FfmpegRunner {
   int frameCount = 120;
   int width = 720, height = 1280;
   int encodes = 0;
+  List<String>? arguments;
   @override
   Future<String> execute(
     List<String> args, {
@@ -66,6 +88,7 @@ class Runner extends FfmpegRunner {
       });
     }
     encodes++;
+    arguments = args;
     expect(args[args.indexOf('-vf') + 1], startsWith('scale=$width:$height:'));
     expect(args, containsAllInOrder(['-framerate', '24', '-i']));
     final pattern = args[args.indexOf('-i') + 1];
@@ -117,6 +140,95 @@ void main() {
       task: task,
     );
   }
+
+  test(
+    'Bob MP4 cleans cancelled and failed sequences then retries at 4K',
+    () async {
+      final task = ExportTaskOrchestrator();
+      addTearDown(task.dispose);
+      final camera = document.defaultCameraId;
+      runner
+        ..width = 2160
+        ..height = 3840;
+      Future<void> run(_BobFrames renderer) => task.run(
+        workspace: workspace,
+        document: document,
+        renderer: renderer,
+        cameraMode: 'fixed',
+        cameraId: camera,
+        spaceProbe: (_) async => 1 << 40,
+        onRendered: (dir, m) => finish(task, dir, m),
+      );
+      void cancelAfterFrame() {
+        if (task.state == OutputState.rendering && task.written == 2) {
+          task.cancel();
+        }
+      }
+
+      task.addListener(cancelAfterFrame);
+      await run(_BobFrames());
+      task.removeListener(cancelAfterFrame);
+      expect(task.state, OutputState.cancelled);
+      expect(workspace.temporary.listSync(), isEmpty);
+      await expectLater(
+        run(_BobFrames(failAt: 3)),
+        throwsA(isA<BobException>()),
+      );
+      expect(task.state, OutputState.failed);
+      expect(task.diagnostic?['frame'], 3);
+      expect(workspace.temporary.listSync(), isEmpty);
+      expect(runner.encodes, 0);
+      expect(await db.assetDao.watchAssets().first, isEmpty);
+      final success = _BobFrames();
+      await run(success);
+      expect(task.state, OutputState.completed);
+      expect(success.frames, List.generate(120, (i) => (i, camera)));
+      expect(runner.arguments, containsAllInOrder(['-crf', '18']));
+      expect(runner.arguments, isNot(contains('-b:v')));
+      expect(workspace.temporary.listSync(), isEmpty);
+      final record = task.result!.listSync().single;
+      expect(p.basename(record.path), 'manifest.json');
+      final manifest = jsonDecode(await File(record.path).readAsString());
+      expect(manifest['engine'], 'bob');
+      expect(manifest['samples'], 32);
+      expect(manifest['frames'].last['sourceFrame'], 119);
+      expect(manifest['frames'].last.containsKey('file'), false);
+      final asset = (await db.assetDao.watchAssets().first).single;
+      expect((asset.width, asset.height, asset.durationMs), (2160, 3840, 5000));
+    },
+  );
+  test(
+    'Bob checks actual MP4 size after encoding and before opening the asset',
+    () async {
+      final task = ExportTaskOrchestrator();
+      addTearDown(task.dispose);
+      runner
+        ..width = 2160
+        ..height = 3840;
+      String? destination;
+      await task.run(
+        workspace: workspace,
+        document: document,
+        renderer: _BobFrames(),
+        cameraMode: 'fixed',
+        cameraId: document.defaultCameraId,
+        spaceProbe: (path) async {
+          if (runner.encodes > 0) {
+            destination = path;
+            return 3;
+          }
+          return 1 << 40;
+        },
+        onRendered: (dir, m) => finish(task, dir, m),
+      );
+      expect(task.errorCode, 'storage_full');
+      expect(destination, startsWith(library.root.path));
+      expect(Directory(destination!).listSync(), isEmpty);
+      expect(workspace.temporary.listSync(), isEmpty);
+      expect(task.result, isNull);
+      expect(await db.assetDao.watchAssets().first, isEmpty);
+    },
+  );
 
   for (final aspect in DirectorAspectRatio.values) {
     test(
@@ -174,6 +286,7 @@ void main() {
         expect(await db.assetDao.watchAssets().first, hasLength(1));
         expect((await db.assetDao.watchAssets().first).single.id, asset.id);
         expect(runner.encodes, 1);
+        expect(runner.arguments, containsAllInOrder(['-b:v', '4000k']));
       },
     );
   }

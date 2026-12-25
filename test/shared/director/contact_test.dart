@@ -11,6 +11,7 @@ import 'package:reveric/shared/models/director/sampling.dart';
 import 'package:reveric/shared/services/director/batch_commands.dart';
 import 'package:reveric/shared/services/director/commands.dart';
 import 'package:reveric/shared/services/director/contact.dart';
+import 'package:reveric/shared/services/director/navigation.dart';
 
 void main() {
   late CommandHistory h;
@@ -31,6 +32,41 @@ void main() {
     ]);
     return jsonDecode(jsonEncode(result))['checks'].single;
   }
+
+  test('an off-center hinge rotates collision and camera anchors together', () {
+    h.execute((j) {
+      j['objects'][0]['scale'] = [4, 2, 1];
+      j['objects'][0]['pivot_m'] = [-.5, .25, 0];
+      j['cameras'][0]['camera_target'] = {
+        'type': 'object',
+        'object_id': from['object_id'],
+        'offset': [0, 0, 0],
+      };
+    });
+    final id = from['object_id'] as String;
+    h.upsertKey(id, 'rotation', 0, yawQuaternion(0));
+    h.upsertKey(id, 'rotation', 10, yawQuaternion(math.pi / 2));
+    final doc = DirectorDocument.parse(h.document.encode());
+    final plan = animationPlan(doc);
+    expect(objectWorldOrigin(plan.object(id, 0)), [0, 0, 0]);
+    for (final frame in [10, 4.5, 0, 8]) {
+      final door = plan.object(id, frame);
+      const hinge = [-2, .5, 0];
+      expect(objectWorldPivot(door), hinge);
+      final pin = objectWorldPoint(door, [-.5, .25, 0]);
+      for (var i = 0; i < 3; i++) {
+        expect(pin[i], closeTo(hinge[i], 1e-8));
+      }
+      expect(door['position'], [0, 0, 0]);
+    }
+    final target = plan.camera(doc.defaultCameraId, 10)['target'];
+    expect(target[0], closeTo(-2, 1e-8));
+    expect(target[2], closeTo(-2, 1e-8));
+    expect(inspect({'before': 0, 'after': 0})['gap_m'], closeTo(1, 1e-8));
+    final nav = StageNavigation(null, [plan.object(id, 10)], radius: 0);
+    expect(nav.clear((-2, -2), (-2, -2)), isFalse);
+    expect(nav.clear((0, -2), (0, -2)), isTrue);
+  });
 
   test(
     'rotated boxes give the actual shortest points instead of world bounds',

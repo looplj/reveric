@@ -20,17 +20,33 @@ v.Vector3 linearColor(String hex) {
   return v.Vector3(channel(16), channel(8), channel(0));
 }
 
+String srgbHex(v.Vector3 linear) {
+  String channel(double value) {
+    final c = value.clamp(0.0, 1.0);
+    final srgb = c <= .0031308
+        ? c * 12.92
+        : 1.055 * math.pow(c, 1 / 2.4) - .055;
+    return (srgb * 255).round().toRadixString(16).padLeft(2, '0');
+  }
+
+  return '#${channel(linear.x)}${channel(linear.y)}${channel(linear.z)}';
+}
+
 class Atmosphere {
   final _sky = GradientSkySource();
+  GradientSkySource get sky => _sky;
   final List<Node> _rain = [];
   final bool _sunlight;
   final double _angle;
   late final double _ambient;
   late final double _key;
 
-  Atmosphere(Scene scene, Map<String, dynamic> world)
-    : _sunlight = world['sunlight'],
-      _angle = ((world['hour'] as num) - 12) * math.pi / 12 {
+  Atmosphere(
+    Scene scene,
+    Map<String, dynamic> world, {
+    bool retainCpuData = false,
+  }) : _sunlight = world['sunlight'],
+       _angle = ((world['hour'] as num) - 12) * math.pi / 12 {
     final clear = world['weather'] == 'clear';
     final rain = world['weather'] == 'rain';
     final height = math.cos(_angle);
@@ -95,7 +111,7 @@ class Atmosphere {
       );
     }
     if (rain) {
-      final drops = _rainMesh(world['seed']);
+      final drops = _rainMesh(world['seed'], retainCpuData);
       // 上下相邻两块使用同一份网格，按时间在世界坐标平移。
       for (var i = 0; i < 2; i++) {
         final node = Node(mesh: drops)
@@ -126,7 +142,7 @@ class Atmosphere {
     }
   }
 
-  Mesh _rainMesh(int seed) {
+  Mesh _rainMesh(int seed, bool retainCpuData) {
     final random = math.Random(seed);
     final positions = <double>[];
     final indices = <int>[];
@@ -146,7 +162,7 @@ class Atmosphere {
       MeshGeometry.fromArrays(
         positions: Float32List.fromList(positions),
         indices: indices,
-        retainCpuData: false,
+        retainCpuData: retainCpuData,
       ),
       UnlitMaterial()
         ..baseColorFactor = v.Vector4(.76, .87, 1, .49)

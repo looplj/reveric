@@ -5,6 +5,9 @@
 //   lib/shared/widgets/director/paths/viewport.dart
 //   lib/shared/widgets/director/frame_content.dart
 //   lib/shared/widgets/director/prop_content.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/director.json
+//   assets/translations/zh-CN/director.json
 // 遵循的 Rules: .agents/rules/hooks.md
 import 'dart:async';
 import 'dart:math' as math;
@@ -28,6 +31,7 @@ import 'package:reveric/shared/widgets/director/pointer_gesture.dart';
 import 'grid.dart';
 import 'panels/background_image.dart';
 import 'frame_content.dart';
+import 'strings.dart';
 import 'prop_content.dart';
 import 'overlay.dart';
 import 'paths/viewport.dart';
@@ -149,6 +153,17 @@ class _LoadedDirectorViewport extends HookWidget {
       [layout, view.output, props],
     );
     useEffect(() => builder.dispose, [builder]);
+    useEffect(() {
+      var active = true;
+      if (!preview) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (active) {
+            session.publishModelLights(builder.modelLightDefaults);
+          }
+        });
+      }
+      return () => active = false;
+    }, [session, builder, preview]);
     final controller = useMemoized(scene.SceneViewController.new);
     useEffect(() {
       // 静止视口不会随默认环境光的预过滤完成而重绘。视口卸载后 requestFrame 自动失效。
@@ -166,18 +181,26 @@ class _LoadedDirectorViewport extends HookWidget {
           : null;
     }
     final cameraId = session.viewCameraId;
-    final camera = builder.apply(
-      document,
-      session.frame.value,
-      cameraId,
-      editor: view.output
-          ? null
-          : view.camera(minFar: directorEditorMinFar(document)),
-    );
+    final gesture = useMemoized(ViewportGesture.new);
+    final DirectorCamera camera;
+    try {
+      camera = builder.apply(
+        document,
+        session.frame.value,
+        cameraId,
+        editor: view.output
+            ? null
+            : view.camera(minFar: directorEditorMinFar(document)),
+      );
+    } on DocumentError catch (error) {
+      if (!error.path.endsWith('.model_lights')) {
+        rethrow;
+      }
+      return Center(child: Text(tr(context, 'model_light_missing')));
+    }
     final mode = session.tool == 'rotate' ? 'rotate' : 'move';
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final gesture = useMemoized(ViewportGesture.new);
     return LayoutBuilder(
       builder: (context, constraints) {
         final available = constraints.biggest,
@@ -211,7 +234,7 @@ class _LoadedDirectorViewport extends HookWidget {
             : GizmoProjection(
                 camera: camera,
                 size: size,
-                position: vec(selected['position']),
+                position: vec(objectWorldPivot(selected)),
                 mode: mode,
               );
         return Center(
@@ -295,7 +318,8 @@ class _LoadedDirectorViewport extends HookWidget {
                       session.frame.value,
                     ).objects.where((o) => o['id'] == id).firstOrNull;
                     if (gesture.original != null &&
-                        attachmentAt(gesture.original!, session.frame.value) != null) {
+                        attachmentAt(gesture.original!, session.frame.value) !=
+                            null) {
                       gesture.original = null;
                     }
                     if (gesture.original != null) {
@@ -305,7 +329,7 @@ class _LoadedDirectorViewport extends HookWidget {
                         gesture.original != null) {
                       final p = gesture.planePoint(e.position, ring: true);
                       if (p != null) {
-                        final center = vec(gesture.original!['position']);
+                        final center = vec(objectWorldPivot(gesture.original!));
                         gesture.lastRingAngle = math.atan2(
                           p.x - center.x,
                           p.z - center.z,

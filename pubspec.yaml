@@ -123,6 +123,7 @@ dependencies:
   flutter_zxing: ^4.2.0
   device_info_plus: ^13.3.0
 dev_dependencies:
+  path_provider_platform_interface: ^2.1.3
   integration_test:
     sdk: flutter
   flutter_test:
@@ -246,6 +247,8 @@ flutter:
     - assets/bundled_skills/canvas-work-tools/references/
     - assets/bundled_skills/screenplay-tools/SKILL.md
     - assets/bundled_skills/screenplay-tools/references/
+    - assets/bundled_skills/director/SKILL.md
+    - assets/bundled_skills/director/references/
     - assets/bundled_skills/media-editing/SKILL.md
     - assets/bundled_skills/media-editing/references/
     - assets/bundled_skills/work-display/SKILL.md

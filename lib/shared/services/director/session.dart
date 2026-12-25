@@ -14,6 +14,7 @@ import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/services/director/commands.dart';
 
 import '../../models/director/persistence.dart';
+import '../../models/director/local_prop.dart';
 import 'frame_validation.dart';
 
 class DirectorSession extends ChangeNotifier {
@@ -26,6 +27,17 @@ class DirectorSession extends ChangeNotifier {
 
   /// 仅刷新本机素材清单与视口，不产生工程修改或撤销记录。
   final ValueNotifier<int> localPropsRevision = ValueNotifier(0);
+  // 主视口在模板就绪后提供不可变的原始参数，属性栏无需再次读取模型。
+  final modelLightDefaults = ValueNotifier<Map<String, List<ModelLightInfo>>>(
+    const {},
+  );
+
+  void publishModelLights(Map<String, List<ModelLightInfo>> values) {
+    if (!_disposed) {
+      modelLightDefaults.value = Map.unmodifiable(values);
+    }
+  }
+
   final CommandHistory history;
   late final PathEditSession pathEditor = PathEditSession(
     history,
@@ -439,6 +451,7 @@ class DirectorSession extends ChangeNotifier {
     frame.dispose();
     exportsRevision.dispose();
     localPropsRevision.dispose();
+    modelLightDefaults.dispose();
     super.dispose();
   }
 }

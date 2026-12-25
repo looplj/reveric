@@ -125,6 +125,10 @@ import '../storyboard/queries.dart';
 import '../../models/director/document.dart'
     show DocumentError, DirectorDocument;
 import '../../models/director/schema.dart' as director;
+import '../director/background_image.dart' show BackgroundImageOrchestrator;
+import '../director/bob_renderer.dart' show BobRenderSettings, bobRenderSize;
+import '../director/bob_runner.dart' show BobException, BobRunner;
+import '../director/model_build_orchestrator.dart';
 import '../director/query.dart' as director;
 import '../director/contact.dart' as director;
 import '../director/prop_library.dart' show DirectorPropLibrary, LocalProp;

@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/models/director/pose.dart';
 import 'package:reveric/shared/models/director/schema.dart';
+import 'package:reveric/shared/models/director/sampling.dart'
+    show sampleDocument;
 import 'package:uuid/uuid.dart';
 
 Json actor() => {
@@ -23,6 +25,113 @@ Json actor() => {
 };
 
 void main() {
+  test('only props accept static local pivots and material overrides', () {
+    final blank = DirectorDocument.blank('Workshop');
+    final prop = {
+      ...actor(),
+      'kind': 'prop',
+      'geometry_key': 'prop.cube.v1',
+      'pose': 'none',
+    };
+    final base = blank.mutate((j) => j['objects'].add(prop));
+    final map = 'a' * 64;
+    final material = {
+      'metallic': 1,
+      'roughness': .35,
+      'base_color_map': map,
+      'normal_map': map,
+    };
+    final doc = base.mutate((j) {
+      j['objects'][0]['pivot_m'] = [-.5, .7, 0];
+      j['objects'][0]['material'] = material;
+    });
+    final saved = DirectorDocument.parse(doc.encode());
+    expect(saved.objects.single['material'], material);
+    expect(saved.objects.single['pivot_m'], [-.5, .7, 0]);
+    final sample = sampleDocument(saved, 0).objects.single;
+    sample['pivot_m'][0] = 0;
+    sample['material']['roughness'] = 1;
+    final next = sampleDocument(saved, 1).objects.single;
+    expect(next['pivot_m'], [-.5, .7, 0]);
+    expect(next['material'], material);
+    expect(base.objects.single.containsKey('pivot_m'), isFalse);
+    expect(
+      doc
+          .mutate((j) => j['objects'][0]['material'] = {})
+          .objects
+          .single
+          .containsKey('material'),
+      isFalse,
+    );
+    final fields = directorSchema()['object']['properties'];
+    expect(
+      fields['material']['properties'].keys,
+      unorderedEquals(material.keys),
+    );
+    expect(fields['pivot_m']['length'], 3);
+    for (final patch in [
+      {
+        'pivot_m': [1, 2],
+      },
+      {
+        'pivot_m': [0, 9000, 0],
+      },
+      {'material': null},
+      {
+        'material': {'roughness': 1.01},
+      },
+      {
+        'material': {'metallic': -.1},
+      },
+      {
+        'material': {'normal_map': '/private/image.png'},
+      },
+      {
+        'material': {'metalness': .8},
+      },
+      {
+        'material': {'base_color_map': 'x' * 64},
+      },
+    ]) {
+      expect(
+        () => base.mutate((j) => (j['objects'][0] as Json).addAll(patch)),
+        throwsA(isA<DocumentError>()),
+      );
+    }
+    for (final patch in [
+      {
+        'pivot_m': [1, 0, 0],
+      },
+      {'material': material},
+    ]) {
+      expect(
+        () => blank.mutate((j) => j['objects'].add({...actor(), ...patch})),
+        throwsA(isA<DocumentError>()),
+      );
+    }
+    final full = blank.mutate((j) {
+      for (var i = 0; i < 10; i++) {
+        final key = '${i % 4}' * 64;
+        j['objects'].add({
+          ...prop,
+          'id': const Uuid().v4(),
+          'material': {'base_color_map': key, 'normal_map': key},
+        });
+      }
+    });
+    expect(
+      () => full.mutate(
+        (j) => j['objects'][0]['material']['normal_map'] = 'b' * 64,
+      ),
+      throwsA(
+        isA<DocumentError>().having(
+          (e) => e.reason,
+          'reason',
+          'material_texture_limit',
+        ),
+      ),
+    );
+  });
   test(
     'optional depth-of-field settings preserve old cameras and reject invalid optics',
     () {

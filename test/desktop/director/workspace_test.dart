@@ -1,6 +1,7 @@
-// 职责: 验证导演台即时保存、关闭等待、失败重试和窄屏编辑区存活。
+// 职责: 验证导演台即时保存、关闭等待、静帧与视频导出、失败重试和窄屏编辑区存活。
 // 关联文件:
 //   lib/shared/widgets/director/workspace.dart
+//   lib/shared/widgets/screenplay/director_export.dart
 //   test/desktop/director/harness.dart
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/models/director/properties.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/providers/production_view.dart';
 import 'package:reveric/shared/services/director/session.dart';
+import 'package:reveric/shared/services/director/bob_runner.dart';
 import 'package:reveric/shared/services/director/export_task.dart';
 import 'package:reveric/shared/services/director/file_output.dart';
 import 'package:reveric/shared/services/production/staging_export_orchestrator.dart';
@@ -30,10 +32,13 @@ import 'package:reveric/shared/services/system_tray_service.dart';
 import 'package:reveric/desktop/widgets/desktop_save_shortcut.dart';
 
 class _DelayedOutput implements DirectorOutputs {
-  final result = Completer<DirectorResult>();
+  late Completer<DirectorResult> result;
   DirectorSnapshot? captured;
   late ExportTaskOrchestrator task;
+  void Function(ExportTaskOrchestrator)? configure;
   int? frame;
+  String? cameraId;
+  ({String resolution, int samples})? bob;
 
   @override
   Future<DirectorResult> render(
@@ -42,10 +47,15 @@ class _DelayedOutput implements DirectorOutputs {
     ExportTaskOrchestrator task, {
     int? frame,
     String? cameraId,
+    ({String resolution, int samples})? bob,
   }) {
+    result = Completer<DirectorResult>();
+    this.cameraId = cameraId;
+    this.bob = bob;
     captured = snapshot;
     this.frame = frame;
     this.task = task..state = OutputState.rendering;
+    configure?.call(task);
     return result.future;
   }
 
@@ -207,6 +217,7 @@ void main() {
     expect(frozen.document.moves, isEmpty);
     expect(frozen.document.tracks, isNotEmpty);
     expect(outputs.frame, 48);
+    expect(outputs.bob, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     binding.dispose();
     session.dispose();
@@ -229,6 +240,214 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bob 静帧保留切镜与固定机位，超时重试复用同一帧和参数，取消退出', (tester) async {
+    binding = VideoStagingBinding(dao, 'staging');
+    final session = await binding.load(camera: 'Wide');
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      binding.dispose();
+      session.dispose();
+      await tester.pumpAndSettle();
+    });
+    final source = (
+      target: (work: localWorkRef('work'), stagingId: 'staging'),
+      canvasId: 'board',
+      nodeId: 'director',
+    );
+    final outputs = _DelayedOutput();
+    final wide = session.history.document.defaultCameraId;
+    final close = session.history.addCamera('Close-up', 'front_close', null, 0);
+    session.history.setCut(24, close);
+    session.seek(48);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: directorTestApp(
+          DirectorExportButton(
+            binding: binding,
+            canvas: (
+              source: source,
+              outputs: outputs,
+              previews: LocalDirectorPreviews(source.target),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> chooseBob() async {
+      await tester.tap(find.byKey(const ValueKey('director-export')));
+      await tester.pumpAndSettle();
+      expect(find.text('Screenshot'), findsOneWidget);
+      expect(find.text('Video'), findsOneWidget);
+      await tester.tap(find.text('Bob HD still'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> start(String action) async {
+      await tester.tap(find.text(action));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    Future<void> cancel() async {
+      await tester.tap(find.text('Cancel'));
+      expect(outputs.task.cancelled, isTrue);
+      outputs.result.completeError(
+        const BobException('cancelled', 'cancelled'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bob HD still'), findsNothing);
+    }
+
+    await chooseBob();
+    expect(find.text('Frame 48 · Close-up'), findsOneWidget);
+    await start('Render');
+    expect(outputs.frame, 48);
+    expect(outputs.cameraId, isNull);
+    expect(outputs.bob, (resolution: '1080p', samples: 10));
+    await cancel();
+
+    session.viewCamera(wide);
+    await chooseBob();
+    expect(find.text('Frame 48 · Wide'), findsOneWidget);
+    await tester.tap(find.text('4K'));
+    await tester.tap(find.text('64'));
+    await tester.pumpAndSettle();
+    await start('Render');
+    expect(outputs.cameraId, wide);
+    expect(outputs.bob, (resolution: '2160p', samples: 64));
+    final snapshot = outputs.captured;
+    outputs.result.completeError(
+      const BobException('timeout', 'internal detail'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Rendering timed out'), findsOneWidget);
+    expect(find.textContaining('internal detail'), findsNothing);
+    session.seek(8);
+    session.viewCamera(null);
+    await start('Retry');
+    expect(outputs.captured, snapshot);
+    expect(outputs.frame, 48);
+    expect(outputs.cameraId, wide);
+    expect(outputs.bob, (resolution: '2160p', samples: 64));
+    await cancel();
+    expect(session.exportsRevision.value, 0);
+  });
+
+  testWidgets('Bob 视频按整段切镜渲染，重试保留参数，编码可取消，普通视频独立', (tester) async {
+    binding = VideoStagingBinding(dao, 'staging');
+    final session = await binding.load(camera: 'Wide');
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      binding.dispose();
+      session.dispose();
+      await tester.pumpAndSettle();
+    });
+    final source = (
+      target: (work: localWorkRef('work'), stagingId: 'staging'),
+      canvasId: 'board',
+      nodeId: 'director',
+    );
+    final wide = session.history.document.defaultCameraId;
+    final close = session.history.addCamera('Close-up', 'front_close', null, 0);
+    session.history.setCut(24, close);
+    session.seek(48);
+    session.viewCamera(wide);
+    final doc = session.history.document;
+    final outputs = _DelayedOutput()
+      ..configure = (task) {
+        task.total = doc.durationFrames;
+        task.written = 17;
+      };
+    await tester.pumpWidget(
+      ProviderScope(
+        child: directorTestApp(
+          DirectorExportButton(
+            binding: binding,
+            canvas: (
+              source: source,
+              outputs: outputs,
+              previews: LocalDirectorPreviews(source.target),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> press(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await tester.tap(find.byKey(const ValueKey('director-export')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bob HD video'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Entire sequence · ${doc.durationFrames} frames · ${doc.fps} fps',
+      ),
+      findsOneWidget,
+    );
+    expect(outputs.captured, isNull);
+    await tester.tap(find.text('4K'));
+    await tester.tap(find.text('32'));
+    await tester.pumpAndSettle();
+    await press('Render');
+    final frozen = outputs.captured!;
+    expect(frozen.document.cameraAt(48), close);
+    expect(outputs.frame, isNull);
+    expect(outputs.cameraId, isNull);
+    expect(outputs.bob, (resolution: '2160p', samples: 32));
+    expect(find.text('Rendering 17/${doc.durationFrames}'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      17 / doc.durationFrames,
+    );
+    outputs.result.completeError(
+      const BobException('unsupported', 'internal detail'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('choose Video.'), findsOneWidget);
+    expect(find.textContaining('internal detail'), findsNothing);
+    var cancelled = false;
+    outputs.configure = (task) {
+      task.state = OutputState.packaging;
+      task.written = task.total = doc.durationFrames;
+      task.cancelEncoding = () async {
+        cancelled = true;
+      };
+    };
+    session.seek(8);
+    await press('Retry');
+    expect(outputs.captured, frozen);
+    expect(outputs.frame, isNull);
+    expect(outputs.cameraId, isNull);
+    expect(outputs.bob, (resolution: '2160p', samples: 32));
+    expect(find.text('Encoding and saving the MP4…'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    expect(cancelled, isTrue);
+    outputs.result.completeError(StateError('cancelled'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bob HD video'), findsNothing);
+
+    outputs.configure = null;
+    await tester.tap(find.byKey(const ValueKey('director-export')));
+    await tester.pumpAndSettle();
+    await press('Video');
+    expect(outputs.bob, isNull);
+    expect(outputs.frame, isNull);
+    expect(outputs.cameraId, isNull);
+    await tester.tap(find.text('Cancel'));
+    outputs.result.completeError(StateError('cancelled'));
+    await tester.pumpAndSettle();
+    expect(session.exportsRevision.value, 0);
   });
 
   testWidgets(

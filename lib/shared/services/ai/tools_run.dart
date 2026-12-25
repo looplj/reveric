@@ -289,6 +289,12 @@ mixin _AiToolManagerRunMixin
     ),
     'stagings': _RunCommandDefinition(
       codemode: const {
+        'model-spec': _RunCodemodeAccess.read(),
+        'model-list': _RunCodemodeAccess.read(),
+        'model-read': _RunCodemodeAccess.read(),
+        'model-build': _RunCodemodeAccess.write(),
+        'render': _RunCodemodeAccess.write(),
+        'import-texture': _RunCodemodeAccess.write(),
         'schema': _RunCodemodeAccess.read(),
         'presets': _RunCodemodeAccess.read(),
         'sample': _RunCodemodeAccess.read(),
@@ -312,6 +318,12 @@ mixin _AiToolManagerRunMixin
       media: true,
       subcommands: const {
         'schema': RunPermission.none(),
+        'model-spec': RunPermission.none(),
+        'model-list': RunPermission.none(),
+        'model-read': RunPermission.none(),
+        'model-build': RunPermission.none(),
+        'render': RunPermission.none(),
+        'import-texture': RunPermission.none(),
         'presets': RunPermission.none(),
         'sample': RunPermission.none(),
         'inspect': RunPermission.none(),
@@ -2629,7 +2641,7 @@ const _sessionRunCommands = {
 
 String _operationHelpLines(String contentKind) =>
     '''  assets          List, read and certify this work's media assets.
-  stagings        Read and edit staging documents, inspect frames and refresh previews. Load AgentSkill "${bundledControlSkillForRun('stagings', contentKind: contentKind)}".
+  stagings        Read and edit staging documents, build procedural 3D models, import textures, inspect frames, render HD stills/video and refresh previews. Load AgentSkill "${bundledControlSkillForRun('stagings', contentKind: contentKind)}".
   styles          Query visual styles; create and edit custom styles. Load AgentSkill "${bundledControlSkillForRun('styles', contentKind: contentKind)}".
   editing         Read and edit shared timelines, undo, preview and clean up previews. Load AgentSkill "${bundledControlRunCommandToCallName['editing']}".
   production      Generate saved clips or derive media from production nodes. Load AgentSkill "${bundledControlSkillForRun('production', contentKind: contentKind)}".

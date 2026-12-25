@@ -44,7 +44,7 @@ class DirectorRenderer implements FrameRenderer {
     if (_identity != layout) {
       final next = SceneBuilder(
         document,
-        props: await PropModels.load(document),
+        props: await PropModels.load(document, images: backgrounds),
       );
       _builder?.dispose();
       _builder = next;

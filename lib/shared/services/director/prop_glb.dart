@@ -10,13 +10,14 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as v;
 
 import '../../models/director/local_prop.dart';
+import 'model_lights.dart';
 
 const maxLocalGlbBytes = 32 * 1024 * 1024;
 
 typedef DecodedProp = ({Node model, List<double> size});
 
 Future<DecodedProp> decodePropGlb(Uint8List bytes, {bool local = false}) async {
-  validatePropGlb(bytes, local: local);
+  final gltf = _validate(bytes, local);
   final model = await Node.fromGlbBytes(
     bytes,
     maxTextureSize: 2048,
@@ -31,6 +32,12 @@ Future<DecodedProp> decodePropGlb(Uint8List bytes, {bool local = false}) async {
           }
         : null,
   );
+  if (gltf['asset']?['generator'] == 'bob' &&
+      gltf['extensions']?['KHR_lights_punctual'] != null) {
+    for (final light in ModelLight.collect(model)) {
+      light.restoreBobIntensity();
+    }
+  }
   if (!local) {
     return (model: model, size: const <double>[]);
   }
@@ -90,10 +97,46 @@ Future<DecodedProp> decodePropGlb(Uint8List bytes, {bool local = false}) async {
 }
 
 void validatePropGlb(Uint8List bytes, {bool local = false}) {
+  _validate(bytes, local);
+}
+
+// 校验存档引用时无需初始化 GPU。只计入默认场景中实际挂载的灯光节点，
+// 多个节点引用同一灯光定义时，各自仍有独立的实例参数。
+int propLightCount(Uint8List bytes) {
+  final gltf = _header(bytes);
+  final lights = gltf['extensions']?['KHR_lights_punctual']?['lights'] as List?;
+  if (lights == null) {
+    return 0;
+  }
+  final nodes = gltf['nodes'] as List;
+  final scene = gltf['scenes'][gltf['scene'] ?? 0];
+  final pending = List<int>.from(scene['nodes']);
+  final visited = <int>{};
+  var count = 0;
+  while (pending.isNotEmpty) {
+    final index = pending.removeLast();
+    if (!visited.add(index) || visited.length > LocalProp.maxNodes) {
+      throw const FormatException('Invalid GLB hierarchy');
+    }
+    final node = nodes[index];
+    final id = node['extensions']?['KHR_lights_punctual']?['light'];
+    if (id is int &&
+        id >= 0 &&
+        id < lights.length &&
+        const {'point', 'spot', 'directional'}.contains(lights[id]['type'])) {
+      count++;
+    }
+    pending.addAll((node['children'] as List? ?? const []).cast<int>());
+  }
+  return count;
+}
+
+Map<String, dynamic> _validate(Uint8List bytes, bool local) {
   final gltf = _header(bytes);
   if (local) {
     _checkBudget(gltf, bytes);
   }
+  return gltf;
 }
 
 Map<String, dynamic> _header(Uint8List bytes) {
@@ -147,7 +190,7 @@ void _checkBudget(Map<String, dynamic> gltf, Uint8List bytes) {
       roots.toSet().length != roots.length) {
     throw const FormatException('Invalid GLB scene');
   }
-  if (nodes.length > 1024 ||
+  if (nodes.length > LocalProp.maxNodes ||
       meshes.length > 512 ||
       buffers.length != 1 ||
       (buffers.single['byteLength'] as int) > maxLocalGlbBytes ||

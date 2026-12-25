@@ -647,16 +647,13 @@ void main() {
         )..registerAllTools();
         Future<Map<String, dynamic>> dispatch(
           String command,
-          Map<String, dynamic> options,
-        ) => manager.executeTool(
+          Map<String, dynamic> options, {
+          String action = 'export',
+        }) => manager.executeTool(
           name: 'Run',
-          input: {
-            'command': command,
-            'subcommand': 'export',
-            'options': options,
-          },
+          input: {'command': command, 'subcommand': action, 'options': options},
           context: context,
-          callId: 'export-$command',
+          callId: '$action-$command',
         );
         Future<void> expectOutput(
           Future<Map<String, dynamic>> request,
@@ -699,6 +696,44 @@ void main() {
           ..width = document.width
           ..height = document.height
           ..frameCount = document.durationFrames;
+        for (final options in [
+          {'frame': document.durationFrames + 1},
+          {'camera_id': 'missing'},
+          {'samples': 0},
+          {'samples': 65},
+          {'resolution': '8K'},
+          {'source': 'camera((0,0,0),(0,1,0))'},
+          {'kind': 'motion'},
+          {'kind': null},
+          {'kind': 'video', 'frame': 0},
+          {'kind': 'video', 'frame': null},
+          {'kind': 'video', 'start_frame': 1},
+          {'kind': 'video', 'camera_id': 'missing'},
+          {'kind': 'video', 'samples': 65},
+          {'kind': 'video', 'resolution': '8K'},
+        ]) {
+          final failure = await dispatch('stagings', {
+            'node_id': director.id,
+            ...options,
+          }, action: 'render');
+          expect(failure['error_code'], 'invalid_argument', reason: '$failure');
+          expect(failure['run_id'], isNull);
+        }
+        for (final kind in [null, 'still', 'video']) {
+          final staleRender = await dispatch('stagings', {
+            'staging_id': row.id,
+            'expected_version': row.version + 1,
+            'kind': ?kind,
+          }, action: 'render');
+          expect(staleRender['error_code'], 'conflict', reason: '$staleRender');
+          expect(staleRender['run_id'], isNull);
+        }
+        final invalidExport = await dispatch('stagings', {
+          'staging_id': row.id,
+          'kind': 'video',
+        });
+        expect(invalidExport['error_code'], 'invalid_argument');
+        expect(invalidExport['run_id'], isNull);
         final stale = await dispatch('stagings', {
           'staging_id': row.id,
           'expected_version': row.version + 1,

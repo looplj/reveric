@@ -212,7 +212,13 @@ const _runActionKeys = <(String, String), String>{
   ('stagings', 'remove'): LocaleKeys.toolRunDirectorRemove,
   ('stagings', 'preview'): LocaleKeys.toolRunDirectorPreview,
   ('stagings', 'output'): LocaleKeys.toolRunDirectorOutput,
+  ('stagings', 'render'): LocaleKeys.toolRunDirectorRender,
   ('stagings', 'export'): LocaleKeys.productionExportMotion,
+  ('stagings', 'model-spec'): LocaleKeys.toolRunDirectorModelSpec,
+  ('stagings', 'model-build'): LocaleKeys.toolRunDirectorModelBuild,
+  ('stagings', 'import-texture'): LocaleKeys.toolRunDirectorImportTexture,
+  ('stagings', 'model-list'): LocaleKeys.toolRunDirectorModelList,
+  ('stagings', 'model-read'): LocaleKeys.toolRunDirectorModelRead,
   ('stagings', 'frames'): LocaleKeys.toolRunDirectorFrames,
 
   ('themes', 'list'): LocaleKeys.toolRunThemesList,
@@ -933,7 +939,8 @@ String? _runRowTarget(BuildContext context, AiToolCallBlock block) {
   }
   if (topLevel == 'assets' || topLevel == 'stagings') {
     final entries = block.result?['entries'];
-    if (parsed?.subcommand == 'list' && entries is List) {
+    if ((parsed?.subcommand == 'list' || parsed?.subcommand == 'model-list') &&
+        entries is List) {
       return context.t(
         LocaleKeys.toolResultCountFmt,
         namedArgs: {'count': '${entries.length}'},

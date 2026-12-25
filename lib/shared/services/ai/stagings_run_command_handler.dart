@@ -1,9 +1,10 @@
-// 职责: 执行 Run stagings 的文档查询、原子编辑、历史恢复与画面检查。
+// 职责: 执行 Run stagings 的文档查询、原子编辑、历史恢复、画面检查与渲染导出。
 // 关联文件:
 //   lib/shared/services/ai/tools.dart
 //   lib/shared/services/ai/tools_run.dart
 //   lib/shared/services/screenplay/staging_edit.dart
 //   lib/shared/services/director/contact_sheet.dart
+//   lib/shared/services/director/model_build_orchestrator.dart
 part of 'tools.dart';
 
 const _stagingCollections = {
@@ -213,6 +214,17 @@ extension _StagingsCommands on _AiToolManagerBase {
     }
     final allowed = switch (action) {
       'list' || 'schema' => <String>{},
+      'import-texture' => {'asset_id'},
+      'model-spec' => {'topic'},
+      'model-list' => {'offset', 'limit'},
+      'model-read' => {'model_id', 'revision'},
+      'model-build' => {
+        'name',
+        'source',
+        'model_id',
+        'expected_revision',
+        'preview',
+      },
       'presets' => {'catalog', 'ids', 'query', 'group', 'limit', 'offset'},
       'sample' => {'staging_id', 'frames'},
       'inspect' => {'staging_id', 'checks'},
@@ -232,6 +244,16 @@ extension _StagingsCommands on _AiToolManagerBase {
       'write' => {'staging_id', 'document'},
       'restore' => {'staging_id', 'version'},
       'remove' || 'preview' => {'staging_id'},
+      'render' => {
+        'staging_id',
+        'node_id',
+        'expected_version',
+        'kind',
+        'frame',
+        'camera_id',
+        'resolution',
+        'samples',
+      },
       'export' => {'staging_id', 'node_id', 'expected_version'},
       _ => throw _RunCommandException(
         'Unknown staging action. ${_bundledSkillCommandGuidance('stagings', contentKind: contentKind)}',
@@ -258,8 +280,43 @@ extension _StagingsCommands on _AiToolManagerBase {
       );
     }
     _productionCommandKeys(options, allowed);
-    if (action == 'export') {
-      return _exportStagingNode(options);
+    if (action == 'import-texture') {
+      final id = _productionCommandText(options, 'asset_id');
+      final host = await operationHost?.production?.call();
+      if (host == null) {
+        throw const ToolOperationException(
+          'unavailable',
+          'Texture import requires an active production session.',
+        );
+      }
+      final workId = _work.workId;
+      if (!identical(host.canvas.db, _contentService.database) ||
+          host.canvas.novelId != workId) {
+        throw const ToolOperationException(
+          'permission_denied',
+          'Texture host does not match this work.',
+        );
+      }
+      final image = await _resolveMediaAsset(host, id, {
+        'work_id': workId,
+      }, kind: 'image');
+      try {
+        final digest = await BackgroundImageOrchestrator().importTexture(
+          image.file,
+        );
+        return {'ok': true, 'asset_id': id, 'digest': digest};
+      } on Exception catch (error) {
+        throw ToolOperationException(
+          'failed_precondition',
+          'Cannot import texture: $error',
+        );
+      }
+    }
+    if (action.startsWith('model-')) {
+      return _stagingModel(action, options);
+    }
+    if (action == 'export' || action == 'render') {
+      return _exportStagingNode(options, render: action == 'render');
     }
     if (action == 'write' && !options.containsKey('document')) {
       throw const FormatException('write requires a complete document.');
@@ -533,12 +590,160 @@ extension _StagingsCommands on _AiToolManagerBase {
     }
   }
 
-  Future<Map<String, dynamic>> _exportStagingNode(
+  Future<Map<String, dynamic>> _stagingModel(
+    String action,
     Map<String, dynamic> options,
   ) async {
+    int? number(String key) => options.containsKey(key)
+        ? _productionCommandInteger(options, key)
+        : null;
+    try {
+      if (action == 'model-spec') {
+        final topic = options.containsKey('topic')
+            ? _productionCommandText(options, 'topic')
+            : 'core';
+        return {
+          'ok': true,
+          'engine': 'bob',
+          'engine_version': BobRunner.version,
+          'topic': topic,
+          'spec': await const BobRunner().spec(topic),
+        };
+      }
+      final workId = _work.workId;
+      final models = ModelBuildOrchestrator(workId);
+      if (action == 'model-list') {
+        return {
+          'ok': true,
+          ...await models.list(
+            offset: number('offset') ?? 0,
+            limit: number('limit') ?? 20,
+          ),
+        };
+      }
+      if (action == 'model-read') {
+        return {
+          'ok': true,
+          ...await models.read(
+            _productionCommandText(options, 'model_id'),
+            revision: number('revision'),
+          ),
+        };
+      }
+      final source = options['source'];
+      if (source is! String || source.trim().isEmpty) {
+        throw const FormatException('source must be a nonempty string.');
+      }
+      final context = _currentToolExecutionContext;
+      final session = context?.sessionId ?? sessionId;
+      // 批量调用通过 JSON 桥返回数据，仅在显式请求时生成供后续查看的文件。
+      final batch = context?.parentToolCallId != null;
+      final preview = options.containsKey('preview')
+          ? options['preview']
+          : !batch && supportsImageInput;
+      if (preview is! bool) {
+        throw const FormatException('preview must be a boolean.');
+      }
+      if (preview && !batch && !supportsImageInput) {
+        throw const ToolOperationException(
+          'unsupported',
+          'This model cannot receive preview images.',
+          hint: 'Use preview=false or select a vision model.',
+        );
+      }
+      if (preview && (session == null || session.isEmpty)) {
+        throw const ToolOperationException(
+          'unavailable',
+          'Model previews require a conversation session.',
+        );
+      }
+      final cancelled = Completer<void>();
+      final unlink = context?.cancellationToken?.onCancel(
+        () => cancelled.complete(),
+      );
+      try {
+        final built = await models.build(
+          name: _productionCommandText(options, 'name'),
+          source: source,
+          modelId: options.containsKey('model_id')
+              ? _productionCommandText(options, 'model_id')
+              : null,
+          expectedRevision: number('expected_revision'),
+          preview: preview,
+          cancelled: cancelled.future,
+        );
+        final result = <String, dynamic>{'ok': true, ...built.result};
+        final image = built.preview;
+        if (image == null) {
+          return result;
+        }
+        // 模型已发布，附件失败也要交还版本身份，避免 Agent 重复创建模型。
+        try {
+          final files = SessionFiles(novelId: workId);
+          final file = await files.allocate(session!, '.png');
+          await file.writeAsBytes(image, flush: true);
+          final path = files.reference(file);
+          return commandFileResult({
+            ...result,
+            'file_path': path,
+            if (!batch) ...{
+              'content_format': 'session_files_v1',
+              'content': [
+                {'type': 'image', 'file_path': path, 'mime_type': 'image/png'},
+              ],
+            },
+          }, files);
+        } catch (error, stack) {
+          _log.error(
+            '[Staging] model preview attachment failed',
+            error: error.runtimeType,
+            stackTrace: stack,
+          );
+          return {
+            ...result,
+            'preview_error':
+                'Model saved, but could not attach preview: ${error.runtimeType}.',
+          };
+        }
+      } finally {
+        unlink?.call();
+      }
+    } on BobException catch (error) {
+      if (error.code == 'cancelled') {
+        return aiCancelledToolResultPayload();
+      }
+      final code = switch (error.code) {
+        'bob_failed' || 'invalid_glb' => 'failed_precondition',
+        'storage_error' => 'internal',
+        'timeout' || 'busy' => 'resource_exhausted',
+        _ => error.code,
+      };
+      return {
+        'ok': false,
+        'error_code': code,
+        'error': error.message,
+        'model_error': error.code,
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> _exportStagingNode(
+    Map<String, dynamic> options, {
+    required bool render,
+  }) async {
     if (options.containsKey('staging_id') == options.containsKey('node_id')) {
       throw const FormatException(
         'Provide exactly one of staging_id or node_id.',
+      );
+    }
+    if (options.containsKey('kind') &&
+        !const {'still', 'video'}.contains(options['kind'])) {
+      throw const FormatException('kind must be still or video.');
+    }
+    final video = options['kind'] == 'video';
+    if (video && options.containsKey('frame')) {
+      throw const FormatException(
+        'kind=video renders the whole staging. Omit frame or use kind=still.',
       );
     }
     final build = operationHost?.production;
@@ -601,11 +806,45 @@ extension _StagingsCommands on _AiToolManagerBase {
           'The staging version changed. Read it again before exporting.',
         );
       }
+      final document = snapshot.document;
+      final frame = render && !video
+          ? (options.containsKey('frame')
+                ? _productionCommandInteger(options, 'frame')
+                : 0)
+          : null;
+      final camera = options.containsKey('camera_id')
+          ? _productionCommandText(options, 'camera_id')
+          : null;
+      final BobRenderSettings? bob = render
+          ? (
+              resolution: options.containsKey('resolution')
+                  ? _productionCommandText(options, 'resolution')
+                  : '1080p',
+              samples: options.containsKey('samples')
+                  ? _productionCommandInteger(options, 'samples')
+                  : 10,
+            )
+          : null;
+      if (bob != null) {
+        if ((frame != null && frame > document.durationFrames) ||
+            (camera != null && document.camera(camera) == null)) {
+          throw const FormatException(
+            'Choose a frame within the staging and an existing camera_id.',
+          );
+        }
+        bobRenderSize(document, bob, video: video);
+        if (!const BobRunner().supported) {
+          throw const ToolOperationException(
+            'unavailable',
+            'Bob rendering requires a local desktop.',
+          );
+        }
+      }
       return await operations.start(
         context: context,
         callId: _activeRunCallId ?? '',
         workId: canvas.novelId,
-        kind: 'stagings.export',
+        kind: render ? 'stagings.render' : 'stagings.export',
         targetPath: production_nodes.productionNodePath(episodeId, nodeId),
         toolName: 'Run',
         targetLabel: snapshot.document.title,
@@ -647,7 +886,14 @@ extension _StagingsCommands on _AiToolManagerBase {
 
           task.addListener(report);
           try {
-            final result = await host.director.render(source, snapshot, task);
+            final result = await host.director.render(
+              source,
+              snapshot,
+              task,
+              frame: frame,
+              cameraId: camera,
+              bob: bob,
+            );
             operation.checkCancelled();
             operation.report(
               progress: {'stage': 'add_to_canvas', 'asset_id': result.asset.id},
@@ -658,6 +904,22 @@ extension _StagingsCommands on _AiToolManagerBase {
               'staging_id': stagingId,
               'version': version,
               'source_node_id': nodeId,
+              if (bob != null) ...{
+                'engine': 'bob',
+                'engine_version': BobRunner.version,
+                'kind': video ? 'video' : 'still',
+                if (frame != null) ...{
+                  'frame': frame,
+                  'camera_id': camera ?? document.cameraAt(frame),
+                } else ...{
+                  'camera_mode': camera == null ? 'sequence' : 'fixed',
+                  'camera_id': ?camera,
+                  'fps': document.fps,
+                  'frame_count': document.durationFrames,
+                },
+                'resolution': bob.resolution,
+                'samples': bob.samples,
+              },
               'output': await production_nodes.outputSummary(
                 canvas,
                 output,
@@ -666,6 +928,13 @@ extension _StagingsCommands on _AiToolManagerBase {
             };
           } on StoryboardException catch (error) {
             throw ToolOperationException('failed_precondition', error.reason);
+          } on BobException catch (error) {
+            operation.checkCancelled();
+            throw ToolOperationException(switch (error.code) {
+              'busy' || 'timeout' => 'resource_exhausted',
+              'bob_failed' || 'unsupported' => 'failed_precondition',
+              _ => error.code,
+            }, error.message);
           } on StateError catch (error) {
             operation.checkCancelled();
             throw ToolOperationException(

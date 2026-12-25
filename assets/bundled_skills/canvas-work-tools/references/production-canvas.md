@@ -9,10 +9,11 @@
 ```json
 {"path":"production/canvas/nodes","fields":{"type":"video","title":"门口对话","x":420,"y":0}}
 {"path":"production/canvas/nodes","fields":{"type":"text","title":"人物与风格","content":"本次已确认的共用描述","x":0,"y":0}}
+{"path":"production/canvas/nodes","fields":{"type":"staging","ref_type":"staging","ref_id":"{staging_id}","title":"大厅调度","x":420,"y":0}}
 {"path":"production/canvas/nodes","fields":{"type":"editing","title":"剪辑版本 A"}}
 ```
 
-创建剪辑节点会同时创建剪辑工程；节点的 `ref_id` 就是 `editing_id`。双击节点进入剪辑，时间线操作使用「媒体处理与剪辑」。删除剪辑节点会同时移除该工程，不自动重建失效工程；失效卡片仍可删除。
+创建导演台节点时，省略 `ref_id` 会新建空白导演文档，传入已有 `ref_type="staging"` 与 `ref_id` 可绑定已建好的导演台；挂载后再调用 `Run stagings preview` 刷新卡片预览。创建剪辑节点会同时创建剪辑工程；节点的 `ref_id` 就是 `editing_id`。双击节点进入剪辑，时间线操作使用「媒体处理与剪辑」。删除剪辑节点会同时移除该工程，不自动重建失效工程；失效卡片仍可删除。
 
 分镜按剧本顺序逐行排列，文本节点放在其下游节点左侧，保留已有用户布局。移动单个节点用它的返回路径写入 `x`、`y`；多节点联动使用一次 Write 提交 `production/canvas` 的 `positions`。空间位置不决定时间线顺序。
 

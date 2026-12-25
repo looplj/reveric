@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_scene/scene.dart';
@@ -15,6 +16,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/models/director/prop_catalog.dart';
 import 'package:reveric/shared/services/director/commands.dart';
+import 'package:reveric/shared/services/director/background_image.dart';
 import 'package:reveric/shared/services/director/prop_models.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
 import 'package:reveric/shared/services/director/scene_builder.dart';
@@ -24,6 +26,124 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
   tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
+  testWidgets(
+    'prop material overrides preserve sibling instances and survive PNG export',
+    (tester) async {
+      await tester.runAsync(() async {
+        final temp = await Directory.systemTemp.createTemp('director_surface_');
+        final store = BackgroundImageOrchestrator(support: temp);
+        final renderer = DirectorRenderer(backgrounds: store);
+        final history = CommandHistory(DirectorDocument.blank('Materials'));
+        try {
+          history.addObject('prop.cube.v1', 'Tinted');
+          history.addObject('prop.cube.v1', 'Plain');
+          final plain = history.document.mutate((j) {
+            j['objects'][0]['color'] = '#FFFFFF';
+            j['objects'][1]['position'] = [1.5, 0, 0];
+            j['output'] = {
+              'width': 640,
+              'height': 360,
+              'aspect_mode': 'auto',
+              'background': '#8080FF',
+            };
+          });
+          final original = await renderer.capture(
+            plain,
+            0,
+            plain.defaultCameraId,
+          );
+          final digest = await store.importImage(
+            pick: () async => XFile.fromData(original, path: '纹理.png'),
+          );
+          expect(digest, isNotNull);
+          final textured = plain.mutate((j) {
+            j['objects'][0]['material'] = {
+              'base_color_map': digest,
+              'normal_map': digest,
+              'metallic': .28,
+              'roughness': .51,
+            };
+          });
+          expect(
+            SceneBuilder.layoutOf(plain),
+            isNot(SceneBuilder.layoutOf(textured)),
+          );
+          final loaded = await PropModels.load(textured, images: store);
+          final builder = SceneBuilder(textured, props: loaded);
+          try {
+            builder.apply(textured, 0, textured.defaultCameraId);
+            final first = builder
+                .roots
+                .values
+                .first
+                .meshNodes
+                .first
+                .mesh!
+                .primitives
+                .first;
+            final second = builder
+                .roots
+                .values
+                .last
+                .meshNodes
+                .first
+                .mesh!
+                .primitives
+                .first;
+            final material = first.material as PhysicallyBasedMaterial;
+            expect(material.metallicFactor, closeTo(.28, 1e-5));
+            expect(material.roughnessFactor, closeTo(.51, 1e-5));
+            expect(material.baseColorTexture, isNotNull);
+            expect(material.normalTexture, isNotNull);
+            expect(
+              (second.material as PhysicallyBasedMaterial).baseColorTexture,
+              isNull,
+            );
+            final uv = first.geometry.extractMeshData().texCoords!;
+            expect(uv.toSet().length, greaterThan(1));
+            final edited = textured.mutate((j) {
+              j['objects'][0]['material']['metallic'] = .78;
+            });
+            expect(
+              SceneBuilder.layoutOf(edited),
+              SceneBuilder.layoutOf(textured),
+            );
+            builder.apply(edited, 0, edited.defaultCameraId);
+            expect(
+              (first.material as PhysicallyBasedMaterial).metallicFactor,
+              closeTo(.78, 1e-5),
+            );
+            expect(material.metallicFactor, closeTo(.28, 1e-5));
+            expect(
+              (first.material as PhysicallyBasedMaterial).baseColorTexture,
+              same(material.baseColorTexture),
+            );
+          } finally {
+            builder.dispose();
+          }
+          final png = await renderer.capture(
+            textured,
+            0,
+            textured.defaultCameraId,
+          );
+          expect(listEquals(original, png), isFalse);
+          final missing = textured.mutate((j) {
+            j['objects'][0]['material']['normal_map'] = 'f' * 64;
+          });
+          await expectLater(
+            renderer.capture(missing, 0, missing.defaultCameraId),
+            throwsA(isA<PropTextureUnavailable>()),
+          );
+        } finally {
+          renderer.dispose();
+          history.dispose();
+          await temp.delete(recursive: true);
+        }
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
   testWidgets(
     'builtin GLB props load at meter scale and render',
     (tester) async {

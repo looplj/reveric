@@ -5,6 +5,8 @@
 //   lib/shared/services/ai/media/editing.dart
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/services/image_library_service.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:drift/native.dart';
@@ -321,6 +323,97 @@ void main() {
       },
     );
   }
+
+  test(
+    'director uses authorized image assets for reversible instance overrides',
+    () async {
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await RevericPaths.initialize();
+      for (final owner in ['work', 'other']) {
+        final path = 'file_workspaces/$owner/images/metal.png';
+        final file = File(canvas.library.resolvePath(path));
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(
+          img.encodePng(img.Image(width: 16, height: 16)),
+        );
+        await app.assetDao.insertAsset(
+          AssetsCompanion.insert(
+            id: 'tex_$owner',
+            type: 'image',
+            purpose: 'production',
+            novelId: Value(owner),
+            path: Value(path),
+            content: const Value(ImageAssetContent(mimeType: 'image/png')),
+          ),
+        );
+      }
+      Future<Map<String, dynamic>> texture(String id) =>
+          run('stagings', 'import-texture', {'asset_id': id});
+      expect((await texture('tex_other'))['error_code'], 'not_found');
+      final imported = await texture('tex_work');
+      expect(imported['ok'], true, reason: '$imported');
+      final digest = imported['digest'];
+      expect(digest, matches(RegExp(r'^[a-f0-9]{64}$')));
+      final stage = await run('stagings', 'create', {'title': 'Metal'});
+      final id = stage['id'];
+      final applied = await run('stagings', 'apply', {
+        'staging_id': id,
+        'edits': [
+          {
+            'op': 'create',
+            'collection': 'objects',
+            'data': {
+              'kind': 'prop',
+              'name': 'Plate',
+              'geometry_key': 'prop.cube.v1',
+              'position': [0, 0, 0],
+              'rotation': [0, 0, 0, 1],
+              'scale': [1, 1, 1],
+              'color': '#FFFFFF',
+              'pose': 'none',
+              'visible': true,
+              'pivot_m': [.5, 0, 0],
+              'material': {
+                'base_color_map': digest,
+                'metallic': 1,
+                'roughness': .3,
+              },
+            },
+          },
+        ],
+      });
+      expect(applied['ok'], true, reason: '$applied');
+      final obj = applied['edit_results'].single['id'];
+      Future<Map<String, dynamic>> edit(Map<String, dynamic> material) =>
+          run('stagings', 'apply', {
+            'staging_id': id,
+            'edits': [
+              {
+                'collection': 'objects',
+                'op': 'write',
+                'id': obj,
+                'data': {'material': material},
+              },
+            ],
+          });
+      final invalid = await edit({'normal_map': 'a' * 64});
+      expect(invalid['ok'], false);
+      expect(invalid['error'], contains('material_unavailable'));
+      final snapshot = await run('stagings', 'read', {
+        'staging_id': id,
+        'view': 'full',
+      });
+      expect(
+        snapshot['document']['objects'].single['material']['base_color_map'],
+        digest,
+      );
+      expect((await edit({}))['ok'], true);
+    },
+  );
 
   test(
     'assets resolve-path returns only visible, existing media files',
@@ -1588,7 +1681,7 @@ void main() {
   );
 
   test(
-    'canvas Run help and invalid subcommands route to the canvas skill',
+    'canvas Run help and invalid subcommands route to the owning skill',
     () async {
       for (final command in ['production', 'styles', 'stagings']) {
         for (final result in [
@@ -1596,7 +1689,10 @@ void main() {
           await run(command, '', {}),
           await run(command, 'unknown', {}),
         ]) {
-          expect(result['output'], contains('画布作品工具'));
+          expect(
+            result['output'],
+            contains(command == 'stagings' ? '导演台' : '画布作品工具'),
+          );
           expect(result['output'], isNot(contains('剧本工具使用规范')));
         }
       }
@@ -1614,7 +1710,7 @@ void main() {
     () async {
       final unknown = await run('stagings', 'not-a-staging-action', {});
       expect(unknown['output'], contains('unknown stagings command'));
-      expect(unknown['output'], contains('画布作品工具'));
+      expect(unknown['output'], contains('导演台'));
       expect(unknown['output'], isNot(contains('剧本工具使用规范')));
       expect((await run('stagings', 'list', {}))['ok'], true);
       expect(
