@@ -304,5 +304,13 @@
   "tool.run_ffmpeg": "Media processing",
   "tool.run_ffmpeg_capabilities": "View media capabilities",
   "tool.run_ffmpeg_probe": "Inspect media",
-  "tool.run_ffmpeg_execute": "Process media"
+  "tool.run_ffmpeg_execute": "Process media",
+  "tool.run_compose": "Video compose",
+  "tool.run_compose_spec": "Read compose API spec",
+  "tool.run_compose_list": "List compose scripts",
+  "tool.run_compose_read": "Read compose script",
+  "tool.run_compose_write": "Save compose script",
+  "tool.run_compose_frames": "Inspect compose frames",
+  "tool.run_compose_preview": "Render compose preview",
+  "tool.run_compose_export": "Export composed video"
 }

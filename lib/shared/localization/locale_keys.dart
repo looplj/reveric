@@ -6268,6 +6268,14 @@ abstract final class LocaleKeys {
   static const toolRunFfmpegCapabilities = 'tool.run_ffmpeg_capabilities';
   static const toolRunFfmpegProbe = 'tool.run_ffmpeg_probe';
   static const toolRunFfmpegExecute = 'tool.run_ffmpeg_execute';
+  static const toolRunCompose = 'tool.run_compose';
+  static const toolRunComposeSpec = 'tool.run_compose_spec';
+  static const toolRunComposeList = 'tool.run_compose_list';
+  static const toolRunComposeRead = 'tool.run_compose_read';
+  static const toolRunComposeWrite = 'tool.run_compose_write';
+  static const toolRunComposeFrames = 'tool.run_compose_frames';
+  static const toolRunComposePreview = 'tool.run_compose_preview';
+  static const toolRunComposeExport = 'tool.run_compose_export';
 
   // ── workspace ────────────────────────────────────────
   static const workspaceAddChapter = 'workspace.add_chapter';

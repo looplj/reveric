@@ -1,0 +1,312 @@
+// 职责: 验证代码合成引擎的 JS 沙箱求值、样条曲线、DrawList 校验、脚本版本库、音频合成与重拍检测。
+// 关联文件:
+//   lib/shared/services/compose/js_runtime.dart
+//   lib/shared/services/compose/library.dart
+//   lib/shared/services/compose/audio_mixer.dart
+//   lib/shared/services/compose/spec.dart
+//   lib/shared/services/production/audio_inspection.dart
+// 遵循的 Rules: .agents/rules/testing.md
+
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:fjs/fjs.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/services/compose/audio_mixer.dart';
+import 'package:reveric/shared/services/compose/draw_list.dart';
+import 'package:reveric/shared/services/compose/js_runtime.dart';
+import 'package:reveric/shared/services/compose/library.dart';
+import 'package:reveric/shared/services/compose/spec.dart';
+import 'package:reveric/shared/services/production/audio_inspection.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final fjsLibPath = _findNativeFjsLibrary();
+  setUpAll(() async {
+    if (fjsLibPath != null) {
+      await LibFjs.init(externalLibrary: ExternalLibrary.open(fjsLibPath));
+    }
+  });
+
+  group('composeSpec', () {
+    test('returns core and topic documentation and rejects unknown topic', () {
+      final core = composeSpec(null);
+      expect(core['ok'], isTrue);
+      expect(core['topic'], 'core');
+      expect((core['spec'] as String), contains('compose({'));
+
+      for (final topic in const ['drawing', 'motion', 'shaders', 'audio', 'examples']) {
+        final doc = composeSpec(topic);
+        expect(doc['ok'], isTrue);
+        expect((doc['spec'] as String).isNotEmpty, isTrue);
+      }
+
+      expect(() => composeSpec('nonexistent'), throwsFormatException);
+    });
+  });
+
+  group('ComposeJsSession & prelude', () {
+    test('evaluates splines, draw ops, media requests and audio plan', () async {
+      const script = r'''
+        const cam = pchip([[0, 100], [10, 200], [20, 200], [30, 50]]);
+        const speed = hermiteSpline([[0, 0, 1], [10, 15, 2]]);
+        const smooth = cubicSpline([[0, 10], [5, 20], [10, 15]]);
+        compose({
+          config: {
+            width: 1080,
+            height: 1920,
+            fps: 48,
+            durationFrames: 48,
+            sources: {
+              film: { path: "film.mp4" },
+            },
+          },
+          renderFrame(ctx, frame, t) {
+            ctx.ambientBg({ grain: 0.004 });
+            ctx.drawVideo("film", speed(frame) / 24, {
+              srcRect: [cam(frame), 0, 600, 1080],
+              dstRect: [0, 0, 1080, 1920],
+              effects: [{ type: 'colorGrade', sCurve: 0.02, sharpen: 0.14 }],
+            });
+            ctx.splitTitle("姿势要帅", {
+              cx: 540,
+              cy: 945,
+              fontSize: 164,
+              splitOffset: smooth(Math.min(frame, 10)),
+            });
+            ctx.energySlash({ glintX: t, strength: 1.0, cut: 0.5, sparkTime: frame });
+          },
+          renderAudio(audio) {
+            audio.addTap(0.1, { gain: 0.2, pitchHz: 520 });
+            audio.addSubImpact(0.5, { gain: 0.35, freqHz: 54 });
+            audio.setLimiter({ drive: 1.2, ceiling: 0.95 });
+          },
+        });
+      ''';
+
+      final session = await ComposeJsSession.open(script);
+      try {
+        expect(session.config.width, 1080);
+        expect(session.config.height, 1920);
+        expect(session.config.fps, 48);
+        expect(session.config.durationFrames, 48);
+        expect(session.config.sources['film']?.path, 'film.mp4');
+
+        final plans = await session.evaluateFrames([0, 5, 10]);
+        expect(plans.length, 3);
+        expect(plans.first.ops.map((o) => o['op']), [
+          'ambientBg',
+          'drawVideo',
+          'splitTitle',
+          'energySlash',
+        ]);
+        // Monotone PCHIP flat plateau stays bounded
+        final src0 = plans[0].ops[1]['srcRect'] as List;
+        final src10 = plans[2].ops[1]['srcRect'] as List;
+        expect((src0[0] as num).toDouble(), closeTo(100, 1e-6));
+        expect((src10[0] as num).toDouble(), closeTo(200, 1e-6));
+
+        final requests = collectFrameMediaRequests(plans);
+        expect(requests.keys, ['film']);
+        expect(requests['film']!.length, 3);
+
+        final audio = await session.evaluateAudio();
+        expect(audio.events.length, 2);
+        expect(audio.limiterDrive, closeTo(1.2, 1e-6));
+        expect(audio.limiterCeiling, closeTo(0.95, 1e-6));
+      } finally {
+        await session.close();
+      }
+    });
+
+    test('rejects invalid dimensions, non-finite numbers and unknown ops', () async {
+      await expectLater(
+        ComposeJsSession.open('''
+          compose({
+            config: { width: 1081, height: 1920, fps: 48, durationFrames: 10 },
+            renderFrame(ctx) {},
+          });
+        '''),
+        throwsA(isA<ComposeException>().having((e) => e.code, 'code', 'invalid_script')),
+      );
+
+      final nanSession = await ComposeJsSession.open('''
+        compose({
+          config: { width: 320, height: 320, fps: 24, durationFrames: 10 },
+          renderFrame(ctx) {
+            ctx.fillRRect([0, 0, 1 / 0, 100], 8, "#FFFFFF");
+          },
+        });
+      ''');
+      try {
+        await expectLater(
+          nanSession.evaluateFrames([0]),
+          throwsA(isA<ComposeException>()),
+        );
+      } finally {
+        await nanSession.close();
+      }
+    });
+  });
+
+  group('ComposeLibrary', () {
+    test('persists revisions, enforces optimistic locking and paginates', () async {
+      final root = await Directory.systemTemp.createTemp('compose_lib_test_');
+      try {
+        final lib = ComposeLibrary('work_alpha', support: root);
+        const cfg = ComposeConfig(
+          width: 1080,
+          height: 1920,
+          fps: 48,
+          durationFrames: 120,
+          sources: {},
+        );
+        final v1 = await lib.publish(
+          composeId: null,
+          expectedRevision: null,
+          name: 'Intro Edit',
+          source: 'compose({config:{width:1080,height:1920,fps:48,durationFrames:120},renderFrame(){}});',
+          config: cfg,
+          diagnostics: const {'first_frame_ops': 0},
+        );
+        final id = v1['compose_id'] as String;
+        expect(v1['revision'], 1);
+
+        final v2 = await lib.publish(
+          composeId: id,
+          expectedRevision: 1,
+          name: 'Intro Edit v2',
+          source: 'compose({config:{width:1080,height:1920,fps:48,durationFrames:120},renderFrame(c){c.clear("#000");}});',
+          config: cfg,
+          diagnostics: const {'first_frame_ops': 1},
+        );
+        expect(v2['revision'], 2);
+
+        // Stale expected_revision must conflict
+        await expectLater(
+          lib.publish(
+            composeId: id,
+            expectedRevision: 1,
+            name: 'Stale',
+            source: 'stale',
+            config: cfg,
+            diagnostics: const {},
+          ),
+          throwsA(isA<ComposeException>().having((e) => e.code, 'code', 'conflict')),
+        );
+
+        final listed = await lib.list();
+        expect(listed['total'], 1);
+        final latest = await lib.read(id);
+        expect(latest['revision'], 2);
+        expect(latest['name'], 'Intro Edit v2');
+        final rev1 = await lib.read(id, revision: 1);
+        expect(rev1['name'], 'Intro Edit');
+      } finally {
+        await root.delete(recursive: true);
+      }
+    });
+  });
+
+  group('ComposeAudioMixer (pure Dart SFX & crossfade)', () {
+    test('synthesizes tap, sweep, subImpact, sparkle with limiter and cut', () async {
+      final tempDir = await Directory.systemTemp.createTemp('compose_audio_test_');
+      try {
+        final mixer = ComposeAudioMixer(
+          runner: FfmpegRunner(),
+          sources: const {},
+          tempDir: tempDir,
+        );
+        const plan = ComposeAudioPlan(
+          events: [
+            {'kind': 'tap', 'atSec': 0.05, 'gain': 0.25, 'pitchHz': 500},
+            {'kind': 'sweep', 'atSec': 0.15, 'durationSec': 0.25, 'gain': 0.12},
+            {'kind': 'subImpact', 'atSec': 0.4, 'gain': 0.4, 'freqHz': 54},
+            {'kind': 'sparkle', 'atSec': 0.55, 'durationSec': 0.05, 'gain': 0.1},
+          ],
+          limiterDrive: 1.23,
+          limiterCeiling: 0.948,
+        );
+        final out = await mixer.render(
+          plan,
+          durationSec: 1.0,
+          cancellation: MediaCancellation(),
+        );
+        expect(out, isNotNull);
+        final bytes = await out!.readAsBytes();
+        expect(bytes.length, composeAudioSampleRate * 2 * 4);
+        final view = ByteData.sublistView(bytes);
+        var maxAbs = 0.0;
+        for (var i = 0; i < composeAudioSampleRate * 2; i++) {
+          final v = view.getFloat32(i * 4, Endian.little);
+          expect(v.isFinite, isTrue);
+          if (v.abs() > maxAbs) {
+            maxAbs = v.abs();
+          }
+        }
+        expect(maxAbs, greaterThan(0.15));
+        expect(maxAbs, lessThanOrEqualTo(0.95));
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+  });
+
+  group('InspectionAudio beat peak detection', () {
+    test('detects sharp rhythmic onset peaks in beat_peaks_ms', () {
+      const sr = 48000;
+      const samples = sr * 2; // 2 seconds
+      final pcm = ByteData(samples * 8);
+      // Place two sharp drum impulses at 400ms and 1200ms
+      for (final hitMs in const [400, 1200]) {
+        final start = hitMs * 48;
+        for (var i = 0; i < 48 * 40; i++) {
+          final env = math.exp(-i / (48 * 10));
+          final v = math.sin(2 * math.pi * 120 * i / sr) * env * 0.85;
+          pcm.setFloat32((start + i) * 8, v, Endian.little);
+          pcm.setFloat32((start + i) * 8 + 4, v, Endian.little);
+        }
+      }
+      final result = InspectionAudio(pcm.buffer.asUint8List()).levels(
+        origin: 0,
+        samplesPerUnit: 48,
+        window: 100,
+        unit: 'ms',
+      );
+      final peaks = (result['beat_peaks_ms'] as List).cast<Map<String, dynamic>>();
+      expect(peaks.length, greaterThanOrEqualTo(2));
+      expect(peaks.any((p) => ((p['at'] as int) - 400).abs() <= 25), isTrue);
+      expect(peaks.any((p) => ((p['at'] as int) - 1200).abs() <= 25), isTrue);
+    });
+  });
+}
+
+String? _findNativeFjsLibrary() {
+  final env = Platform.environment['FJS_PROBE_LIBRARY'];
+  if (env != null && env.isNotEmpty && File(env).existsSync()) {
+    return env;
+  }
+  if (!Platform.isMacOS) {
+    return null;
+  }
+  final isArm = Platform.version.toLowerCase().contains('arm64');
+  final candidates = isArm
+      ? const [
+          'third/fjs/build/darwin-xcframework/rust/aarch64-apple-darwin/release/libfjs.dylib',
+          'third/fjs/build/darwin-xcframework/rust/x86_64-apple-darwin/release/libfjs.dylib',
+        ]
+      : const [
+          'third/fjs/build/darwin-xcframework/rust/x86_64-apple-darwin/release/libfjs.dylib',
+          'third/fjs/build/darwin-xcframework/rust/aarch64-apple-darwin/release/libfjs.dylib',
+        ];
+  for (final candidate in candidates) {
+    if (File(candidate).existsSync()) {
+      return File(candidate).absolute.path;
+    }
+  }
+  return null;
+}

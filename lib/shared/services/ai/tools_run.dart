@@ -188,6 +188,7 @@ Map<String, dynamic> _normalizeRunIds(
     ('assets', != 'list') => ('id', 'asset_id'),
     ('editing', 'cleanup') => ('run_id', 'id'),
     ('editing', != 'list' && != 'create') => ('editing_id', 'id'),
+    ('compose', != 'list' && != 'spec') => ('compose_id', 'id'),
     ('styles', 'read' || 'update') => ('style_id', 'id'),
     ('production', 'generate-image' || 'generate-video' || 'generate-audio') =>
       ('clip_id', 'id'),
@@ -521,6 +522,30 @@ mixin _AiToolManagerRunMixin
       },
       (spec, options, _) => _runEditingCommand(spec.subcommand, options),
     ),
+    'compose': _RunCommandDefinition(
+      codemode: const {
+        'spec': _RunCodemodeAccess.read(),
+        'list': _RunCodemodeAccess.read(),
+        'read': _RunCodemodeAccess.read(),
+        'write': _RunCodemodeAccess.write(),
+        'preview': _RunCodemodeAccess.write(),
+        'export': _RunCodemodeAccess.write(),
+        'frames': _RunCodemodeAccess.denied(
+          'Compose frame images must be viewed through a direct Run call.',
+        ),
+      },
+      media: true,
+      subcommands: const {
+        'spec': RunPermission.none(),
+        'list': RunPermission.none(),
+        'read': RunPermission.none(),
+        'write': RunPermission.none(),
+        'frames': RunPermission.none(),
+        'preview': RunPermission.none(),
+        'export': RunPermission.none(),
+      },
+      (spec, options, _) => _runComposeCommand(spec.subcommand, options),
+    ),
     'characters': _RunCommandDefinition(
       codemode: const {
         'generate-avatar': _RunCodemodeAccess.write(),
@@ -800,6 +825,7 @@ mixin _AiToolManagerRunMixin
         timeline && action == 'visualize_audio';
     final visual =
         command == 'images' && action == 'view' ||
+        command == 'compose' && action == 'frames' ||
         command == 'videos' &&
             const {'frames', 'watch', 'visualize'}.contains(action);
     if ((chart || visual) && !supportsImageInput) {
@@ -2628,6 +2654,7 @@ const _operationRunCommands = {
   'stagings',
   'styles',
   'editing',
+  'compose',
   'production',
   'ffmpeg',
 };
@@ -2644,6 +2671,7 @@ String _operationHelpLines(String contentKind) =>
   stagings        Read and edit staging documents, build procedural 3D models, import textures, inspect frames, render HD stills/video and refresh previews. Load AgentSkill "${bundledControlSkillForRun('stagings', contentKind: contentKind)}".
   styles          Query visual styles; create and edit custom styles. Load AgentSkill "${bundledControlSkillForRun('styles', contentKind: contentKind)}".
   editing         Read and edit shared timelines, undo, preview and clean up previews. Load AgentSkill "${bundledControlRunCommandToCallName['editing']}".
+  compose         Author code-driven motion graphics, speed ramps, shaders and audio mixes. Load AgentSkill "${bundledControlRunCommandToCallName['compose']}".
   production      Generate saved clips or derive media from production nodes. Load AgentSkill "${bundledControlSkillForRun('production', contentKind: contentKind)}".
   ffmpeg          Inspect or process local media with explicit input/output arguments. Load AgentSkill "${bundledControlRunCommandToCallName['ffmpeg']}".
 ''';

@@ -181,6 +181,12 @@ dependency_overrides:
 flutter:
   shaders:
     - shaders/equirect_view.frag
+    - shaders/compose/ambient_bg.frag
+    - shaders/compose/film_grade.frag
+    - shaders/compose/motion_blur.frag
+    - shaders/compose/energy_slash.frag
+    - shaders/compose/luma_key.frag
+    - shaders/compose/chromatic_glitch.frag
   config:
     enable-windowing: true
 

@@ -63,6 +63,15 @@ const _commands = <String, List<String>>{
     'visualize_audio',
     'listen_audio',
   ],
+  'compose': [
+    'spec',
+    'list',
+    'read',
+    'write',
+    'frames',
+    'preview',
+    'export',
+  ],
   'ffmpeg': ['capabilities', 'probe', 'execute'],
   'agent-skills': [
     'list',

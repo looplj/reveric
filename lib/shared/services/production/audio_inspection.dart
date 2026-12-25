@@ -62,7 +62,75 @@ class InspectionAudio {
       'windows': windows,
       'silence_peak_dbfs': -60,
       'silence_ranges': quiet,
+      'beat_peaks_$unit': _beatPeaks(
+        origin: origin,
+        samplesPerUnit: samplesPerUnit,
+      ),
     };
+  }
+
+  /// 基于 10ms 能量一阶差分（half-wave rectified onset flux）检测局部重拍峰值。
+  List<Map<String, dynamic>> _beatPeaks({
+    required int origin,
+    required int samplesPerUnit,
+  }) {
+    final hop = math.max(1, samplesPerUnit * 10); // ~10ms hop at 48kHz
+    final frameCount = samples ~/ hop;
+    if (frameCount < 4) {
+      return const [];
+    }
+    final energy = Float64List(frameCount);
+    for (var i = 0; i < frameCount; i++) {
+      final start = i * hop;
+      final end = start + hop;
+      var sum = 0.0;
+      for (var s = start; s < end; s++) {
+        final l = data.getFloat32(s * 8, Endian.little);
+        final r = data.getFloat32(s * 8 + 4, Endian.little);
+        final m = (l + r) * 0.5;
+        sum += m * m;
+      }
+      energy[i] = math.sqrt(sum / hop);
+    }
+    final flux = Float64List(frameCount);
+    var maxFlux = 0.0;
+    for (var i = 1; i < frameCount; i++) {
+      final diff = energy[i] - energy[i - 1];
+      if (diff > 0) {
+        flux[i] = diff;
+        if (diff > maxFlux) {
+          maxFlux = diff;
+        }
+      }
+    }
+    if (maxFlux <= 1e-4) {
+      return const [];
+    }
+    // 最小间隔 ~160ms（16 帧），阈值取局部均值 + 18% 最大通量
+    const minDistance = 16;
+    final threshold = maxFlux * 0.18;
+    final peaks = <Map<String, dynamic>>[];
+    var lastPeak = -minDistance;
+    for (var i = 1; i < frameCount - 1; i++) {
+      final v = flux[i];
+      if (v < threshold || v < flux[i - 1] || v < flux[i + 1]) {
+        continue;
+      }
+      if (i - lastPeak < minDistance) {
+        if (peaks.isNotEmpty &&
+            v > (peaks.last['strength'] as double) * maxFlux) {
+          peaks.removeLast();
+        } else {
+          continue;
+        }
+      }
+      lastPeak = i;
+      peaks.add({
+        'at': origin + (i * hop) ~/ samplesPerUnit,
+        'strength': ((v / maxFlux) * 1000).round() / 1000,
+      });
+    }
+    return peaks;
   }
 
   static double? _db(double amplitude) => amplitude == 0

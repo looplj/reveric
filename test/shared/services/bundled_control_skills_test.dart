@@ -815,6 +815,7 @@ void main() {
           'references/media.md',
           'references/ffmpeg.md',
           'references/editing.md',
+          'references/compose.md',
           'references/operations.md',
         ]),
       );
