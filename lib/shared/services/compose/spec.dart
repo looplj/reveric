@@ -54,6 +54,10 @@ compose({
 });
 ```
 
+Frame callbacks must be synchronous and deterministic. Use frame/t or seeded rng, never mutable counters. Uncached source metadata or text layout can restart the current frame. Plan static curves outside renderFrame.
+- Use `Run compose validate` with `frames` or `all_frames:true` to check a draft before saving. Validation checks frame plans and audio, not rendered pixels.
+- `patch` applies unique, non-overlapping `edits:[{old_text,new_text}]` against `compose_id` + `expected_revision`. `preview` accepts `start_sec` and `end_sec` on the original timeline.
+
 Limits:
 - Source size <= 256 KiB; width/height even integers in 160..3840; fps in 12..60; durationFrames in 1..3600; <= 1024 draw ops/frame.
 - No network, filesystem, or DOM access inside the script.
@@ -88,10 +92,15 @@ All coordinates are in logical output canvas pixels (origin top-left).
   - `{ type: 'radial', center: [cx,cy], radius: r, colors: [...], stops?: [...], units?: 'userSpace'|'bounds' }`
   - `{ type: 'sweep', center: [cx,cy], startAngle, endAngle, colors: [...], stops?: [...], units?: 'userSpace'|'bounds' }`
 
+## Grouping and cameras
+- `ctx.layer({position:[x,y],anchor:[ax,ay],scale,rotation,mask,inverseMask,opacity,blur,colorMatrix,blendMode,effects}, c => {...})` automatically restores state. All options optional. Scale is a number or [sx,sy], rotation radians, anchor in local pixels, position in parent pixels. Masks are SVG paths in the local space.
+- `ctx.camera({focus:[x,y],zoom,rotation,center}, draw)` puts the focus point at center (default canvas center). Animate focus to follow a subject.
+- `ctx.cached('name', draw)` replays static drawing instructions (32 groups per session). Keep all inputs immutable. Include changing inputs in the key or animate the enclosing layer.
+
 ## Shapes, SVG Paths & Batch GPU Primitives
 - `ctx.drawRect(rect, opts)` / `ctx.fillRect(rect, color, opts)` / `ctx.strokeRect(rect, color, strokeWidth, opts)`
-- `ctx.drawRRect(rect, radiusOrRadii, opts)` / `ctx.fillRRect(...)` / `ctx.strokeRRect(...)`
-- `ctx.drawOval(cx, cy, rx, ry, opts)` / `ctx.fillOval(...)` / `ctx.strokeOval(...)`
+- `ctx.drawRRect(rect, radiusOrRadii, opts)` / `ctx.fillRRect(rect, radiusOrRadii, color, opts)` / `ctx.strokeRRect(rect, radiusOrRadii, color, strokeWidth, opts)`
+- `ctx.drawOval(cx, cy, rx, ry, opts)` / `ctx.fillOval(cx, cy, rx, ry, color, opts)` / `ctx.strokeOval(cx, cy, rx, ry, color, strokeWidth, opts)`
 - `ctx.drawLine(x1, y1, x2, y2, color, strokeWidth, opts)`
 - `ctx.drawPath(svgPathStringOrCommands, { trimStart, trimEnd, fillType, ...paintOpts })`
   - Full SVG path grammar `M/m/L/l/H/h/V/v/Q/q/T/t/C/c/S/s/A/a/Z/z` + `trimStart`/`trimEnd` (0..1) for path draw-on animations!
@@ -99,13 +108,19 @@ All coordinates are in logical output canvas pixels (origin top-left).
   - Pack up to 4096 particles into a flat `Float32Array`. Set `stride` to 3 for circles (x, y, r) or 4 for lines (x1, y1, x2, y2) and rectangles (x, y, w, h). Append RGBA values in 0..1 to each record for stride 7 or 8.
   - `ctx.drawParticles({ kind: 'circle', items: new Float32Array([10,20,3, 40,50,6]), stride: 3 })` draws two circles.
 - `ctx.drawVertices({ mode: 'triangles'|'triangleStrip'|'triangleFan', positions: [x0,y0,...], colors?: [...], indices?: [...], color?, gradient?, opacity?, blendMode? })`
+  - Mesh positions are flat XY pairs (3..65536 vertices). Use Float32Array for coordinates, Uint16Array for indices, Uint32Array for ARGB colors.
+- `ctx.drawAtlas(imageKey, {rects, transforms, colors?, opacity?, blendMode?})`: up to 4096 sprites, flat [x,y,width,height,...] source rectangles and [scale*cos(a),scale*sin(a),tx,ty,...] transforms; optional one ARGB tint per sprite. Same typed arrays as meshes.
 
 ## Rich Text
 - `ctx.drawText(textOrSpans, { x, y, maxWidth, maxLines, ellipsis, fontSize, fontFamily, weight, italic, color, gradient, strokeColor, strokeGradient, strokeWidth, shadow, align, anchorX, anchorY, maxChars, lineHeight, letterSpacing, opacity, blendMode, blur, colorMatrix })`
   - `textOrSpans` can be a `String` OR an array of rich spans: `[{ text, color?, fontSize?, weight?, fontFamily?, italic?, letterSpacing?, backgroundColor? }, ...]`.
   - Use `gradient: { ..., units: 'bounds' }` to align gradients directly to the measured text box!
 
+- `const box = ctx.layoutText(text, opts)` uses drawText font, alignment and wrapping options on a plain string (up to 4096 UTF-16 units). Returns width, height, lines, truncated, glyphs, `caretAt(i)` → [x,y,height], `boundsOf(start,end)` → [x,y,w,h]. Coordinates relative to paragraph top left; UTF-16 indices, end exclusive. Reuse a style and measure whole lines together.
+
 ## Media & Procedural Shaders
+- `const src = ctx.source('phone')` exposes width, height, fps, duration (seconds), isImage. `src.at(sec)` or `src.freeze(sec)` samples a fixed frame. `.crop(x,y,w,h)` uses absolute source pixels.
+- `ctx.draw(src.at(19).crop(46,354,760,424), {center:[540,960], width:938, radius:32})` derives the missing dimension from the crop aspect ratio and returns the destination rectangle. Alternatively supply dstRect; fit is stretch, contain, or cover. For cover, animate focus:[u,v] in normalized crop coordinates to reframe. Supports normal media paint options.
 - `ctx.drawVideo(sourceKey, timeSec, { srcRect, dstRect, radius, opacity, blendMode, blur, colorMatrix, border: { color, width }, effects: [...] })`
 - `ctx.drawImage(sourceKey, { srcRect, dstRect, radius, opacity, blendMode, blur, colorMatrix, border, effects })`
 - `ctx.drawShader(shaderName, { rect?, opacity?, blendMode?, params: {...} })`
@@ -119,11 +134,14 @@ Built 100% on Layer 1 primitives. You can use these directly or build your own c
 - `std.glow(ctx, cx, cy, w, h, { radius, blur, color, opacity, blendMode })`
 - `std.rimLight(ctx, rect, radius, { centerX, spread, color, width, opacity })`
 - `std.tapRipple(ctx, cx, cy, progress, { minRadius, maxRadius, fillColor, strokeColor, strokeWidth })`
-- `std.splitTitle(ctx, text, { cx, cy, fontSize, fontFamily, weight, color, strokeWidth, slope, splitOffset, sheenProgress, sheenStrength, shadowStrength, opacity })`
+- `std.splitTitle(ctx, text, { cx, cy, fontSize, fontFamily, weight, color, strokeWidth, slope, splitOffset, sheenProgress, sheenStrength, shadowStrength, shadowColor, opacity })`
+  - shadowStrength is a number in 0..1. shadowColor is #RRGGBB.
 - `std.energySlash(ctx, { glintX, slope, centerY, strength, cut, haloColor, coreColor, flashColor, seed, sparkTime, sparkCount, sparkColor })`
+- `std.typewriter(ctx, lines, charCount, { x, y, fontSize, lineStep, weight, color, colors, showCursor, cursorColor, cursorGap })`
 - `std.cameraShake(ctx, frame, { intensity, decay, rotation, seed }, fn)`
 - `std.progressRing(ctx, cx, cy, radius, progress, { strokeWidth, color, gradient, trackColor, label, fontSize })`
 - `std.cardFlip3D(ctx, cx, cy, progress, renderFront, renderBack, { perspective })`
+- `std.karaokeText(ctx, text, progress, { x, y, fontSize, baseColor, activeColor, weight, anchorX, anchorY })`
 - `std.barChart(ctx, rect, [{ label, value, color }], progress, { gap, radius, stagger, maxValue })`
 - `std.calloutZoom(ctx, sourceKey, timeSec, { srcRect, dstRect, radius, border, shadow, effects })`
 ''',
@@ -134,6 +152,9 @@ Built-in globals (no imports needed):
 - Easings: `easeInCubic`, `easeOutCubic`, `easeInOutCubic`, `easeOutQuart`, `easeInOutQuart`, `easeOutExpo`, `easeOutBack`, `easeOutBounce`
 - `interpolate(value, inputRange, outputRange, { extrapolateLeft, extrapolateRight, extrapolate, easing })`
 - `spring({ frame, fps=48, from=0, to=1, delay=0, config: { mass=1, stiffness=180, damping=18, overshootClamping=false } })`
+- `const zoom = keyframes([[0,1],[0.5,1.4],[1,1]], {easing:'smooth'})` compiles once; call zoom(t) or ctx.keyframes(zoom). Inline `ctx.keyframes(points, {unit:'frames', easing:'pchip'})` uses frame numbers. Default seconds. Increasing times; clamped endpoints. Easing accepts linear, smooth, spring (config as above), pchip, spline or a function.
+- `ctx.timeline([{durationInFrames:48,draw:(frame,t,p)=>{...}}, ...])` sequences entries. Explicit from overrides start. `ctx.parallel(entries)` starts together; `ctx.stagger(delayFrames, entries)` offsets successive starts. Times passed to draw are local.
+- `const ramp = timeMap([[0,0],[1,0.7],[2,2]], {interpolation:'pchip'})` compiles one shared mapping. Use ramp.at(t-startSec) in drawVideo and timeMap:ramp, atSec:startSec in addClip; out-of-range times clamp to endpoints.
 - `interp(x, xs, ys)` — piecewise linear interpolation
 - `pchip(points)` — Fritsch-Carlson monotone cubic PCHIP interpolator over `[[x, y], ...]`
 - `cubicSpline(points)` — clamped cubic spline over `[[x, y], ...]`
@@ -167,7 +188,7 @@ All audio mixes into 48 kHz stereo float32 with optional soft limiter.
 
 - `audio.addClip(sourceKey, { atSec, sourceStartSec, durationSec, gain, pan, speed, fadeInSec, fadeOutSec, envelope, timeMap })`
   - `envelope`: `[[tSec, gain], ...]` relative to clip start
-  - Pass the result of `timeMap([[outSec, srcSec], ...])` for pitch-preserving speed ramps. Output times are relative to the clip start and source times are absolute.
+  - Pass the result of `timeMap([[outSec, srcSec], ...], {interpolation:'pchip'})` for pitch-preserving speed ramps. Output times are relative to the clip start and source times are absolute. Interpolation defaults to `linear`.
 - `audio.addTap(atSec, { gain, pitchHz, pan, seed })` — crisp mechanical key / UI click with subtle echo. `pitchHz` is a positive frequency in Hz (default 480).
 - `audio.addSweep(atSec, durationSec, { gain, lowHz, highHz, reverse, pan, seed })` — whoosh / air sweep
 - `audio.addSubImpact(atSec, { gain, freqHz, dropHz, decaySec })` — cinematic low-end boom hit. `decaySec` is the time in seconds to reach 1% amplitude (default 0.46, range 0 < decaySec <= 300).
@@ -179,6 +200,7 @@ All audio mixes into 48 kHz stereo float32 with optional soft limiter.
   'examples': '''# Compact Example (Layer 1 + Layer 2)
 
 ```js
+const camX = keyframes([[0, 960], [72, 720], [143, 1080]], {easing: "pchip"});
 compose({
   config: {
     width: 1080,
@@ -188,7 +210,6 @@ compose({
     sources: { film: { asset_id: "ast_demo" } },
   },
   renderFrame(ctx, frame, t) {
-    const camX = pchip([[0, 960], [72, 720], [143, 1080]]);
     const cropW = 607.5;
     ctx.drawVideo("film", t, {
       srcRect: [camX(frame) - cropW / 2, 0, cropW, 1080],

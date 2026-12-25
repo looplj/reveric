@@ -35,6 +35,8 @@ class ComposeAudioMixer {
     ComposeAudioPlan plan, {
     required double durationSec,
     required MediaCancellation cancellation,
+    double startSec = 0,
+    double? endSec,
   }) async {
     if (plan.isEmpty) {
       return null;
@@ -43,11 +45,18 @@ class ComposeAudioMixer {
       1,
       (durationSec * composeAudioSampleRate).round(),
     );
+    // 以全片时间合成跨起点的音效和 WSOLA，最后按帧边界截取，保留淡入淡出和交叉剪切。
+    final first = (startSec * composeAudioSampleRate).round();
+    final end = ((endSec ?? durationSec) * composeAudioSampleRate).round();
+    if (first < 0 || first >= end || end > totalSamples) {
+      throw const ComposeException('invalid_argument', 'Invalid audio range.');
+    }
     final cut = plan.crossfadeCut;
     final skipSamples = cut != null
         ? (_num(cut['skipSec'], 0) * composeAudioSampleRate).round()
         : 0;
-    final int bufferSamples = totalSamples + math.max<int>(0, skipSamples);
+    // 有交叉剪切时不能截短原始渐变区间，否则切点附近的混音权重会变化。
+    final bufferSamples = skipSamples > 0 ? totalSamples + skipSamples : end;
 
     final fxBus = Float64List(bufferSamples * 2);
     final musicBus = Float64List(bufferSamples * 2);
@@ -55,6 +64,10 @@ class ComposeAudioMixer {
     for (final event in plan.events) {
       if (cancellation.cancelled) {
         throw const MediaException(MediaFailure.cancelled);
+      }
+      if ((_num(event['atSec'], 0) * composeAudioSampleRate).round() >=
+          bufferSamples) {
+        continue;
       }
       final kind = event['kind'] as String;
       final bus = event['bus'] == 'music' ? musicBus : fxBus;
@@ -77,15 +90,24 @@ class ComposeAudioMixer {
     Float64List finalFx = fxBus;
     Float64List finalMusic = musicBus;
     if (cut != null && skipSamples > 0) {
-      final fxStart = (_num(cut['fxStartSec'], 0) * composeAudioSampleRate).round();
+      final fxStart = (_num(cut['fxStartSec'], 0) * composeAudioSampleRate)
+          .round();
       final fxEnd = (_num(cut['fxEndSec'], 0) * composeAudioSampleRate).round();
-      final mStart = (_num(cut['musicStartSec'], fxStart / composeAudioSampleRate) *
-              composeAudioSampleRate)
-          .round();
-      final mEnd = (_num(cut['musicEndSec'], fxEnd / composeAudioSampleRate) *
-              composeAudioSampleRate)
-          .round();
-      finalFx = _equalPowerCut(fxBus, bufferSamples, skipSamples, fxStart, fxEnd);
+      final mStart =
+          (_num(cut['musicStartSec'], fxStart / composeAudioSampleRate) *
+                  composeAudioSampleRate)
+              .round();
+      final mEnd =
+          (_num(cut['musicEndSec'], fxEnd / composeAudioSampleRate) *
+                  composeAudioSampleRate)
+              .round();
+      finalFx = _equalPowerCut(
+        fxBus,
+        bufferSamples,
+        skipSamples,
+        fxStart,
+        fxEnd,
+      );
       finalMusic = _equalPowerCut(
         musicBus,
         bufferSamples,
@@ -95,12 +117,13 @@ class ComposeAudioMixer {
       );
     }
 
-    final outSamples = math.min(totalSamples, finalFx.length ~/ 2);
+    final outSamples = end - first;
     final outF32 = Float32List(outSamples * 2);
     final drive = plan.limiterDrive;
     final ceiling = plan.limiterCeiling;
     for (var i = 0; i < outSamples * 2; i++) {
-      final raw = finalFx[i] + (i < finalMusic.length ? finalMusic[i] : 0.0);
+      final sample = first * 2 + i;
+      final raw = finalFx[sample] + finalMusic[sample];
       outF32[i] = (_tanh(raw * drive) * ceiling);
     }
 
@@ -145,6 +168,11 @@ class ComposeAudioMixer {
       );
       final bytes = await rawFile.readAsBytes();
       final aligned = bytes.length - (bytes.length % 8);
+      if (Endian.host == Endian.little && bytes.offsetInBytes % 4 == 0) {
+        final floats = Float32List.sublistView(bytes, 0, aligned);
+        _decodedSources[sourceKey] = floats;
+        return floats;
+      }
       final floats = Float32List(aligned ~/ 4);
       final view = ByteData.sublistView(bytes, 0, aligned);
       for (var i = 0; i < floats.length; i++) {
@@ -183,16 +211,26 @@ class ComposeAudioMixer {
     final envelope = _parsePairs(event['envelope']);
     final timeMap = event['timeMap'] as Map<String, dynamic>?;
 
+    // 不生成预览终点后的采样，但淡出与包络仍按原片段完整长度计算。
+    final available = totalSamples - (atSec * composeAudioSampleRate).round();
+    if (available <= 0) {
+      return;
+    }
+    int clipSamples;
     Float64List rendered;
     if (timeMap != null) {
-      final points = _parsePairs(timeMap['points']);
       // WSOLA 变速不变调时间重映射（无需外部 rubberband）
-      final durSec = _num(
-        event['durationSec'],
-        points.last.$1,
+      final points = _parsePairs(timeMap['points']);
+      final durSec = _num(event['durationSec'], points.last.$1);
+      clipSamples = math.max(1, (durSec * composeAudioSampleRate).round());
+      final outCount = math.min(clipSamples, available);
+      rendered = _wsolaTimeMap(
+        pcm,
+        srcSamples,
+        points,
+        outCount,
+        pchip: timeMap['interpolation'] == 'pchip',
       );
-      final outCount = math.max(1, (durSec * composeAudioSampleRate).round());
-      rendered = _wsolaTimeMap(pcm, srcSamples, points, outCount);
     } else {
       final srcStartSec = _num(event['sourceStartSec'], 0);
       final speed = _num(event['speed'], 1).clamp(0.1, 8.0);
@@ -205,8 +243,10 @@ class ComposeAudioMixer {
         event['durationSec'],
         (maxSrcAvail / composeAudioSampleRate) / speed,
       );
-      final outCount = math.max(1, (durSec * composeAudioSampleRate).round());
+      clipSamples = math.max(1, (durSec * composeAudioSampleRate).round());
+      final outCount = math.min(clipSamples, available);
       if ((speed - 1.0).abs() < 1e-4) {
+        clipSamples = math.min(clipSamples, maxSrcAvail);
         final copyCount = math.min(outCount, maxSrcAvail);
         rendered = Float64List(copyCount * 2);
         for (var i = 0; i < copyCount * 2; i++) {
@@ -214,21 +254,18 @@ class ComposeAudioMixer {
         }
       } else {
         final srcEndSec = srcStartSec + durSec * speed;
-        rendered = _wsolaTimeMap(
-          pcm,
-          srcSamples,
-          [(0.0, srcStartSec), (durSec, srcEndSec)],
-          outCount,
-        );
+        rendered = _wsolaTimeMap(pcm, srcSamples, [
+          (0.0, srcStartSec),
+          (durSec, srcEndSec),
+        ], outCount);
       }
     }
 
-    final clipSamples = rendered.length ~/ 2;
     final fadeInSamples = (fadeInSec * composeAudioSampleRate).round();
     final fadeOutSamples = (fadeOutSec * composeAudioSampleRate).round();
     final hanningBoost = _num(event['hanningBoost'], 0);
 
-    for (var i = 0; i < clipSamples; i++) {
+    for (var i = 0; i < rendered.length ~/ 2; i++) {
       var env = 1.0;
       if (envelope.isNotEmpty) {
         env *= _interpPairs(i / composeAudioSampleRate, envelope);
@@ -255,8 +292,10 @@ class ComposeAudioMixer {
     Float32List src,
     int srcSamples,
     List<(double, double)> timeMap,
-    int outSamples,
-  ) {
+    int outSamples, {
+    bool pchip = false,
+  }) {
+    final slopes = pchip && timeMap.length > 2 ? _pchipSlopes(timeMap) : null;
     const winLen = 2048;
     const hop = 512; // 75% overlap
     const searchRadius = 160;
@@ -272,7 +311,11 @@ class ComposeAudioMixer {
     var lastSrcStart = -1;
 
     for (var outPos = 0; outPos < outSamples; outPos += hop) {
-      final targetSec = _interpPairs(outPos / composeAudioSampleRate, timeMap);
+      final targetSec = _interpPairs(
+        outPos / composeAudioSampleRate,
+        timeMap,
+        slopes,
+      );
       final targetSrc = (targetSec * composeAudioSampleRate)
           .round()
           .clamp(0, math.max<int>(0, srcSamples - 1))
@@ -283,11 +326,15 @@ class ComposeAudioMixer {
         if (naturalNext + corrLen < srcSamples) {
           var bestScore = double.negativeInfinity;
           final lo = math.max<int>(0, targetSrc - searchRadius);
-          final hi = math.min<int>(srcSamples - winLen, targetSrc + searchRadius);
+          final hi = math.min<int>(
+            srcSamples - winLen,
+            targetSrc + searchRadius,
+          );
           for (var cand = lo; cand <= hi; cand += 4) {
             var score = 0.0;
             for (var k = 0; k < corrLen; k += 4) {
-              final a = src[(naturalNext + k) * 2] + src[(naturalNext + k) * 2 + 1];
+              final a =
+                  src[(naturalNext + k) * 2] + src[(naturalNext + k) * 2 + 1];
               final b = src[(cand + k) * 2] + src[(cand + k) * 2 + 1];
               score += a * b;
             }
@@ -300,7 +347,10 @@ class ComposeAudioMixer {
       }
       lastSrcStart = bestSrc;
 
-      final limit = math.min(winLen, math.min(outSamples - outPos, srcSamples - bestSrc));
+      final limit = math.min(
+        winLen,
+        math.min(outSamples - outPos, srcSamples - bestSrc),
+      );
       for (var i = 0; i < limit; i++) {
         final w = hann[i];
         final sIdx = (bestSrc + i) * 2;
@@ -340,10 +390,21 @@ class ComposeAudioMixer {
           math.sin(2 * math.pi * u * pitchHz) * math.exp(-u * 130);
     }
     _addMono(bus, totalSamples, atSec, mono, gain: gain, pan: pan);
-    _addMono(bus, totalSamples, atSec + 0.038, mono, gain: gain * 0.14, pan: -pan);
+    _addMono(
+      bus,
+      totalSamples,
+      atSec + 0.038,
+      mono,
+      gain: gain * 0.14,
+      pan: -pan,
+    );
   }
 
-  void _mixSweep(Map<String, dynamic> event, Float64List bus, int totalSamples) {
+  void _mixSweep(
+    Map<String, dynamic> event,
+    Float64List bus,
+    int totalSamples,
+  ) {
     final atSec = _num(event['atSec'], 0);
     final durSec = _num(event['durationSec'], 0.35).clamp(0.02, 5.0);
     final gain = _num(event['gain'], 0.05);
@@ -360,7 +421,9 @@ class ComposeAudioMixer {
         final q = reverse ? 1.0 - x : x;
         nz[i] *= math.pow(q, 3) * math.pow(math.max(0.0, 1.0 - q), 0.6) * 5.0;
       }
-      _addMono(bus, totalSamples, atSec, nz, gain: gain, pan: side);
+      final pan = _num(event['pan'], 0).clamp(-1.0, 1.0);
+      final channelGain = gain * (1 - math.max(0.0, -side * pan));
+      _addMono(bus, totalSamples, atSec, nz, gain: channelGain, pan: side);
     }
   }
 
@@ -593,14 +656,54 @@ class ComposeAudioMixer {
     }
     final out = <(double, double)>[];
     for (final item in raw) {
-      if (item is List && item.length >= 2 && item[0] is num && item[1] is num) {
+      if (item is List &&
+          item.length >= 2 &&
+          item[0] is num &&
+          item[1] is num) {
         out.add(((item[0] as num).toDouble(), (item[1] as num).toDouble()));
       }
     }
     return out;
   }
 
-  static double _interpPairs(double x, List<(double, double)> pairs) {
+  // 与 JS pchip(points) 同一组端点斜率规则；每个 clip 只计算一次。
+  static List<double> _pchipSlopes(List<(double, double)> points) {
+    final n = points.length;
+    final h = List.generate(n - 1, (i) => points[i + 1].$1 - points[i].$1);
+    final delta = List.generate(
+      n - 1,
+      (i) => (points[i + 1].$2 - points[i].$2) / h[i],
+    );
+    double edge(int a, int b) {
+      final slope =
+          ((2 * h[a] + h[b]) * delta[a] - h[a] * delta[b]) / (h[a] + h[b]);
+      if (slope * delta[a] <= 0) {
+        return 0;
+      }
+      if (delta[a] * delta[b] <= 0 && slope.abs() > 3 * delta[a].abs()) {
+        return 3 * delta[a];
+      }
+      return slope;
+    }
+
+    final slopes = List<double>.filled(n, 0);
+    slopes[0] = edge(0, 1);
+    slopes[n - 1] = edge(n - 2, n - 3);
+    for (var i = 1; i < n - 1; i++) {
+      if (delta[i - 1] * delta[i] > 0) {
+        final w1 = 2 * h[i] + h[i - 1];
+        final w2 = h[i] + 2 * h[i - 1];
+        slopes[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+      }
+    }
+    return slopes;
+  }
+
+  static double _interpPairs(
+    double x,
+    List<(double, double)> pairs, [
+    List<double>? slopes,
+  ]) {
     if (pairs.isEmpty) {
       return 1.0;
     }
@@ -625,6 +728,14 @@ class ComposeAudioMixer {
       return pairs[lo].$2;
     }
     final u = (x - pairs[lo].$1) / span;
+    if (slopes != null) {
+      final u2 = u * u;
+      final u3 = u2 * u;
+      return (2 * u3 - 3 * u2 + 1) * pairs[lo].$2 +
+          (u3 - 2 * u2 + u) * span * slopes[lo] +
+          (-2 * u3 + 3 * u2) * pairs[hi].$2 +
+          (u3 - u2) * span * slopes[hi];
+    }
     return pairs[lo].$2 + (pairs[hi].$2 - pairs[lo].$2) * u;
   }
 

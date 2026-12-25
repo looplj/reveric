@@ -68,6 +68,8 @@ const _commands = <String, List<String>>{
     'list',
     'read',
     'write',
+    'patch',
+    'validate',
     'frames',
     'preview',
     'export',

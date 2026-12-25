@@ -20,7 +20,10 @@ class ComposeLibrary {
     : _support = support ?? Directory(RevericPaths.supportRoot),
       _work = sha256.convert(utf8.encode(workId)).toString() {
     if (workId.trim().isEmpty) {
-      throw const ComposeException('invalid_argument', 'A work ID is required.');
+      throw const ComposeException(
+        'invalid_argument',
+        'A work ID is required.',
+      );
     }
   }
 
@@ -108,10 +111,7 @@ class ComposeLibrary {
     return decoded;
   }
 
-  Future<Map<String, dynamic>> list({
-    int offset = 0,
-    int limit = 20,
-  }) async {
+  Future<Map<String, dynamic>> list({int offset = 0, int limit = 20}) async {
     if (offset < 0 || limit < 1 || limit > 50) {
       throw const ComposeException(
         'invalid_argument',
@@ -161,6 +161,103 @@ class ComposeLibrary {
     if (current != expectedRevision) {
       throw _conflict;
     }
+  }
+
+  /// 全部定位都在原始版本中完成，避免后续修改意外命中前一条插入的文字。
+  /// 调用方校验合成脚本后通过 [publish] 再次核对版本并原子发布。
+  Future<({String name, String source})> preparePatch(
+    String composeId,
+    int expectedRevision,
+    Object? edits,
+  ) async {
+    if (edits is! List || edits.isEmpty || edits.length > 128) {
+      throw const ComposeException(
+        'invalid_argument',
+        'edits must contain 1..128 replacements.',
+      );
+    }
+    await checkBase(composeId, expectedRevision);
+    final summary = await _summary(composeId, expectedRevision);
+    final base = await _readText(
+      _revisionDir(composeId, expectedRevision),
+      'source.js',
+      composeMaxSourceBytes,
+    );
+    final changes = <({int index, int start, int end, String text})>[];
+    for (var i = 0; i < edits.length; i++) {
+      final edit = edits[i];
+      if (edit is! Map ||
+          edit.length != 2 ||
+          edit['old_text'] is! String ||
+          edit['new_text'] is! String) {
+        throw ComposeException(
+          'invalid_argument',
+          'edits[$i] requires only old_text and new_text strings.',
+          details: {'edit_index': i},
+        );
+      }
+      final old = edit['old_text'] as String;
+      final text = edit['new_text'] as String;
+      if (old.isEmpty || old == text) {
+        throw ComposeException(
+          'invalid_argument',
+          'edits[$i] must change a nonempty old_text.',
+          details: {'edit_index': i},
+        );
+      }
+      final start = base.indexOf(old);
+      if (start < 0 || base.indexOf(old, start + 1) != -1) {
+        throw ComposeException(
+          'invalid_argument',
+          start < 0
+              ? 'edits[$i].old_text not found. Read the base revision.'
+              : 'edits[$i].old_text is ambiguous. Include more context.',
+          details: {
+            'edit_index': i,
+            'reason': start < 0 ? 'not_found' : 'ambiguous',
+          },
+        );
+      }
+      changes.add((
+        index: i,
+        start: start,
+        end: start + old.length,
+        text: text,
+      ));
+    }
+    changes.sort((a, b) => a.start.compareTo(b.start));
+    final result = StringBuffer();
+    var cursor = 0;
+    for (final change in changes) {
+      if (change.start < cursor) {
+        throw ComposeException(
+          'invalid_argument',
+          'edits[${change.index}] overlaps another edit.',
+          details: {'edit_index': change.index, 'reason': 'overlap'},
+        );
+      }
+      if (result.length + change.start - cursor + change.text.length >
+          composeMaxSourceBytes) {
+        throw ComposeException(
+          'resource_limit',
+          'The patched source exceeds $composeMaxSourceBytes bytes.',
+          details: {'edit_index': change.index},
+        );
+      }
+      result
+        ..write(base.substring(cursor, change.start))
+        ..write(change.text);
+      cursor = change.end;
+    }
+    result.write(base.substring(cursor));
+    final source = result.toString();
+    if (source == base || source.trim().isEmpty) {
+      throw const ComposeException(
+        'invalid_argument',
+        'The patch must produce a changed, nonempty script.',
+      );
+    }
+    return (name: summary['name'] as String, source: source);
   }
 
   Future<Map<String, dynamic>> publish({
@@ -240,7 +337,11 @@ class ComposeLibrary {
           }
           rethrow;
         }
-        return {...summary, 'config': config.toJson(), 'diagnostics': diagnostics};
+        return {
+          ...summary,
+          'config': config.toJson(),
+          'diagnostics': diagnostics,
+        };
       } finally {
         if (await pending.exists()) {
           await pending.delete(recursive: true);

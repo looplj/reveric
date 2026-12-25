@@ -17,8 +17,16 @@ extension _ComposeCommands on _AiToolManagerBase {
       'list' => {'offset', 'limit'},
       'read' => {'compose_id', 'revision'},
       'write' => {'name', 'source', 'compose_id', 'expected_revision'},
+      'patch' => {'compose_id', 'expected_revision', 'edits'},
+      'validate' => {
+        'compose_id',
+        'revision',
+        'source',
+        'frames',
+        'all_frames',
+      },
       'frames' => {'compose_id', 'revision', 'frames', 'scale'},
-      'preview' => {'compose_id', 'revision', 'scale'},
+      'preview' => {'compose_id', 'revision', 'scale', 'start_sec', 'end_sec'},
       'export' => {'compose_id', 'revision', 'episode_id'},
       _ => throw _RunCommandException(
         'Unknown compose action. ${_bundledSkillCommandGuidance('compose', contentKind: contentKind)}',
@@ -51,7 +59,10 @@ extension _ComposeCommands on _AiToolManagerBase {
         final limit = options.containsKey('limit')
             ? _productionCommandInteger(options, 'limit')
             : 20;
-        return {'ok': true, ...await library.list(offset: offset, limit: limit)};
+        return {
+          'ok': true,
+          ...await library.list(offset: offset, limit: limit),
+        };
       }
 
       if (action == 'read') {
@@ -62,16 +73,194 @@ extension _ComposeCommands on _AiToolManagerBase {
         return {'ok': true, ...await library.read(id, revision: revision)};
       }
 
-      if (action == 'write') {
-        final name = _productionCommandText(options, 'name');
-        final source = _productionCommandText(options, 'source');
-        final composeId = options.containsKey('compose_id')
+      final files = SessionFiles(novelId: currentWorkId);
+      final context = _currentToolExecutionContext;
+      final session = context?.sessionId ?? sessionId;
+      final operations = operationHost?.operations;
+      late final hostFuture = operationHost?.production?.call();
+      final resolvedPaths = <String, File>{};
+
+      Future<File> sourcePath(
+        String path,
+        ToolOperationContext? operation,
+      ) async {
+        final paths = CommandPaths(files);
+        if (!CommandPaths.isAbsolute(path)) {
+          return paths.resolve(path);
+        }
+        if (operationHost?.restrictFfmpegToWork == true) {
+          throw const ToolPermissionException(
+            'permission_denied',
+            'Use a work-relative path on mobile.',
+          );
+        }
+        if (context == null || operations == null || session == null) {
+          throw const ToolOperationException(
+            'unavailable',
+            'Reading external media requires an active session.',
+          );
+        }
+        final file = await paths.resolve(path);
+        final before = await file.stat();
+        Future<void> verify() async {
+          final current = await paths.resolve(path);
+          final stat = await current.stat();
+          if (current.path != file.path ||
+              stat.size != before.size ||
+              stat.modified != before.modified ||
+              stat.changed != before.changed) {
+            throw const ToolOperationException(
+              'conflict',
+              'The source changed before reading. Try again.',
+            );
+          }
+        }
+
+        final request = ToolActionRequest(
+          action: 'files.read',
+          targetPath: operation == null
+              ? path
+              : 'compose/${options['compose_id']}',
+          targetLabel: p.basename(path),
+          context: ToolPermissionContext(
+            workId: currentWorkId,
+            sessionId: context.sourceSessionId ?? session,
+            episodeId: currentEpisodeId,
+          ),
+          summary: {'path': path},
+        );
+        if (operation != null) {
+          await operation.authorize(request, verify);
+        } else {
+          final response = await operations.start(
+            context: context,
+            callId: _activeRunCallId ?? context.approvalHostCallId ?? '',
+            workId: currentWorkId,
+            kind: 'compose.source',
+            targetPath: path,
+            toolName: 'Run',
+            background: false,
+            permission: request,
+            verifyTarget: verify,
+            execute: (_) async => {'ok': true},
+          );
+          if (response['ok'] != true) {
+            throw ToolOperationException(
+              response['error_code'] as String? ?? 'failed_precondition',
+              response['error'] as String? ?? 'Cannot read this source.',
+              hint: response['hint'] as String?,
+            );
+          }
+        }
+        return file;
+      }
+
+      Future<Map<String, File>> resolveSources(
+        Map<String, ComposeSourceSpec> specs, {
+        ToolOperationContext? operation,
+      }) async {
+        final resolved = <String, File>{};
+        for (final entry in specs.entries) {
+          final spec = entry.value;
+          if (spec.assetId != null) {
+            final host = await hostFuture;
+            if (host == null) {
+              throw ToolOperationException(
+                'unavailable',
+                'Resolving asset_id "${spec.assetId}" requires an active production session.',
+              );
+            }
+            if (host.canvas.novelId != currentWorkId ||
+                !identical(host.canvas.db, _contentService.database)) {
+              throw const ToolPermissionException(
+                'permission_denied',
+                'The asset host does not match the active work session.',
+              );
+            }
+            final asset = await host.canvas.requireAsset(spec.assetId!);
+            final file = File(host.canvas.library.resolve(asset));
+            if (!await file.exists()) {
+              throw ToolOperationException(
+                'not_found',
+                'Asset file for "${spec.assetId}" is missing.',
+              );
+            }
+            resolved[entry.key] = file;
+          } else if (spec.path != null) {
+            final path = spec.path!;
+            resolved[entry.key] = resolvedPaths[path] ??= await sourcePath(
+              path,
+              operation,
+            );
+          }
+        }
+        return resolved;
+      }
+
+      if (action == 'validate') {
+        final inline = options.containsKey('source');
+        if (inline == options.containsKey('compose_id') ||
+            (inline && options.containsKey('revision'))) {
+          throw const FormatException(
+            'Specify a source or a compose_id with optional revision.',
+          );
+        }
+        if (options.containsKey('all_frames') &&
+            options['all_frames'] is! bool) {
+          throw const FormatException('all_frames must be a boolean.');
+        }
+        final record = inline
+            ? null
+            : await library.read(
+                _productionCommandText(options, 'compose_id'),
+                revision: options.containsKey('revision')
+                    ? _productionCommandInteger(options, 'revision')
+                    : null,
+              );
+        final validation = await ComposeRenderOrchestrator().validate(
+          record == null
+              ? _productionCommandText(options, 'source')
+              : record['source'] as String,
+          frames: options.containsKey('frames')
+              ? _composeFramesOption(options['frames'])
+              : null,
+          allFrames: options['all_frames'] == true,
+          resolveSources: resolveSources,
+        );
+        return {
+          'ok': true,
+          if (record != null) ...{
+            'compose_id': record['compose_id'],
+            'revision': record['revision'],
+          },
+          'config': validation.config.toJson(),
+          'diagnostics': validation.diagnostics,
+        };
+      }
+
+      if (action == 'write' || action == 'patch') {
+        final patch = action == 'patch';
+        final composeId = patch || options.containsKey('compose_id')
             ? _productionCommandText(options, 'compose_id')
             : null;
-        final expectedRevision = options.containsKey('expected_revision')
+        final expectedRevision =
+            patch || options.containsKey('expected_revision')
             ? _productionCommandInteger(options, 'expected_revision')
             : null;
-        final validation = await ComposeRenderOrchestrator().validate(source);
+        final edited = patch
+            ? await library.preparePatch(
+                composeId!,
+                expectedRevision!,
+                options['edits'],
+              )
+            : null;
+        final name = edited?.name ?? _productionCommandText(options, 'name');
+        final source =
+            edited?.source ?? _productionCommandText(options, 'source');
+        final validation = await ComposeRenderOrchestrator().validate(
+          source,
+          resolveSources: resolveSources,
+        );
         final saved = await library.publish(
           composeId: composeId,
           expectedRevision: expectedRevision,
@@ -92,8 +281,6 @@ extension _ComposeCommands on _AiToolManagerBase {
       final name = record['name'] as String;
       final resolvedRevision = record['revision'] as int;
 
-      final context = _currentToolExecutionContext;
-      final session = context?.sessionId ?? sessionId;
       if (session == null || session.isEmpty || context == null) {
         throw const ToolOperationException(
           'unavailable',
@@ -101,50 +288,8 @@ extension _ComposeCommands on _AiToolManagerBase {
         );
       }
 
-      final files = SessionFiles(novelId: currentWorkId);
-      final host = await operationHost?.production?.call();
-
-      Future<Map<String, File>> resolveSources(
-        Map<String, ComposeSourceSpec> specs,
-      ) async {
-        final resolved = <String, File>{};
-        for (final entry in specs.entries) {
-          final spec = entry.value;
-          if (spec.assetId != null) {
-            if (host == null) {
-              throw ToolOperationException(
-                'unavailable',
-                'Resolving asset_id "${spec.assetId}" requires an active production session.',
-              );
-            }
-            final asset = await host.canvas.requireAsset(spec.assetId!);
-            final file = File(host.canvas.library.resolve(asset));
-            if (!await file.exists()) {
-              throw ToolOperationException(
-                'not_found',
-                'Asset file for "${spec.assetId}" is missing.',
-              );
-            }
-            resolved[entry.key] = file;
-          } else if (spec.path != null) {
-            resolved[entry.key] = await CommandPaths(files).resolve(spec.path!);
-          }
-        }
-        return resolved;
-      }
-
       if (action == 'frames') {
-        final rawFrames = options['frames'];
-        if (rawFrames is! List) {
-          throw const FormatException('frames must be an array of frame numbers.');
-        }
-        final frameNumbers = [
-          for (final item in rawFrames)
-            if (item is int)
-              item
-            else
-              throw const FormatException('frames entries must be integers.'),
-        ];
+        final frameNumbers = _composeFramesOption(options['frames']);
         final scale = options.containsKey('scale')
             ? _composeScaleOption(options['scale'])
             : 1.0;
@@ -172,7 +317,6 @@ extension _ComposeCommands on _AiToolManagerBase {
         }, files);
       }
 
-      final operations = operationHost?.operations;
       if (operations == null) {
         throw const ToolOperationException(
           'unavailable',
@@ -187,6 +331,15 @@ extension _ComposeCommands on _AiToolManagerBase {
                 ? _composeScaleOption(options['scale'])
                 : 0.5);
       final episodeId = options['episode_id'] as String?;
+      final startSec = _composeSeconds(options, 'start_sec');
+      final endSec = _composeSeconds(options, 'end_sec');
+      final range = composeFrameRange(
+        fps: record['fps'] as int,
+        durationFrames: record['duration_frames'] as int,
+        startSec: startSec,
+        endSec: endSec,
+      );
+      final host = exporting ? await hostFuture : null;
 
       return await operations.start(
         context: context,
@@ -206,16 +359,21 @@ extension _ComposeCommands on _AiToolManagerBase {
           final unlink = operation.cancellation.onCancel(
             () => unawaited(token.cancel()),
           );
-          final outDir = await Directory.systemTemp.createTemp('reveric_compose_out_');
+          final outDir = await Directory.systemTemp.createTemp(
+            'reveric_compose_out_',
+          );
           final renderedFile = File(p.join(outDir.path, 'compose.mp4'));
           try {
             final result = await ComposeRenderOrchestrator().renderVideo(
               source: source,
-              resolveSources: resolveSources,
+              resolveSources: (specs) =>
+                  resolveSources(specs, operation: operation),
               outputFile: renderedFile,
               cancellation: token,
               scale: scale,
               crf: exporting ? 15 : 22,
+              startSec: startSec,
+              endSec: endSec,
               onProgress: (stage, progress, done, total) {
                 operation.report(
                   progress: {
@@ -280,6 +438,10 @@ extension _ComposeCommands on _AiToolManagerBase {
               'duration_seconds': result.durationSec,
               'has_audio': result.hasAudio,
               'bytes': result.bytes,
+              if (startSec != null || endSec != null) ...{
+                'start_sec': range.start / result.fps,
+                'end_sec': range.end / result.fps,
+              },
               'files': [
                 {
                   'delivered': true,
@@ -290,17 +452,7 @@ extension _ComposeCommands on _AiToolManagerBase {
               ],
             }, files);
           } on ComposeException catch (error) {
-            throw ToolOperationException(
-              switch (error.code) {
-                'timeout' || 'memory_limit' || 'resource_limit' =>
-                  'resource_exhausted',
-                'not_found' || 'source_missing' => 'not_found',
-                'conflict' => 'conflict',
-                'invalid_argument' || 'invalid_script' => 'invalid_argument',
-                _ => 'failed_precondition',
-              },
-              error.message,
-            );
+            return _composeFailure(error);
           } on MediaException catch (error) {
             throw ToolOperationException(
               error.reason == MediaFailure.cancelled
@@ -317,18 +469,42 @@ extension _ComposeCommands on _AiToolManagerBase {
         },
       );
     } on ComposeException catch (error) {
-      throw ToolOperationException(
-        switch (error.code) {
-          'not_found' || 'source_missing' => 'not_found',
-          'conflict' => 'conflict',
-          'timeout' || 'memory_limit' || 'resource_limit' => 'resource_exhausted',
-          'invalid_argument' || 'invalid_script' => 'invalid_argument',
-          _ => 'failed_precondition',
-        },
-        error.message,
-      );
+      return _composeFailure(error);
     }
   }
+}
+
+Map<String, dynamic> _composeFailure(ComposeException error) => {
+  'ok': false,
+  'error_code': switch (error.code) {
+    'not_found' || 'source_missing' => 'not_found',
+    'conflict' => 'conflict',
+    'cancelled' => 'cancelled',
+    'timeout' || 'memory_limit' || 'resource_limit' => 'resource_exhausted',
+    'invalid_argument' || 'invalid_script' => 'invalid_argument',
+    _ => 'failed_precondition',
+  },
+  'error': error.message,
+  'details': {...?error.details, 'compose_code': error.code},
+  if (error.code == 'cancelled') 'cancelled': true,
+};
+
+List<int> _composeFramesOption(Object? raw) {
+  if (raw is! List || raw.isEmpty || raw.any((entry) => entry is! int)) {
+    throw const FormatException('frames must be a nonempty array of integers.');
+  }
+  return raw.cast<int>();
+}
+
+double? _composeSeconds(Map<String, dynamic> options, String key) {
+  if (!options.containsKey(key)) {
+    return null;
+  }
+  final value = options[key];
+  if (value is! num || !value.isFinite) {
+    throw FormatException('$key must be a finite number of seconds.');
+  }
+  return value.toDouble();
 }
 
 double _composeScaleOption(Object? raw) {

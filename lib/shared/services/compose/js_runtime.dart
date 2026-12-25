@@ -7,12 +7,14 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fjs/fjs.dart';
 
 import '../javascript.dart';
 import 'draw_list.dart';
 import 'prelude.dart';
+import 'text_layout.dart';
 
 class ComposeRuntimeLimits {
   const ComposeRuntimeLimits({
@@ -36,6 +38,9 @@ class ComposeJsSession {
   final ComposeConfig config;
   final ComposeRuntimeLimits _limits;
   bool _closed = false;
+
+  /// Only called for declared keys requested by ctx.source().
+  Future<Map<String, dynamic>> Function(String key)? sourceMetadataLoader;
 
   static Future<ComposeJsSession> open(
     String source, {
@@ -64,12 +69,7 @@ class ComposeJsSession {
         limits.loadTimeout,
         stage: 'prelude',
       );
-      await _evalWithTimeout(
-        engine,
-        source,
-        limits.loadTimeout,
-        stage: 'load',
-      );
+      await _evalWithTimeout(engine, source, limits.loadTimeout, stage: 'load');
       final configRaw = await _evalWithTimeout(
         engine,
         'globalThis.__compose_get_config()',
@@ -93,7 +93,10 @@ class ComposeJsSession {
   /// 批量求值一组帧号对应的 DrawList，避免逐帧 FFI 开销。
   Future<List<ComposeFramePlan>> evaluateFrames(List<int> frames) async {
     if (_closed) {
-      throw const ComposeException('cancelled', 'Compose JS session is closed.');
+      throw const ComposeException(
+        'cancelled',
+        'Compose JS session is closed.',
+      );
     }
     if (frames.isEmpty) {
       return const [];
@@ -106,39 +109,183 @@ class ComposeJsSession {
         );
       }
     }
-    final arg = jsonEncode(jsonEncode(frames));
-    final raw = await _evalWithTimeout(
-      _engine,
-      'globalThis.__compose_render_frames($arg)',
-      _limits.batchTimeout,
-      stage: 'renderFrame',
+    var command = 'globalThis.__compose_render_frames(${jsonEncode(frames)})';
+    final watch = Stopwatch()..start();
+    for (var attempt = 0; attempt <= 64 * frames.length; attempt++) {
+      if (_closed) {
+        throw const ComposeException(
+          'cancelled',
+          'Compose JS session is closed.',
+        );
+      }
+      final remaining = _limits.batchTimeout - watch.elapsed;
+      if (remaining <= Duration.zero) {
+        throw const ComposeException(
+          'timeout',
+          'Compose frame planning timed out.',
+        );
+      }
+      final raw = await _evalWithTimeout(
+        _engine,
+        command,
+        remaining,
+        stage: 'renderFrame',
+      );
+      final values = raw is JsValue_Array ? raw.field0 : [raw];
+      if (values.isEmpty || values.first is! JsValue_String) {
+        throw const ComposeException(
+          'script_error',
+          'Invalid frame batch response.',
+        );
+      }
+      final Object? decoded;
+      try {
+        decoded = jsonDecode((values.first as JsValue_String).field0);
+      } on FormatException {
+        throw const ComposeException(
+          'invalid_script',
+          'Invalid frame batch JSON.',
+        );
+      }
+      if (decoded is Map<String, dynamic>) {
+        final frame = decoded['frame'];
+        if (decoded.containsKey('error')) {
+          throw ComposeException(
+            'invalid_script',
+            'Frame $frame: ${decoded['error']}',
+            details: {'stage': 'renderFrame', ...decoded},
+          );
+        }
+        final args = decoded['args'];
+        final Map<String, dynamic> answer;
+        try {
+          if (decoded['request'] == 'source' &&
+              args is String &&
+              config.sources.containsKey(args)) {
+            final load = sourceMetadataLoader;
+            if (load == null) {
+              throw ComposeException(
+                'source_missing',
+                'Cannot resolve source "$args".',
+              );
+            }
+            // Native media probes have their own cancellation and IO budget.
+            watch.stop();
+            answer = await load(args);
+            watch.start();
+          } else if (decoded['request'] == 'layout' &&
+              args is List &&
+              args.length == 2 &&
+              args[0] is String &&
+              args[1] is Map<String, dynamic>) {
+            answer = measureComposeText(
+              args[0] as String,
+              args[1] as Map<String, dynamic>,
+            );
+          } else {
+            throw const ComposeException(
+              'invalid_script',
+              'Invalid compose measurement request.',
+            );
+          }
+        } on ComposeException catch (e) {
+          throw ComposeException(
+            e.code,
+            'Frame $frame: ${e.message}',
+            details: {
+              'frame': frame,
+              'stage': decoded['request'],
+              ...?e.details,
+            },
+          );
+        }
+        command =
+            'globalThis.__compose_render_frames(null,${jsonEncode(answer)})';
+        continue;
+      }
+      if (decoded is! List || decoded.length != frames.length) {
+        throw const ComposeException('script_error', 'Unexpected frame count.');
+      }
+      final plans = <ComposeFramePlan>[];
+      var nextBuffer = 1;
+      for (var i = 0; i < decoded.length; i++) {
+        final entry = decoded[i];
+        if (entry is! Map || entry['frame'] != frames[i]) {
+          throw ComposeException(
+            'invalid_script',
+            'Missing frame ${frames[i]}.',
+          );
+        }
+        final ops = entry['ops'];
+        if (values.length > 1 && ops is List) {
+          for (final op in ops.whereType<Map>()) {
+            for (final key in op.keys) {
+              final field = op[key];
+              if (field is Map && field.containsKey('bufferIndex')) {
+                if (field['bufferIndex'] != nextBuffer - 1 ||
+                    nextBuffer >= values.length ||
+                    values[nextBuffer] is! JsValue_Bytes) {
+                  throw const ComposeException(
+                    'invalid_script',
+                    'Invalid drawing buffer index.',
+                  );
+                }
+                final data = (values[nextBuffer++] as JsValue_Bytes).field0;
+                op[key] = _typedView(data, field['type']);
+              }
+            }
+          }
+        }
+        plans.add(ComposeFramePlan.fromJson(frames[i], ops));
+      }
+      if (nextBuffer != values.length) {
+        throw const ComposeException(
+          'invalid_script',
+          'Unreferenced drawing buffers.',
+        );
+      }
+      return plans;
+    }
+    throw const ComposeException(
+      'resource_limit',
+      'Too many distinct layouts or sources in one batch.',
     );
-    if (raw is! JsValue_String) {
+  }
+
+  static List<num> _typedView(Uint8List bytes, Object? type) {
+    final size = switch (type) {
+      'u16' => 2,
+      'f32' || 'u32' => 4,
+      'f64' => 8,
+      _ => throw const ComposeException(
+        'invalid_script',
+        'Unknown drawing buffer type.',
+      ),
+    };
+    if (bytes.length % size != 0) {
       throw const ComposeException(
-        'script_error',
-        'renderFrame batch did not return a JSON string.',
+        'invalid_script',
+        'Invalid drawing buffer length.',
       );
     }
-    final decoded = jsonDecode(raw.field0);
-    if (decoded is! List || decoded.length != frames.length) {
-      throw const ComposeException(
-        'script_error',
-        'renderFrame batch returned an unexpected frame count.',
-      );
-    }
-    return [
-      for (var i = 0; i < decoded.length; i++)
-        ComposeFramePlan.fromJson(
-          frames[i],
-          (decoded[i] as Map)['ops'],
-        ),
-    ];
+    final data = bytes.offsetInBytes % size == 0
+        ? bytes
+        : Uint8List.fromList(bytes);
+    return switch (type) {
+      'u16' => Uint16List.sublistView(data),
+      'u32' => Uint32List.sublistView(data),
+      'f32' => Float32List.sublistView(data),
+      _ => Float64List.sublistView(data),
+    };
   }
 
   /// 求值音频编排计划。
   Future<ComposeAudioPlan> evaluateAudio() async {
     if (_closed) {
-      throw const ComposeException('cancelled', 'Compose JS session is closed.');
+      throw const ComposeException(
+        'cancelled',
+        'Compose JS session is closed.',
+      );
     }
     final raw = await _evalWithTimeout(
       _engine,
@@ -152,7 +299,15 @@ class ComposeJsSession {
         'renderAudio did not return a JSON string.',
       );
     }
-    return ComposeAudioPlan.fromJson(jsonDecode(raw.field0));
+    final decoded = jsonDecode(raw.field0);
+    if (decoded is Map<String, dynamic> && decoded.containsKey('error')) {
+      throw ComposeException(
+        'invalid_script',
+        'Audio: ${decoded['error']}',
+        details: {'stage': 'renderAudio', ...decoded},
+      );
+    }
+    return ComposeAudioPlan.fromJson(decoded);
   }
 
   Future<void> close() async {

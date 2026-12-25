@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart';
 import 'package:path/path.dart' as p;
 
 import '../../logger/app_logger.dart';
@@ -33,7 +34,36 @@ typedef ComposeSourceResolver =
     Future<Map<String, File>> Function(Map<String, ComposeSourceSpec> sources);
 
 typedef ComposeProgressCallback =
-    void Function(String stage, double progress, int renderedFrames, int totalFrames);
+    void Function(
+      String stage,
+      double progress,
+      int renderedFrames,
+      int totalFrames,
+    );
+
+/// 在原时间线上选取与 `[startSec, endSec)` 相交的完整帧。
+({int start, int end}) composeFrameRange({
+  required int fps,
+  required int durationFrames,
+  double? startSec,
+  double? endSec,
+}) {
+  final start = startSec ?? 0;
+  final end = endSec ?? durationFrames / fps;
+  if (!start.isFinite ||
+      !end.isFinite ||
+      start < 0 ||
+      start >= end ||
+      end > durationFrames / fps) {
+    throw ComposeException(
+      'invalid_argument',
+      'Expected 0 <= start_sec < end_sec <= ${durationFrames / fps}.',
+    );
+  }
+  // 消除例如 0.58 * 50 在边界上的浮点舍入误差。
+  final first = math.min(durationFrames - 1, (start * fps + 1e-9).floor());
+  return (start: first, end: math.max(first + 1, (end * fps - 1e-9).ceil()));
+}
 
 class ComposeValidationResult {
   const ComposeValidationResult({
@@ -78,16 +108,99 @@ class ComposeRenderOrchestrator {
   final FfmpegRunner _runner;
   final ComposeCanvasRenderer _renderer;
 
-  /// 快速校验脚本配置、首尾帧 DrawList 和音频计划，不触发解码与渲染。
-  Future<ComposeValidationResult> validate(String source) async {
+  /// 默认检查首尾帧，支持指定帧和分块全片检查。仅脚本访问素材元数据时才探测。
+  Future<ComposeValidationResult> validate(
+    String source, {
+    List<int>? frames,
+    bool allFrames = false,
+    ComposeSourceResolver? resolveSources,
+  }) async {
     final session = await ComposeJsSession.open(source);
+    final files = <String, File>{};
+    final decoder = ComposeFrameDecoder(
+      runner: _runner,
+      sources: files,
+      tempDir: Directory.systemTemp,
+    );
     try {
       final config = session.config;
-      final sampleIndices = config.durationFrames == 1
-          ? <int>[0]
-          : <int>[0, config.durationFrames - 1];
-      final sampleFrames = await session.evaluateFrames(sampleIndices);
+      if (frames != null &&
+          (allFrames ||
+              frames.isEmpty ||
+              frames.length > config.durationFrames ||
+              frames.any((f) => f < 0 || f >= config.durationFrames))) {
+        throw const ComposeException(
+          'invalid_argument',
+          'Use either all_frames or a non-empty list of frames in range.',
+        );
+      }
+      if (resolveSources != null) {
+        final token = MediaCancellation();
+        session.sourceMetadataLoader = (key) async {
+          final spec = config.sources[key];
+          if (spec == null) {
+            throw ComposeException('source_missing', 'Unknown source "$key".');
+          }
+          if (!files.containsKey(key)) {
+            files.addAll(await resolveSources({key: spec}));
+          }
+          return decoder.sourceMetadata(key, token);
+        };
+      }
+      final indices = allFrames
+          ? List.generate(config.durationFrames, (i) => i)
+          : frames ??
+                [0, if (config.durationFrames > 1) config.durationFrames - 1];
+      int? firstOps, lastOps;
+      var peak = 0;
+      for (var start = 0; start < indices.length; start += 16) {
+        final batch = indices.sublist(
+          start,
+          math.min(start + 16, indices.length),
+        );
+        final plans = await session.evaluateFrames(batch);
+        for (final plan in plans) {
+          if (plan.frame == 0) {
+            firstOps = plan.ops.length;
+          }
+          if (plan.frame == config.durationFrames - 1) {
+            lastOps = plan.ops.length;
+          }
+          peak = math.max(peak, plan.ops.length);
+          for (final (opIndex, op) in plan.ops.indexed) {
+            final key = op['source'];
+            if (const {
+                  'drawVideo',
+                  'drawImage',
+                  'drawAtlas',
+                }.contains(op['op']) &&
+                !config.sources.containsKey(key)) {
+              throw ComposeException(
+                'invalid_script',
+                'Frame ${plan.frame} ${op['op']} references unknown source "$key".',
+                details: {
+                  'frame': plan.frame,
+                  'op': op['op'],
+                  'op_index': opIndex,
+                  'field': 'source',
+                },
+              );
+            }
+          }
+        }
+      }
       final audio = await session.evaluateAudio();
+      for (var i = 0; i < audio.events.length; i++) {
+        final event = audio.events[i];
+        if (event['kind'] == 'clip' &&
+            !config.sources.containsKey(event['source'])) {
+          throw ComposeException(
+            'invalid_script',
+            'audio.events[$i] references unknown source "${event['source']}".',
+            details: {'field': 'audio.events[$i].source'},
+          );
+        }
+      }
       return ComposeValidationResult(
         config: config,
         diagnostics: {
@@ -97,12 +210,16 @@ class ComposeRenderOrchestrator {
           'duration_frames': config.durationFrames,
           'duration_seconds': config.durationSeconds,
           'source_keys': config.sources.keys.toList(growable: false),
-          'first_frame_ops': sampleFrames.first.ops.length,
-          'last_frame_ops': sampleFrames.last.ops.length,
+          'first_frame_ops': ?firstOps,
+          'last_frame_ops': ?lastOps,
+          'validated_frame_count': indices.length,
+          if (!allFrames) 'validated_frames': indices,
+          'max_frame_ops': peak,
           'audio_event_count': audio.events.length,
         },
       );
     } finally {
+      decoder.dispose();
       await session.close();
     }
   }
@@ -117,7 +234,9 @@ class ComposeRenderOrchestrator {
   }) async {
     final token = cancellation ?? MediaCancellation();
     final session = await ComposeJsSession.open(source);
-    final tempDir = await Directory.systemTemp.createTemp('reveric_compose_frames_');
+    final tempDir = await Directory.systemTemp.createTemp(
+      'reveric_compose_frames_',
+    );
     ComposeFrameDecoder? decoder;
     try {
       final config = session.config;
@@ -127,36 +246,40 @@ class ComposeRenderOrchestrator {
         end: config.durationFrames,
       );
       final resolvedSources = await resolveSources(config.sources);
-      final plans = await session.evaluateFrames(validated);
       decoder = ComposeFrameDecoder(
         runner: _runner,
         sources: resolvedSources,
         tempDir: tempDir,
       );
-      await decoder.preload(collectFrameMediaRequests(plans), token);
+      final activeDecoder = decoder;
+      session.sourceMetadataLoader = (key) =>
+          activeDecoder.sourceMetadata(key, token);
+      final plans = await session.evaluateFrames(validated);
 
       final captures = <Uint8List>[];
       final cells = <Map<String, dynamic>>[];
-      for (final plan in plans) {
-        if (token.cancelled) {
-          throw const MediaException(MediaFailure.cancelled);
+      await for (final batch in decoder.preparedBatches(plans, token)) {
+        for (final plan in batch) {
+          if (token.cancelled) {
+            throw const MediaException(MediaFailure.cancelled);
+          }
+          final png = await _renderer.renderFrame(
+            plan,
+            width: config.width,
+            height: config.height,
+            decoder: decoder,
+            scale: scale,
+            asPng: true,
+          );
+          captures.add(png);
+          final timeMs = (plan.frame * 1000 / config.fps).round();
+          cells.add({
+            'frame': plan.frame,
+            'timestamp_ms': timeMs,
+            'label': '#${plan.frame} (${(timeMs / 1000).toStringAsFixed(2)}s)',
+          });
+          await Future<void>.delayed(Duration.zero);
         }
-        final png = await _renderer.renderFrame(
-          plan,
-          width: config.width,
-          height: config.height,
-          decoder: decoder,
-          scale: scale,
-          asPng: true,
-        );
-        captures.add(png);
-        final timeMs = (plan.frame * 1000 / config.fps).round();
-        cells.add({
-          'frame': plan.frame,
-          'timestamp_ms': timeMs,
-          'label': '#${plan.frame} (${(timeMs / 1000).toStringAsFixed(2)}s)',
-        });
-        await Future<void>.delayed(Duration.zero);
       }
 
       final outW = math.max(2, ((config.width * scale) / 2).round() * 2);
@@ -181,86 +304,169 @@ class ComposeRenderOrchestrator {
     double scale = 1.0,
     int? chunkSize,
     int crf = 16,
+    double? startSec,
+    double? endSec,
   }) async {
     final token = cancellation ?? MediaCancellation();
     final session = await ComposeJsSession.open(source);
-    final tempDir = await Directory.systemTemp.createTemp('reveric_compose_render_');
+    final tempDir = await Directory.systemTemp.createTemp(
+      'reveric_compose_render_',
+    );
     ComposeFrameDecoder? decoder;
     try {
       final config = session.config;
-      final totalFrames = config.durationFrames;
+      final range = composeFrameRange(
+        fps: config.fps,
+        durationFrames: config.durationFrames,
+        startSec: startSec,
+        endSec: endSec,
+      );
+      final totalFrames = range.end - range.start;
       final outW = math.max(2, ((config.width * scale) / 2).round() * 2);
       final outH = math.max(2, ((config.height * scale) / 2).round() * 2);
-      final framesPerChunk = chunkSize ??
-          ((Platform.isAndroid || Platform.isIOS) ? 16 : 48);
+      if (chunkSize != null && chunkSize <= 0) {
+        throw const ComposeException(
+          'invalid_argument',
+          'chunkSize must be positive.',
+        );
+      }
+      final mobile = Platform.isAndroid || Platform.isIOS;
+      final chunkBudget = (mobile ? 128 : 384) * 1024 * 1024;
+      final framesPerChunk = math.min(
+        math.min(chunkSize ?? (mobile ? 16 : 48), 48),
+        math.max(1, chunkBudget ~/ (outW * outH * 4)),
+      );
 
       onProgress?.call('prepare', 0.0, 0, totalFrames);
       final resolvedSources = await resolveSources(config.sources);
-      final audioPlan = await session.evaluateAudio();
       decoder = ComposeFrameDecoder(
         runner: _runner,
         sources: resolvedSources,
         tempDir: tempDir,
-        enableIntraProxy: true,
+        enableIntraProxy:
+            totalFrames > framesPerChunk &&
+            (totalFrames > framesPerChunk * 3 ||
+                (startSec == null && endSec == null)),
       );
+      final activeDecoder = decoder;
+      session.sourceMetadataLoader = (key) =>
+          activeDecoder.sourceMetadata(key, token);
+      final audioPlan = await session.evaluateAudio();
 
       final partFiles = <File>[];
       var rendered = 0;
       // 在 Apple 平台上优先尝试 h264_videotoolbox 硬件编码；若首块失败则整片统一回退到 libx264，
       // 确保所有分块 SPS/PPS 一致以支持无损 concat copy。
       var useVideoToolbox = Platform.isMacOS || Platform.isIOS;
-      for (var start = 0; start < totalFrames; start += framesPerChunk) {
+      Future<List<ComposeFramePlan>> planChunk(int start) {
+        final end = math.min(range.end, start + framesPerChunk);
+        return session.evaluateFrames([for (var i = start; i < end; i++) i]);
+      }
+
+      var plans = await planChunk(range.start);
+      while (plans.isNotEmpty) {
         if (token.cancelled) {
           throw const MediaException(MediaFailure.cancelled);
         }
-        final end = math.min(totalFrames, start + framesPerChunk);
-        final chunkIndices = [for (var f = start; f < end; f++) f];
-        final plans = await session.evaluateFrames(chunkIndices);
-        await decoder.preload(collectFrameMediaRequests(plans), token);
-
-        final rawChunk = File(p.join(tempDir.path, 'chunk_${partFiles.length}.rgba'));
-        final partMp4 = File(p.join(tempDir.path, 'part_${partFiles.length}.mp4'));
+        final rawChunk = File(
+          p.join(tempDir.path, 'chunk_${partFiles.length}.rgba'),
+        );
+        final partMp4 = File(
+          p.join(tempDir.path, 'part_${partFiles.length}.mp4'),
+        );
+        final next = plans.last.frame + 1;
         try {
+          // 仅比较相邻帧的整份指令，含采样时间、变换和特效参数。不要根据源帧号猜测。
+          final distinct = <ComposeFramePlan>[
+            for (var i = 0; i < plans.length; i++)
+              if (i == 0 ||
+                  !const DeepCollectionEquality().equals(
+                    plans[i - 1].ops,
+                    plans[i].ops,
+                  ))
+                plans[i],
+          ];
+          final offsets = [
+            for (final plan in distinct) plan.frame - plans.first.frame,
+          ];
+          final repeatTail = offsets.last != plans.length - 1;
+          if (repeatTail) {
+            // 把最后一个时间点显式写入，保证 fps 过滤器知道尾部重复帧的终点。
+            offsets.add(plans.length - 1);
+          }
+          final chunkStart = rendered;
+
+          Stream<Uint8List> pixels() async* {
+            await for (final batch in activeDecoder.preparedBatches(
+              distinct,
+              token,
+            )) {
+              for (final plan in batch) {
+                if (token.cancelled) {
+                  throw const MediaException(MediaFailure.cancelled);
+                }
+                final rgba = await _renderer.renderFrame(
+                  plan,
+                  width: config.width,
+                  height: config.height,
+                  decoder: activeDecoder,
+                  scale: scale,
+                );
+                yield rgba;
+                if (repeatTail && plan == distinct.last) {
+                  yield rgba;
+                }
+                rendered = plan == distinct.last
+                    ? chunkStart + plans.length
+                    : plan.frame - range.start + 1;
+                onProgress?.call(
+                  'render',
+                  0.85 * rendered / totalFrames,
+                  rendered,
+                  totalFrames,
+                );
+              }
+            }
+          }
+
+          // addStream 按下游写入速度暂停生产，慢盘上不积压整块 RGBA。
           final sink = rawChunk.openWrite();
           try {
-            for (final plan in plans) {
-              if (token.cancelled) {
-                throw const MediaException(MediaFailure.cancelled);
-              }
-              final rgba = await _renderer.renderFrame(
-                plan,
-                width: config.width,
-                height: config.height,
-                decoder: decoder,
-                scale: scale,
-                asPng: false,
-              );
-              sink.add(rgba);
-              rendered++;
-              onProgress?.call(
-                'render',
-                0.85 * (rendered / totalFrames),
-                rendered,
-                totalFrames,
-              );
-              // 协作让出主事件循环，避免离屏渲染冻结 UI 与取消操作。
-              await Future<void>.delayed(Duration.zero);
-            }
+            await sink.addStream(pixels());
           } finally {
             await sink.close();
           }
-
-          useVideoToolbox = await _encodeChunk(
-            rawChunk: rawChunk,
-            partMp4: partMp4,
-            outW: outW,
-            outH: outH,
-            fps: config.fps,
-            crf: crf,
-            allowVideoToolbox: useVideoToolbox && partFiles.isEmpty,
-            forceVideoToolbox: useVideoToolbox && partFiles.isNotEmpty,
-            cancellation: token,
-          );
+          if (token.cancelled) {
+            throw const MediaException(MediaFailure.cancelled);
+          }
+          // 只预取下一块 JS 计划。编码与下一次探测分别绑定取消令牌，解码仍经
+          // FfmpegRunner 串行执行。两个 future 全部完成后才能释放本块文件和会话。
+          final encodeToken = MediaCancellation();
+          void cancelEncode() => unawaited(encodeToken.cancel());
+          token.addCancelListener(cancelEncode);
+          try {
+            await Future.wait<void>([
+              _encodeChunk(
+                rawChunk: rawChunk,
+                partMp4: partMp4,
+                outW: outW,
+                outH: outH,
+                fps: config.fps,
+                offsets: offsets,
+                crf: crf,
+                allowVideoToolbox: useVideoToolbox && partFiles.isEmpty,
+                forceVideoToolbox: useVideoToolbox && partFiles.isNotEmpty,
+                cancellation: encodeToken,
+              ).then<void>((value) {
+                useVideoToolbox = value;
+              }),
+              planChunk(next).then<void>((value) {
+                plans = value;
+              }),
+            ]);
+          } finally {
+            token.removeCancelListener(cancelEncode);
+          }
           partFiles.add(partMp4);
         } finally {
           if (await rawChunk.exists()) {
@@ -284,6 +490,8 @@ class ComposeRenderOrchestrator {
         audioFile = await mixer.render(
           audioPlan,
           durationSec: config.durationSeconds,
+          startSec: range.start / config.fps,
+          endSec: range.end / config.fps,
           cancellation: token,
         );
       }
@@ -294,7 +502,10 @@ class ComposeRenderOrchestrator {
         for (final part in partFiles)
           "file '${part.path.replaceAll("'", "'\\''")}'",
       ];
-      await concatFile.writeAsString('${concatLines.join('\n')}\n', flush: true);
+      await concatFile.writeAsString(
+        '${concatLines.join('\n')}\n',
+        flush: true,
+      );
 
       await outputFile.parent.create(recursive: true);
       final stagedOut = File('${outputFile.path}.part.mp4');
@@ -349,14 +560,26 @@ class ComposeRenderOrchestrator {
           cancellation: token,
         );
         final probeJson = await _runner.execute(
-          ['-v', 'error', '-of', 'json', '-show_format', '-show_streams', stagedOut.path],
+          [
+            '-v',
+            'error',
+            '-of',
+            'json',
+            '-show_format',
+            '-show_streams',
+            stagedOut.path,
+          ],
           probe: true,
           cancellation: token,
         );
         final info = MediaInfo.fromProbe(
           jsonDecode(probeJson) as Map<String, dynamic>,
         );
-        if (!info.hasVideo || info.width != outW || info.height != outH) {
+        if (!info.hasVideo ||
+            info.width != outW ||
+            info.height != outH ||
+            (info.frameCount != null && info.frameCount != totalFrames) ||
+            (audioFile != null && !info.hasAudio)) {
           throw const MediaException(MediaFailure.encoding_failed);
         }
         if (await outputFile.exists()) {
@@ -402,11 +625,20 @@ class ComposeRenderOrchestrator {
     required int outW,
     required int outH,
     required int fps,
+    required List<int> offsets,
     required int crf,
     required bool allowVideoToolbox,
     required bool forceVideoToolbox,
     required MediaCancellation cancellation,
   }) async {
+    // rawvideo 每帧的时基是 1/fps。先对唯一帧做颜色转换，再用原始时间戳
+    // 恢复重复帧。每块最多 48 帧，不生成与全片长度成比例的表达式。
+    final gaps = <String>[
+      for (var i = 1; i < offsets.length; i++)
+        if (offsets[i] > offsets[i - 1] + 1)
+          '+${offsets[i] - offsets[i - 1] - 1}*gte(N,$i)',
+    ];
+    final timing = gaps.isEmpty ? '' : ",setpts='N${gaps.join()}',fps=$fps";
     final commonInput = [
       '-y',
       '-f',
@@ -420,7 +652,7 @@ class ComposeRenderOrchestrator {
       '-i',
       rawChunk.path,
       '-vf',
-      'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+      'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p$timing',
     ];
     final commonColor = [
       '-colorspace',

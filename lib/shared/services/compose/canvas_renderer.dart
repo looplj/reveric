@@ -1,11 +1,11 @@
 // 职责: 使用 Flutter dart:ui GPU 画布与可组合 GLSL FragmentShader 执行纯正交 Layer 1 DrawList 离屏合成。
 // 关联文件:
 //   lib/shared/services/compose/draw_list.dart
+//   lib/shared/services/compose/text_layout.dart
 //   lib/shared/services/compose/svg_path_parser.dart
 //   lib/shared/services/compose/frame_decoder.dart
 //   lib/shared/services/compose/render_orchestrator.dart
 
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -13,6 +13,7 @@ import 'dart:ui' as ui;
 import 'draw_list.dart';
 import 'frame_decoder.dart';
 import 'svg_path_parser.dart';
+import 'text_layout.dart';
 
 const _maxParticlesPerOp = 4096;
 
@@ -89,8 +90,10 @@ class ComposeCanvasRenderer {
       _CanvasTarget(canvas: rootCanvas, recorder: rootRecorder),
     ];
 
+    var opIndex = 0;
     try {
-      for (final op in plan.ops) {
+      for (; opIndex < plan.ops.length; opIndex++) {
+        final op = plan.ops[opIndex];
         final target = targets.last;
         final canvas = target.canvas;
         final kind = op['op'] as String;
@@ -112,9 +115,6 @@ class ComposeCanvasRenderer {
                 targets,
                 outW: outW,
                 outH: outH,
-                sx: sx,
-                sy: sy,
-                logicalBounds: logicalBounds,
                 tempImages: tempImages,
               );
             }
@@ -187,13 +187,20 @@ class ComposeCanvasRenderer {
                 subRec,
                 ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
               );
-              subCanvas.scale(sx, sy);
+              // 以父画布的局部坐标录制，允许平移后的子图层围绕原点向左或向上延伸。
+              // 固定离屏纹理预算，缩放接近零时也不按逆变换后的局部宽高分配像素。
+              final visible = rect ?? canvas.getLocalClipBounds();
+              final bounds = visible.isFinite && !visible.isEmpty
+                  ? visible
+                  : logicalBounds;
+              subCanvas.scale(outW / bounds.width, outH / bounds.height);
+              subCanvas.translate(-bounds.left, -bounds.top);
               targets.add(
                 _CanvasTarget(
                   canvas: subCanvas,
                   recorder: subRec,
                   isOffscreenLayer: true,
-                  offscreenRect: rect,
+                  offscreenRect: bounds,
                   offscreenEffects: effects,
                   offscreenOpacity: opacity,
                   offscreenBlendMode: blendMode,
@@ -221,7 +228,7 @@ class ComposeCanvasRenderer {
                 paint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
               }
               target.saveTransformMarks.add(target.hasLocalTransform);
-              canvas.saveLayer(rect ?? logicalBounds, paint);
+              canvas.saveLayer(rect, paint);
             }
           case 'drawRect':
             _drawRect(canvas, op);
@@ -251,14 +258,14 @@ class ComposeCanvasRenderer {
               target,
               op,
               logicalBounds: logicalBounds,
-              outW: outW.toDouble(),
-              outH: outH.toDouble(),
               sx: sx,
               sy: sy,
               tempImages: tempImages,
             );
           case 'drawParticles':
             _drawParticles(canvas, op);
+          case 'drawAtlas':
+            _drawAtlas(canvas, op, decoder);
           case 'drawVertices':
             _drawVertices(canvas, op);
         }
@@ -275,9 +282,6 @@ class ComposeCanvasRenderer {
           targets,
           outW: outW,
           outH: outH,
-          sx: sx,
-          sy: sy,
-          logicalBounds: logicalBounds,
           tempImages: tempImages,
         );
       }
@@ -305,7 +309,27 @@ class ComposeCanvasRenderer {
         image?.dispose();
         picture.dispose();
       }
+    } on ComposeException catch (error) {
+      if (opIndex >= plan.ops.length) {
+        rethrow;
+      }
+      final kind = plan.ops[opIndex]['op'];
+      throw ComposeException(
+        error.code,
+        'Frame ${plan.frame} op[$opIndex] $kind: ${error.message}',
+        details: {
+          'frame': plan.frame,
+          'op_index': opIndex,
+          'op': kind,
+          ...?error.details,
+        },
+      );
     } finally {
+      for (final target in targets) {
+        if (target.recorder.isRecording) {
+          target.recorder.endRecording().dispose();
+        }
+      }
       for (final img in tempImages) {
         img.dispose();
       }
@@ -316,9 +340,6 @@ class ComposeCanvasRenderer {
     List<_CanvasTarget> targets, {
     required int outW,
     required int outH,
-    required double sx,
-    required double sy,
-    required ui.Rect logicalBounds,
     required List<ui.Image> tempImages,
   }) async {
     final popped = targets.removeLast();
@@ -331,20 +352,14 @@ class ComposeCanvasRenderer {
     }
     tempImages.add(layerImg);
     final parent = targets.last;
-    final dst = popped.offscreenRect ?? logicalBounds;
-    final src = ui.Rect.fromLTWH(
-      dst.left * sx,
-      dst.top * sy,
-      dst.width * sx,
-      dst.height * sy,
-    );
+    final dst = popped.offscreenRect!;
     await _drawImageWithEffects(
       parent,
       layerImg,
-      src,
+      ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
       dst,
-      sx: sx,
-      sy: sy,
+      sx: outW / dst.width,
+      sy: outH / dst.height,
       opacity: popped.offscreenOpacity,
       blendMode: popped.offscreenBlendMode,
       blur: popped.offscreenBlur,
@@ -358,8 +373,6 @@ class ComposeCanvasRenderer {
     _CanvasTarget target,
     Map<String, dynamic> op, {
     required ui.Rect logicalBounds,
-    required double outW,
-    required double outH,
     required double sx,
     required double sy,
     required List<ui.Image> tempImages,
@@ -383,8 +396,6 @@ class ComposeCanvasRenderer {
         shaderName,
         params,
         drawRect: logicalBounds,
-        pixelW: outW,
-        pixelH: outH,
         blendMode: blendMode,
       );
       return;
@@ -398,8 +409,6 @@ class ComposeCanvasRenderer {
         shaderName,
         params,
         drawRect: rect,
-        pixelW: tw.toDouble(),
-        pixelH: th.toDouble(),
         blendMode: ui.BlendMode.src,
       );
     });
@@ -423,8 +432,6 @@ class ComposeCanvasRenderer {
     String shaderName,
     Map params, {
     required ui.Rect drawRect,
-    required double pixelW,
-    required double pixelH,
     required ui.BlendMode blendMode,
   }) {
     if (shaderName == 'proceduralBg') {
@@ -464,7 +471,7 @@ class ComposeCanvasRenderer {
         final g3 = glowParams(2, const [0.90, 1.20, 7.0, 1.0]);
         final c3 = glowColor(2, const [4 / 255, 7 / 255, 11 / 255]);
 
-        shader.getUniformVec2('uSize').set(pixelW, pixelH);
+        shader.getUniformVec2('uSize').set(drawRect.width, drawRect.height);
         shader.getUniformVec3('uBaseColor').set(base[0], base[1], base[2]);
         shader.getUniformVec4('uGlow1').set(g1[0], g1[1], g1[2], g1[3]);
         shader.getUniformVec3('uGlow1Color').set(c1[0], c1[1], c1[2]);
@@ -506,7 +513,7 @@ class ComposeCanvasRenderer {
       );
       final shader = _beamGlint!.fragmentShader();
       try {
-        shader.getUniformVec2('uSize').set(pixelW, pixelH);
+        shader.getUniformVec2('uSize').set(drawRect.width, drawRect.height);
         shader.getUniformFloat('uGlintX').set(_num(params['glintX'], 0.5));
         shader.getUniformFloat('uSlope').set(_num(params['slope'], 0.244));
         shader.getUniformFloat('uCenterY').set(_num(params['centerY'], 0.492));
@@ -565,7 +572,11 @@ class ComposeCanvasRenderer {
     final timeSec = isImage ? 0.0 : _num(op['timeSec'], 0);
     final image = decoder.getCached(source, timeSec);
     if (image == null) {
-      return;
+      throw ComposeException(
+        'source_missing',
+        'Missing decoded frame for "$source" at ${timeSec}s.',
+        details: {'field': 'source', 'source': source, 'time_sec': timeSec},
+      );
     }
     final dst = _readRect(op['dstRect']);
     if (dst == null || dst.width <= 0.5 || dst.height <= 0.5) {
@@ -682,7 +693,6 @@ class ComposeCanvasRenderer {
             activeImage,
             activeSrc,
             drawRect: rect,
-            physDst: rect,
             effect: effect,
             opacity: 1.0,
             blendMode: ui.BlendMode.src,
@@ -710,18 +720,11 @@ class ComposeCanvasRenderer {
         }
         canvas.drawImageRect(activeImage, activeSrc, dst, paint);
       } else {
-        final physDst = ui.Rect.fromLTWH(
-          dst.left * sx,
-          dst.top * sy,
-          dst.width * sx,
-          dst.height * sy,
-        );
         _applyPostShader(
           canvas,
           activeImage,
           activeSrc,
           drawRect: dst,
-          physDst: physDst,
           effect: effects.last,
           opacity: opacity,
           blendMode: blendMode,
@@ -757,7 +760,6 @@ class ComposeCanvasRenderer {
     ui.Image image,
     ui.Rect src, {
     required ui.Rect drawRect,
-    required ui.Rect physDst,
     required Map<String, dynamic> effect,
     required double opacity,
     required ui.BlendMode blendMode,
@@ -770,7 +772,6 @@ class ComposeCanvasRenderer {
           image,
           src,
           drawRect,
-          physDst,
           effect,
           opacity: opacity,
           blendMode: blendMode,
@@ -781,7 +782,6 @@ class ComposeCanvasRenderer {
           image,
           src,
           drawRect,
-          physDst,
           effect,
           opacity: opacity,
           blendMode: blendMode,
@@ -792,7 +792,6 @@ class ComposeCanvasRenderer {
           image,
           src,
           drawRect,
-          physDst,
           effect,
           opacity: opacity,
           blendMode: blendMode,
@@ -803,7 +802,6 @@ class ComposeCanvasRenderer {
           image,
           src,
           drawRect,
-          physDst,
           effect,
           opacity: opacity,
           blendMode: blendMode,
@@ -814,7 +812,6 @@ class ComposeCanvasRenderer {
           image,
           src,
           drawRect,
-          physDst,
           effect,
           opacity: opacity,
           blendMode: blendMode,
@@ -825,7 +822,6 @@ class ComposeCanvasRenderer {
           image,
           src,
           drawRect,
-          physDst,
           effect,
           opacity: opacity,
           blendMode: blendMode,
@@ -836,7 +832,6 @@ class ComposeCanvasRenderer {
           image,
           src,
           drawRect,
-          physDst,
           effect,
           opacity: opacity,
           blendMode: blendMode,
@@ -847,7 +842,6 @@ class ComposeCanvasRenderer {
           image,
           src,
           drawRect,
-          physDst,
           effect,
           opacity: opacity,
           blendMode: blendMode,
@@ -865,13 +859,14 @@ class ComposeCanvasRenderer {
     ui.FragmentShader shader,
     ui.Image image,
     ui.Rect src,
-    ui.Rect physDst,
+    ui.Rect drawRect,
   ) {
+    // FlutterFragCoord 使用画布局部坐标。源纹理按像素归一化，目标矩形随画布变换。
     shader.getUniformVec4('uDstRect').set(
-      physDst.left,
-      physDst.top,
-      physDst.width,
-      physDst.height,
+      drawRect.left,
+      drawRect.top,
+      drawRect.width,
+      drawRect.height,
     );
     shader.getUniformVec4('uSrcRect').set(
       src.left / image.width,
@@ -886,14 +881,13 @@ class ComposeCanvasRenderer {
     ui.Image image,
     ui.Rect src,
     ui.Rect drawRect,
-    ui.Rect physDst,
     Map<String, dynamic> grade, {
     required double opacity,
     required ui.BlendMode blendMode,
   }) {
     final shader = _colorGrade!.fragmentShader();
     try {
-      _setCommonRectUniforms(shader, image, src, physDst);
+      _setCommonRectUniforms(shader, image, src, drawRect);
       shader.getUniformVec2('uTexSize').set(
         image.width.toDouble(),
         image.height.toDouble(),
@@ -921,7 +915,6 @@ class ComposeCanvasRenderer {
     ui.Image image,
     ui.Rect src,
     ui.Rect drawRect,
-    ui.Rect physDst,
     Map<String, dynamic> mb, {
     required double opacity,
     required ui.BlendMode blendMode,
@@ -932,7 +925,7 @@ class ComposeCanvasRenderer {
         mb['streakColor'],
         const [106 / 255, 128 / 255, 147 / 255],
       );
-      _setCommonRectUniforms(shader, image, src, physDst);
+      _setCommonRectUniforms(shader, image, src, drawRect);
       shader.getUniformFloat('uBlurAmount').set(_num(mb['amount'], 0.0));
       shader.getUniformFloat('uBlurMix').set(_num(mb['mix'], 0.0));
       shader.getUniformFloat('uAngle').set(_num(mb['angle'], 0.0));
@@ -967,7 +960,6 @@ class ComposeCanvasRenderer {
     ui.Image image,
     ui.Rect src,
     ui.Rect drawRect,
-    ui.Rect physDst,
     Map<String, dynamic> rb, {
     required double opacity,
     required ui.BlendMode blendMode,
@@ -976,7 +968,7 @@ class ComposeCanvasRenderer {
     try {
       final center = _parseVec2(rb['center'], const [0.5, 0.5]);
       final isSpin = rb['mode'] == 'spin';
-      _setCommonRectUniforms(shader, image, src, physDst);
+      _setCommonRectUniforms(shader, image, src, drawRect);
       shader.getUniformVec2('uCenter').set(center[0], center[1]);
       shader.getUniformFloat('uStrength').set(_num(rb['strength'], 0.12));
       shader.getUniformFloat('uSpin').set(isSpin ? 1.0 : 0.0);
@@ -999,7 +991,6 @@ class ComposeCanvasRenderer {
     ui.Image image,
     ui.Rect src,
     ui.Rect drawRect,
-    ui.Rect physDst,
     Map<String, dynamic> dp, {
     required double opacity,
     required ui.BlendMode blendMode,
@@ -1008,7 +999,7 @@ class ComposeCanvasRenderer {
     try {
       final center = _parseVec2(dp['center'], const [0.5, 0.5]);
       final isWave = dp['mode'] == 'wave';
-      _setCommonRectUniforms(shader, image, src, physDst);
+      _setCommonRectUniforms(shader, image, src, drawRect);
       shader.getUniformVec2('uCenter').set(center[0], center[1]);
       shader.getUniformFloat('uMode').set(isWave ? 1.0 : 0.0);
       shader.getUniformFloat('uRadius').set(_num(dp['radius'], 0.25));
@@ -1035,14 +1026,13 @@ class ComposeCanvasRenderer {
     ui.Image image,
     ui.Rect src,
     ui.Rect drawRect,
-    ui.Rect physDst,
     Map<String, dynamic> bg, {
     required double opacity,
     required ui.BlendMode blendMode,
   }) {
     final shader = _bloomGlow!.fragmentShader();
     try {
-      _setCommonRectUniforms(shader, image, src, physDst);
+      _setCommonRectUniforms(shader, image, src, drawRect);
       shader.getUniformFloat('uThreshold').set(_num(bg['threshold'], 0.6));
       shader.getUniformFloat('uIntensity').set(_num(bg['intensity'], 0.85));
       shader.getUniformFloat('uRadius').set(_num(bg['radius'], 0.015));
@@ -1064,7 +1054,6 @@ class ComposeCanvasRenderer {
     ui.Image image,
     ui.Rect src,
     ui.Rect drawRect,
-    ui.Rect physDst,
     Map<String, dynamic> lk, {
     required double opacity,
     required ui.BlendMode blendMode,
@@ -1073,7 +1062,7 @@ class ComposeCanvasRenderer {
     try {
       final lift = _parseVec3(lk['lift'], const [0.0, 0.0, 0.0]);
       final mode = lk['mode'] == 'luma' ? 1.0 : 0.0;
-      _setCommonRectUniforms(shader, image, src, physDst);
+      _setCommonRectUniforms(shader, image, src, drawRect);
       shader.getUniformFloat('uGain').set(_num(lk['gain'], 20.0));
       shader.getUniformVec3('uLift').set(lift[0], lift[1], lift[2]);
       shader.getUniformFloat('uOpacity').set(opacity);
@@ -1095,7 +1084,6 @@ class ComposeCanvasRenderer {
     ui.Image image,
     ui.Rect src,
     ui.Rect drawRect,
-    ui.Rect physDst,
     Map<String, dynamic> ck, {
     required double opacity,
     required ui.BlendMode blendMode,
@@ -1103,7 +1091,7 @@ class ComposeCanvasRenderer {
     final shader = _chromaKey!.fragmentShader();
     try {
       final keyColor = _parseColorRgb(ck['keyColor'], const [0.0, 1.0, 0.0]);
-      _setCommonRectUniforms(shader, image, src, physDst);
+      _setCommonRectUniforms(shader, image, src, drawRect);
       shader.getUniformVec3('uKeyColor').set(
         keyColor[0],
         keyColor[1],
@@ -1130,14 +1118,13 @@ class ComposeCanvasRenderer {
     ui.Image image,
     ui.Rect src,
     ui.Rect drawRect,
-    ui.Rect physDst,
     Map<String, dynamic> ch, {
     required double opacity,
     required ui.BlendMode blendMode,
   }) {
     final shader = _chromaticGlitch!.fragmentShader();
     try {
-      _setCommonRectUniforms(shader, image, src, physDst);
+      _setCommonRectUniforms(shader, image, src, drawRect);
       shader.getUniformFloat('uShift').set(_num(ch['shift'], 0.008));
       shader.getUniformFloat('uGlitch').set(_num(ch['glitch'], 0.0));
       shader.getUniformFloat('uTime').set(_num(ch['time'], 0.0));
@@ -1253,8 +1240,89 @@ class ComposeCanvasRenderer {
     canvas.drawPath(path, paint);
   }
 
+  void _drawAtlas(
+    ui.Canvas canvas,
+    Map<String, dynamic> op,
+    ComposeFrameDecoder decoder,
+  ) {
+    final source = op['source'] as String;
+    final image = decoder.getCached(source, 0);
+    if (image == null) {
+      throw ComposeException(
+        'source_missing',
+        'Missing atlas image "$source".',
+        details: const {'field': 'source'},
+      );
+    }
+    final transforms = op['transforms'] as List;
+    final rawRects = op['rects'] as List;
+    final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
+    if (opacity <= 0.0005 || rawRects.isEmpty) {
+      return;
+    }
+    final rects = Float32List(rawRects.length);
+    for (var i = 0; i < rawRects.length; i += 4) {
+      final x = _num(rawRects[i], 0);
+      final y = _num(rawRects[i + 1], 0);
+      rects[i] = x;
+      rects[i + 1] = y;
+      rects[i + 2] = x + _num(rawRects[i + 2], 0);
+      rects[i + 3] = y + _num(rawRects[i + 3], 0);
+    }
+    final colors = _batchColors(op['colors'], rects.length ~/ 4);
+    final paint = ui.Paint()
+      ..blendMode = _parseBlendMode(op['blendMode'])
+      ..filterQuality = ui.FilterQuality.low
+      ..color = ui.Color.fromARGB((opacity * 255).round(), 255, 255, 255);
+    canvas.drawRawAtlas(
+      image,
+      _coordinates(transforms),
+      rects,
+      colors,
+      colors == null ? null : ui.BlendMode.modulate,
+      null,
+      paint,
+    );
+  }
+
+  static Int32List? _batchColors(Object? raw, int count, {double opacity = 1}) {
+    if (raw == null) {
+      return null;
+    }
+    if (raw is! List || raw.length != count) {
+      throw ComposeException(
+        'invalid_script',
+        'Expected $count colors.',
+        details: const {'field': 'colors'},
+      );
+    }
+    if (opacity == 1 && raw is Int32List) {
+      return raw;
+    }
+    if (opacity == 1 && raw is Uint32List) {
+      return Int32List.sublistView(raw);
+    }
+    final colors = Int32List(count);
+    for (var i = 0; i < count; i++) {
+      final color = _parseColor(raw[i], 0xFFFFFFFF);
+      colors[i] = color.withAlpha((color.a * opacity * 255).round()).toARGB32();
+    }
+    return colors;
+  }
+
+  static Float32List _coordinates(List raw) {
+    if (raw is Float32List) {
+      return raw;
+    }
+    final coordinates = Float32List(raw.length);
+    for (var i = 0; i < raw.length; i++) {
+      coordinates[i] = _num(raw[i], 0);
+    }
+    return coordinates;
+  }
+
   void _drawParticles(ui.Canvas canvas, Map<String, dynamic> op) {
-    final raw = Float32List.fromList([for (final v in op['items'] as List) (v as num).toDouble()]);
+    final raw = op['items'] as Float32List;
     if (raw.isEmpty) {
       return;
     }
@@ -1353,46 +1421,43 @@ class ComposeCanvasRenderer {
       return;
     }
     final vertexCount = rawPos.length ~/ 2;
-    final positions = Float32List(rawPos.length);
-    var minX = double.infinity;
-    var minY = double.infinity;
-    var maxX = double.negativeInfinity;
-    var maxY = double.negativeInfinity;
-    for (var i = 0; i < vertexCount; i++) {
-      final x = _num(rawPos[i * 2], 0);
-      final y = _num(rawPos[i * 2 + 1], 0);
-      positions[i * 2] = x;
-      positions[i * 2 + 1] = y;
-      if (x < minX) {
-        minX = x;
+    final positions = _coordinates(rawPos);
+    ui.Rect? bounds;
+    if (op['gradient'] != null) {
+      var minX = positions[0];
+      var minY = positions[1];
+      var maxX = minX;
+      var maxY = minY;
+      for (var i = 2; i < positions.length; i += 2) {
+        minX = math.min(minX, positions[i]);
+        minY = math.min(minY, positions[i + 1]);
+        maxX = math.max(maxX, positions[i]);
+        maxY = math.max(maxY, positions[i + 1]);
       }
-      if (y < minY) {
-        minY = y;
-      }
-      if (x > maxX) {
-        maxX = x;
-      }
-      if (y > maxY) {
-        maxY = y;
-      }
+      bounds = ui.Rect.fromLTRB(minX, minY, maxX, maxY);
     }
-    Int32List? colors;
-    final rawColors = op['colors'];
-    if (rawColors is List && rawColors.length == vertexCount) {
-      colors = Int32List(vertexCount);
-      for (var i = 0; i < vertexCount; i++) {
-        final col = _parseColor(rawColors[i], 0xFFFFFFFF);
-        colors[i] = col
-            .withAlpha(((col.a * opacity).clamp(0.0, 1.0) * 255).round())
-            .toARGB32();
-      }
-    }
+    final colors = _batchColors(op['colors'], vertexCount, opacity: opacity);
     Uint16List? indices;
     final rawIndices = op['indices'];
     if (rawIndices is List && rawIndices.isNotEmpty) {
-      indices = Uint16List(rawIndices.length);
+      indices = rawIndices is Uint16List
+          ? rawIndices
+          : Uint16List(rawIndices.length);
       for (var i = 0; i < rawIndices.length; i++) {
-        indices[i] = _num(rawIndices[i], 0).round().clamp(0, vertexCount - 1);
+        final index = rawIndices[i];
+        if (index is! num ||
+            index < 0 ||
+            index >= vertexCount ||
+            index != index.truncate()) {
+          throw ComposeException(
+            'invalid_script',
+            'Invalid vertex index at indices[$i].',
+            details: {'field': 'indices[$i]'},
+          );
+        }
+        if (rawIndices is! Uint16List) {
+          indices[i] = index.toInt();
+        }
       }
     }
     final mode = switch (op['mode']) {
@@ -1406,12 +1471,20 @@ class ComposeCanvasRenderer {
       colors: colors,
       indices: indices,
     );
-    final bounds = ui.Rect.fromLTRB(minX, minY, maxX, maxY);
-    final paint = _buildPaint(op, bounds: bounds) ?? ui.Paint();
-    final vertexBlend = colors != null
-        ? ui.BlendMode.dst
-        : ui.BlendMode.src;
-    canvas.drawVertices(vertices, vertexBlend, paint);
+    try {
+      final paint = _buildPaint(op, bounds: bounds) ?? ui.Paint();
+      if (colors != null) {
+        // 每个顶点已带混合后的透明度，避免画笔 alpha 再次叠乘。
+        paint.color = const ui.Color(0xFFFFFFFF);
+      }
+      canvas.drawVertices(
+        vertices,
+        colors != null ? ui.BlendMode.dst : ui.BlendMode.src,
+        paint,
+      );
+    } finally {
+      vertices.dispose();
+    }
   }
 
   void _drawText(ui.Canvas canvas, Map<String, dynamic> op) {
@@ -1423,208 +1496,144 @@ class ComposeCanvasRenderer {
     if (spans.isEmpty) {
       return;
     }
-    final fontSize = _num(op['fontSize'], 48);
-    final weight = _parseFontWeight(op['weight']);
-    final family = _resolveFontFamily(op['fontFamily'] as String?);
-    final align = _parseTextAlign(op['align']);
-    final hasExplicitMaxWidth = op['maxWidth'] is num;
-    final maxWidth = _num(op['maxWidth'], 4000);
-    final lineHeight = op['lineHeight'] is num
-        ? (op['lineHeight'] as num).toDouble()
-        : null;
-    final letterSpacing = op['letterSpacing'] is num
-        ? (op['letterSpacing'] as num).toDouble()
-        : null;
-    final maxLines = op['maxLines'] is num
-        ? (op['maxLines'] as num).round().clamp(1, 1000)
-        : null;
-    final ellipsis = op['ellipsis'] is String ? op['ellipsis'] as String : null;
+    final layout = ComposeTextLayout(op);
     final baseColor = _parseColor(op['color'], 0xFFFFFFFF);
     final blendMode = _parseBlendMode(op['blendMode']);
     final blur = _num(op['blur'], 0);
     final colorMatrix = _parseColorMatrix(op['colorMatrix']);
-    final italic = op['italic'] == true;
 
     ui.Paragraph buildParagraph({
       ui.Paint? overridePaint,
       required bool applyBackgrounds,
-    }) {
-      final pb = ui.ParagraphBuilder(
-        ui.ParagraphStyle(
-          textAlign: align,
-          fontFamily: family,
-          fontSize: fontSize,
-          fontWeight: weight,
-          fontStyle: italic ? ui.FontStyle.italic : ui.FontStyle.normal,
-          height: lineHeight,
-          maxLines: maxLines,
-          ellipsis: ellipsis,
-        ),
-      );
-      for (final span in spans) {
-        final spanColor = span.color ?? baseColor;
-        final effColor = spanColor.withAlpha(
-          ((spanColor.a * opacity).clamp(0.0, 1.0) * 255).round(),
+    }) => layout.buildParagraph(
+      spans,
+      baseColor: baseColor,
+      opacity: opacity,
+      overridePaint: overridePaint,
+      applyBackgrounds: applyBackgrounds,
+    );
+
+    final probe = buildParagraph(applyBackgrounds: true);
+    try {
+      final measuredW = layout.widthOf(probe);
+      final measuredH = probe.height;
+      final anchorX = _num(op['anchorX'], 0);
+      final anchorY = _num(op['anchorY'], 0);
+      final originX = _num(op['x'], 0) - measuredW * anchorX;
+      final originY = _num(op['y'], 0) - measuredH * anchorY;
+      final localTextBounds = ui.Rect.fromLTWH(0, 0, measuredW, measuredH);
+
+      final needsCustomFillPaint =
+          op['gradient'] is Map ||
+          blendMode != ui.BlendMode.srcOver ||
+          blur > 0.1 ||
+          colorMatrix != null;
+
+      // 1. 可选文字投影
+      final shadow = _buildShadow(op);
+      if (shadow != null) {
+        final shadowPara = buildParagraph(
+          overridePaint: shadow.paint,
+          applyBackgrounds: false,
         );
-        ui.Paint? bgPaint;
-        if (applyBackgrounds && span.backgroundColor != null) {
-          final bg = span.backgroundColor!;
-          bgPaint = ui.Paint()
-            ..color = bg.withAlpha(
-              ((bg.a * opacity).clamp(0.0, 1.0) * 255).round(),
-            );
-        }
-        pb.pushStyle(
-          ui.TextStyle(
-            fontFamily: span.fontFamily ?? family,
-            fontFamilyFallback: _fontFallbacks,
-            fontSize: span.fontSize ?? fontSize,
-            fontWeight: span.weight ?? weight,
-            fontStyle: (span.italic ?? italic)
-                ? ui.FontStyle.italic
-                : ui.FontStyle.normal,
-            color: overridePaint == null ? effColor : null,
-            foreground: overridePaint,
-            background: bgPaint,
-            height: lineHeight,
-            letterSpacing: span.letterSpacing ?? letterSpacing,
-          ),
+        canvas.drawParagraph(
+          shadowPara,
+          ui.Offset(originX + shadow.offset.dx, originY + shadow.offset.dy),
         );
-        pb.addText(span.text);
-        pb.pop();
+        shadowPara.dispose();
       }
-      final para = pb.build();
-      para.layout(ui.ParagraphConstraints(width: maxWidth));
-      return para;
-    }
 
-    // 先测量精确排版包围盒，以便锚点对齐与 gradient(units:'bounds') 精确映射。
-    final probe = buildParagraph(overridePaint: null, applyBackgrounds: false);
-    final measuredW = (hasExplicitMaxWidth && align != ui.TextAlign.left)
-        ? maxWidth
-        : probe.longestLine;
-    final measuredH = probe.height;
-    final anchorX = _num(op['anchorX'], 0);
-    final anchorY = _num(op['anchorY'], 0);
-    final originX = _num(op['x'], 0) - measuredW * anchorX;
-    final originY = _num(op['y'], 0) - measuredH * anchorY;
-    final localTextBounds = ui.Rect.fromLTWH(0, 0, measuredW, measuredH);
+      // 2. 可选描边（支持纯色或渐变）
+      final strokeWidth = _num(op['strokeWidth'], 0);
+      if (strokeWidth > 0) {
+        final strokeColor = _parseColor(
+          op['strokeColor'],
+          baseColor.toARGB32(),
+        );
+        final strokePaint = ui.Paint()
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = strokeWidth * 2
+          ..strokeJoin = _parseStrokeJoin(op['strokeJoin'], ui.StrokeJoin.round)
+          ..strokeCap = _parseStrokeCap(op['strokeCap'], ui.StrokeCap.round)
+          ..isAntiAlias = true
+          ..blendMode = blendMode
+          ..color = strokeColor.withAlpha(
+            ((strokeColor.a * opacity).clamp(0.0, 1.0) * 255).round(),
+          );
+        final strokeGrad = op['strokeGradient'] is Map
+            ? op['strokeGradient'] as Map
+            : (op['gradient'] is Map && op['strokeColor'] == null
+                  ? op['gradient'] as Map
+                  : null);
+        if (strokeGrad != null) {
+          final shader = _buildGradientShader(
+            strokeGrad,
+            opacity: opacity,
+            bounds: localTextBounds,
+            userSpaceOffset: ui.Offset(-originX, -originY),
+          );
+          if (shader != null) {
+            strokePaint.shader = shader;
+          }
+        }
+        if (blur > 0.1) {
+          strokePaint.maskFilter = ui.MaskFilter.blur(
+            ui.BlurStyle.normal,
+            blur,
+          );
+        }
+        if (colorMatrix != null) {
+          strokePaint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
+        }
+        final strokePara = buildParagraph(
+          overridePaint: strokePaint,
+          applyBackgrounds: false,
+        );
+        canvas.drawParagraph(strokePara, ui.Offset(originX, originY));
+        strokePara.dispose();
+      }
 
-    final needsCustomFillPaint = op['gradient'] is Map ||
-        blendMode != ui.BlendMode.srcOver ||
-        blur > 0.1 ||
-        colorMatrix != null;
+      // 3. 主填充文字
+      if (!needsCustomFillPaint) {
+        canvas.drawParagraph(probe, ui.Offset(originX, originY));
+        return;
+      }
 
-    // 1. 可选文字投影
-    final shadow = _buildShadow(op);
-    if (shadow != null) {
-      final shadowPara = buildParagraph(
-        overridePaint: shadow.paint,
-        applyBackgrounds: false,
-      );
-      canvas.drawParagraph(
-        shadowPara,
-        ui.Offset(originX + shadow.offset.dx, originY + shadow.offset.dy),
-      );
-      shadowPara.dispose();
-    }
-
-    // 2. 可选描边（支持纯色或渐变）
-    final strokeWidth = _num(op['strokeWidth'], 0);
-    if (strokeWidth > 0) {
-      final strokeColor = _parseColor(op['strokeColor'], baseColor.toARGB32());
-      final strokePaint = ui.Paint()
-        ..style = ui.PaintingStyle.stroke
-        ..strokeWidth = strokeWidth * 2
-        ..strokeJoin = _parseStrokeJoin(op['strokeJoin'], ui.StrokeJoin.round)
-        ..strokeCap = _parseStrokeCap(op['strokeCap'], ui.StrokeCap.round)
+      final fillPaint = ui.Paint()
         ..isAntiAlias = true
         ..blendMode = blendMode
-        ..color = strokeColor.withAlpha(
-          ((strokeColor.a * opacity).clamp(0.0, 1.0) * 255).round(),
+        ..color = baseColor.withAlpha(
+          ((baseColor.a * opacity).clamp(0.0, 1.0) * 255).round(),
         );
-      final strokeGrad = op['strokeGradient'] is Map
-          ? op['strokeGradient'] as Map
-          : (op['gradient'] is Map && op['strokeColor'] == null
-                ? op['gradient'] as Map
-                : null);
-      if (strokeGrad != null) {
+      if (op['gradient'] is Map) {
         final shader = _buildGradientShader(
-          strokeGrad,
+          op['gradient'] as Map,
           opacity: opacity,
           bounds: localTextBounds,
           userSpaceOffset: ui.Offset(-originX, -originY),
         );
         if (shader != null) {
-          strokePaint.shader = shader;
+          fillPaint.shader = shader;
         }
       }
       if (blur > 0.1) {
-        strokePaint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, blur);
+        fillPaint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, blur);
       }
       if (colorMatrix != null) {
-        strokePaint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
+        fillPaint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
       }
-      final strokePara = buildParagraph(
-        overridePaint: strokePaint,
-        applyBackgrounds: false,
+      final fillPara = buildParagraph(
+        overridePaint: fillPaint,
+        applyBackgrounds: true,
       );
-      canvas.drawParagraph(strokePara, ui.Offset(originX, originY));
-      strokePara.dispose();
+      canvas.drawParagraph(fillPara, ui.Offset(originX, originY));
+      fillPara.dispose();
+    } finally {
+      probe.dispose();
     }
-
-    // 3. 主填充文字
-    if (!needsCustomFillPaint) {
-      // 如果有 span 背景色需要重新 build，否则直接复用 probe
-      final hasSpanBg = spans.any((s) => s.backgroundColor != null);
-      if (hasSpanBg) {
-        probe.dispose();
-        final fillPara = buildParagraph(
-          overridePaint: null,
-          applyBackgrounds: true,
-        );
-        canvas.drawParagraph(fillPara, ui.Offset(originX, originY));
-        fillPara.dispose();
-      } else {
-        canvas.drawParagraph(probe, ui.Offset(originX, originY));
-        probe.dispose();
-      }
-      return;
-    }
-
-    probe.dispose();
-    final fillPaint = ui.Paint()
-      ..isAntiAlias = true
-      ..blendMode = blendMode
-      ..color = baseColor.withAlpha(
-        ((baseColor.a * opacity).clamp(0.0, 1.0) * 255).round(),
-      );
-    if (op['gradient'] is Map) {
-      final shader = _buildGradientShader(
-        op['gradient'] as Map,
-        opacity: opacity,
-        bounds: localTextBounds,
-        userSpaceOffset: ui.Offset(-originX, -originY),
-      );
-      if (shader != null) {
-        fillPaint.shader = shader;
-      }
-    }
-    if (blur > 0.1) {
-      fillPaint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, blur);
-    }
-    if (colorMatrix != null) {
-      fillPaint.colorFilter = ui.ColorFilter.matrix(colorMatrix);
-    }
-    final fillPara = buildParagraph(
-      overridePaint: fillPaint,
-      applyBackgrounds: true,
-    );
-    canvas.drawParagraph(fillPara, ui.Offset(originX, originY));
-    fillPara.dispose();
   }
 
-  List<_TextSpanSpec> _extractTextSpans(Map<String, dynamic> op) {
+  List<ComposeTextSpan> _extractTextSpans(Map<String, dynamic> op) {
     final maxCharsRaw = op['maxChars'];
     int? remaining = maxCharsRaw is num ? maxCharsRaw.floor() : null;
     if (remaining != null && remaining <= 0) {
@@ -1650,7 +1659,7 @@ class ComposeCanvasRenderer {
 
     final rawSpans = op['spans'];
     if (rawSpans is List && rawSpans.isNotEmpty) {
-      final out = <_TextSpanSpec>[];
+      final out = <ComposeTextSpan>[];
       for (final item in rawSpans) {
         if (item is! Map) {
           continue;
@@ -1661,7 +1670,7 @@ class ComposeCanvasRenderer {
           continue;
         }
         out.add(
-          _TextSpanSpec(
+          ComposeTextSpan(
             text: text,
             color: item['color'] != null
                 ? _parseColor(item['color'], 0xFFFFFFFF)
@@ -1673,10 +1682,12 @@ class ComposeCanvasRenderer {
                 ? (item['fontSize'] as num).toDouble()
                 : null,
             weight: item['weight'] != null
-                ? _parseFontWeight(item['weight'])
+                ? ComposeTextLayout.parseFontWeight(item['weight'])
                 : null,
             fontFamily: item['fontFamily'] is String
-                ? _resolveFontFamily(item['fontFamily'] as String)
+                ? ComposeTextLayout.resolveFontFamily(
+                    item['fontFamily'] as String,
+                  )
                 : null,
             italic: item['italic'] is bool ? item['italic'] as bool : null,
             letterSpacing: item['letterSpacing'] is num
@@ -1696,7 +1707,7 @@ class ComposeCanvasRenderer {
     if (text.isEmpty) {
       return const [];
     }
-    return [_TextSpanSpec(text: text)];
+    return [ComposeTextSpan(text: text)];
   }
 
   ui.Paint? _buildPaint(
@@ -1923,54 +1934,6 @@ class ComposeCanvasRenderer {
     return ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(r));
   }
 
-  static final List<String> _fontFallbacks = [
-    if (Platform.isMacOS || Platform.isIOS) 'PingFang SC',
-    if (Platform.isWindows) 'Microsoft YaHei',
-    'LXGWWenKai',
-    'Noto Sans CJK SC',
-    'sans-serif',
-  ];
-
-  static String _resolveFontFamily(String? requested) {
-    if (requested != null && requested.trim().isNotEmpty) {
-      if (requested == 'sans' || requested == 'system') {
-        return Platform.isMacOS || Platform.isIOS ? 'PingFang SC' : 'LXGWWenKai';
-      }
-      return requested.trim();
-    }
-    return Platform.isMacOS || Platform.isIOS ? 'PingFang SC' : 'LXGWWenKai';
-  }
-
-  static ui.FontWeight _parseFontWeight(Object? raw) {
-    final w = raw is num ? raw.round() : 400;
-    if (w >= 900) {
-      return ui.FontWeight.w900;
-    }
-    if (w >= 800) {
-      return ui.FontWeight.w800;
-    }
-    if (w >= 700) {
-      return ui.FontWeight.w700;
-    }
-    if (w >= 600) {
-      return ui.FontWeight.w600;
-    }
-    if (w >= 500) {
-      return ui.FontWeight.w500;
-    }
-    if (w >= 400) {
-      return ui.FontWeight.w400;
-    }
-    return ui.FontWeight.w300;
-  }
-
-  static ui.TextAlign _parseTextAlign(Object? raw) => switch (raw) {
-    'center' => ui.TextAlign.center,
-    'right' => ui.TextAlign.right,
-    'justify' => ui.TextAlign.justify,
-    _ => ui.TextAlign.left,
-  };
-
   static ui.StrokeCap _parseStrokeCap(Object? raw, ui.StrokeCap fallback) =>
       switch (raw) {
         'butt' => ui.StrokeCap.butt,
@@ -2095,24 +2058,30 @@ class ComposeCanvasRenderer {
             return ui.Color(v);
           }
         }
-      } else if (s.startsWith('rgba(') && s.endsWith(')')) {
-        final parts = s.substring(5, s.length - 1).split(',');
-        if (parts.length == 4) {
-          final r = (double.tryParse(parts[0].trim()) ?? 255).round().clamp(0, 255);
-          final g = (double.tryParse(parts[1].trim()) ?? 255).round().clamp(0, 255);
-          final b = (double.tryParse(parts[2].trim()) ?? 255).round().clamp(0, 255);
-          final a = ((double.tryParse(parts[3].trim()) ?? 1.0) * 255)
-              .round()
-              .clamp(0, 255);
-          return ui.Color.fromARGB(a, r, g, b);
-        }
-      } else if (s.startsWith('rgb(') && s.endsWith(')')) {
-        final parts = s.substring(4, s.length - 1).split(',');
-        if (parts.length == 3) {
-          final r = (double.tryParse(parts[0].trim()) ?? 255).round().clamp(0, 255);
-          final g = (double.tryParse(parts[1].trim()) ?? 255).round().clamp(0, 255);
-          final b = (double.tryParse(parts[2].trim()) ?? 255).round().clamp(0, 255);
-          return ui.Color.fromARGB(255, r, g, b);
+      } else if ((s.startsWith('rgba(') || s.startsWith('rgb(')) &&
+          s.endsWith(')')) {
+        final withAlpha = s.startsWith('rgba(');
+        final parts = s.substring(withAlpha ? 5 : 4, s.length - 1).split(',');
+        if (parts.length == (withAlpha ? 4 : 3)) {
+          int component(int i) {
+            final channel = double.tryParse(parts[i].trim());
+            if (channel == null || !channel.isFinite) {
+              throw ComposeException(
+                'invalid_script',
+                'Color channel $i must be finite.',
+                details: {'field': 'color[$i]'},
+              );
+            }
+            return (i == 3 ? channel.clamp(0, 1) * 255 : channel.clamp(0, 255))
+                .round();
+          }
+
+          return ui.Color.fromARGB(
+            withAlpha ? component(3) : 255,
+            component(0),
+            component(1),
+            component(2),
+          );
         }
       }
     }
@@ -2150,26 +2119,4 @@ class _ShadowSpec {
   const _ShadowSpec({required this.offset, required this.paint});
   final ui.Offset offset;
   final ui.Paint paint;
-}
-
-class _TextSpanSpec {
-  const _TextSpanSpec({
-    required this.text,
-    this.color,
-    this.backgroundColor,
-    this.fontSize,
-    this.weight,
-    this.fontFamily,
-    this.italic,
-    this.letterSpacing,
-  });
-
-  final String text;
-  final ui.Color? color;
-  final ui.Color? backgroundColor;
-  final double? fontSize;
-  final ui.FontWeight? weight;
-  final String? fontFamily;
-  final bool? italic;
-  final double? letterSpacing;
 }

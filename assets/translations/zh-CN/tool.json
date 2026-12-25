@@ -310,6 +310,8 @@
   "tool.run_compose_list": "列出合成脚本",
   "tool.run_compose_read": "读取合成脚本",
   "tool.run_compose_write": "保存合成脚本",
+  "tool.run_compose_patch": "局部修改合成脚本",
+  "tool.run_compose_validate": "校验合成脚本",
   "tool.run_compose_frames": "查看合成画面",
   "tool.run_compose_preview": "渲染合成预览",
   "tool.run_compose_export": "导出合成视频"

@@ -1,0 +1,287 @@
+// 职责: 通过 Run 验证动效脚本增量发布、逐帧校验、诊断与预览时间边界。
+// 关联文件:
+//   lib/shared/services/ai/compose_run_command_handler.dart
+//   lib/shared/services/ai/tools_run.dart
+//   lib/shared/services/compose/library.dart
+//   lib/shared/services/compose/render_orchestrator.dart
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:fjs/fjs.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:reveric/shared/agent/tool_approval.dart';
+import 'package:reveric/shared/models/tool_permission.dart';
+import 'package:reveric/shared/services/ai/media/production.dart';
+import 'package:reveric/shared/services/ai/tool_operations.dart';
+import 'package:reveric/shared/services/ai/tools.dart';
+import 'package:reveric/shared/services/tool_permission_gate.dart';
+import 'package:reveric/shared/services/tool_permissions.dart';
+import 'package:reveric/shared/utils/storage_paths.dart';
+
+class _ReadRules implements ToolPermissionService {
+  bool allow = false;
+  final actions = <String>[];
+
+  @override
+  Future<EffectiveToolPermission> resolve(
+    String action,
+    ToolPermissionContext context,
+  ) async {
+    actions.add(action);
+    return EffectiveToolPermission(
+      allow ? ToolPermissionDecision.allow : ToolPermissionDecision.deny,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+const _script = '''
+compose({
+  config: { width: 320, height: 320, fps: 24, durationFrames: 24 },
+  renderFrame(ctx, frame) {
+    ctx.clear('#000');
+    if (frame === 12) { ctx.drawText('中间', {x: 0, y: 0}); }
+  }
+});
+''';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    var path = Platform.environment['FJS_PROBE_LIBRARY'];
+    if (path == null && Platform.isMacOS) {
+      final arch = Platform.version.contains('arm64') ? 'aarch64' : 'x86_64';
+      path =
+          'third/fjs/build/darwin-xcframework/rust/$arch-apple-darwin/release/libfjs.dylib';
+    }
+    if (path != null) {
+      await LibFjs.init(
+        externalLibrary: ExternalLibrary.open(File(path).absolute.path),
+      );
+    }
+  });
+
+  late AiToolManager tools;
+  late _ReadRules rules;
+  late ToolOperationManager operations;
+  setUp(() async {
+    final root = await Directory.systemTemp.createTemp('compose-commands-');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(channel, null);
+      await root.delete(recursive: true);
+    });
+    await RevericPaths.initialize();
+    final registry = ToolOperationRegistry();
+    addTearDown(registry.dispose);
+    final approvals = AiToolApprovalController();
+    addTearDown(approvals.dispose);
+    rules = _ReadRules();
+    operations = ToolOperationManager(
+      ownerSessionId: 'session',
+      registry: registry,
+      gate: () => ToolPermissionGate(rules, approvals, enabled: true),
+      onChanged: (_) {},
+      onRecord: (_) {},
+    );
+    addTearDown(operations.dispose);
+    tools = AiToolManager(
+      null,
+      workId: 'work',
+      sessionId: 'session',
+      operationHost: ToolOperationHost(operations),
+    )..registerAllTools();
+    addTearDown(tools.dispose);
+  });
+
+  Future<Map<String, dynamic>> run(
+    String action,
+    Map<String, dynamic> options, {
+    bool nested = false,
+  }) async {
+    final result = await tools.executeTool(
+      name: 'Run',
+      callId: 'call-$action',
+      context: ToolExecutionContext(
+        sessionId: 'session',
+        sourceTurnId: 'turn',
+        parentToolCallId: nested ? 'codemode' : null,
+      ),
+      input: {'command': 'compose', 'subcommand': action, 'options': options},
+    );
+    expect(jsonEncode(result), isNotEmpty);
+    return result;
+  }
+
+  Future<String> save() async {
+    final first = await run('write', {'name': '片头', 'source': _script});
+    expect(first['ok'], isTrue, reason: first.toString());
+    return first['compose_id'] as String;
+  }
+
+  test(
+    'patch matches a single snapshot, retains old revision and rejects stale writes',
+    () async {
+      final id = await save();
+      final patch = {
+        'compose_id': id,
+        'expected_revision': 1,
+        'edits': [
+          {'old_text': '中间', 'new_text': '#000'},
+          {'old_text': '#000', 'new_text': '#FFF'},
+        ],
+      };
+      final result = await run('patch', patch, nested: true);
+      expect(result['revision'], 2);
+      expect(result['name'], '片头');
+      final expected = _script
+          .replaceFirst('#000', '#FFF')
+          .replaceFirst('中间', '#000');
+      expect((await run('read', {'id': id}))['source'], expected);
+      expect((await run('read', {'id': id, 'revision': 1}))['source'], _script);
+      expect((await run('patch', patch))['error_code'], 'conflict');
+      final report = await run('validate', {
+        'id': id,
+        'all_frames': true,
+      }, nested: true);
+      expect(report['revision'], 2);
+      expect(report['diagnostics']['validated_frame_count'], 24);
+      expect(report['diagnostics']['max_frame_ops'], 2);
+    },
+  );
+
+  test('failed replacements and invalid scripts publish nothing', () async {
+    final id = await save();
+    for (final (old, reason) in [
+      ('missing', 'not_found'),
+      ('320', 'ambiguous'),
+      ('间', 'overlap'),
+    ]) {
+      final failed = await run('patch', {
+        'id': id,
+        'expected_revision': 1,
+        'edits': [
+          {'old_text': '中间', 'new_text': '修改'},
+          {'old_text': old, 'new_text': ''},
+        ],
+      });
+      expect(failed['ok'], isFalse);
+      expect(failed['details']['edit_index'], 1);
+      expect(failed['details']['reason'], reason);
+    }
+    final invalid = await run('patch', {
+      'id': id,
+      'expected_revision': 1,
+      'edits': [
+        {'old_text': 'width: 320', 'new_text': 'width: 321'},
+      ],
+    });
+    expect(invalid['details']['compose_code'], 'invalid_script');
+    final unchanged = await run('read', {'id': id});
+    expect(unchanged['revision'], 1);
+    expect(unchanged['source'], _script);
+  });
+
+  test(
+    'inline diagnostics identify a middle frame without publishing',
+    () async {
+      final source = _script.replaceFirst(
+        "ctx.drawText('中间', {x: 0, y: 0})",
+        "ctx.drawVideo('missing', 0, {dstRect:[0,0,100,100]})",
+      );
+      final quick = await run('validate', {'source': source});
+      expect(quick['diagnostics']['validated_frames'], [0, 23]);
+      for (final selection in [
+        {
+          'frames': [12],
+        },
+        {'all_frames': true},
+      ]) {
+        final failed = await run('validate', {'source': source, ...selection});
+        expect(failed['ok'], isFalse);
+        expect(failed['details']['frame'], 12);
+        expect(failed['details']['field'], 'source');
+      }
+      expect((await run('list', {}))['total'], 0);
+    },
+  );
+
+  test(
+    'metadata honors the desktop file gate and mobile workspace boundary',
+    () async {
+      final png = img.encodePng(img.Image(width: 8, height: 6));
+      final outside = await File(
+        '${RevericPaths.supportRoot}/外部.png',
+      ).writeAsBytes(png);
+      const relative = 'sessions/session/内部.png';
+      final inside = File('${RevericPaths.fileWorkspaceRoot}/work/$relative');
+      await inside.parent.create(recursive: true);
+      await inside.writeAsBytes(png);
+      Future<Map<String, dynamic>> probe(String path) => run('validate', {
+        'source':
+            '''
+        compose({
+          config: {width:320,height:320,fps:24,durationFrames:8,
+            sources:{img: {path: ${jsonEncode(path)}}}},
+          renderFrame(ctx) {
+            if (ctx.source('img').width !== 8) { throw Error('Incorrect size'); }
+          }
+        });
+      ''',
+      });
+      expect((await probe(outside.path))['error_code'], 'permission_denied');
+      expect(rules.actions, ['files.read']);
+      rules.allow = true;
+      expect((await probe(outside.path))['ok'], isTrue);
+      rules.actions.clear();
+      tools.operationHost = ToolOperationHost(
+        operations,
+        restrictFfmpegToWork: true,
+      );
+      expect((await probe(outside.path))['error_code'], 'permission_denied');
+      expect((await probe(relative))['ok'], isTrue);
+      expect((await probe('../outside.png'))['error_code'], 'invalid_argument');
+      expect(rules.actions, isEmpty);
+    },
+  );
+
+  test(
+    'invalid ranges and conflicting selectors fail before rendering',
+    () async {
+      final id = await save();
+      for (final options in [
+        {'start_sec': -1},
+        {'end_sec': 1.5},
+        {'start_sec': 0.7, 'end_sec': 0.7},
+        {'end_sec': '1'},
+      ]) {
+        final failed = await run('preview', {'id': id, ...options});
+        expect(failed['error_code'], 'invalid_argument');
+        expect(failed, isNot(contains('run_id')));
+      }
+      for (final options in [
+        {
+          'frames': [0],
+          'all_frames': true,
+        },
+        {
+          'frames': [24],
+        },
+        {'frames': []},
+        {'source': _script},
+      ]) {
+        final failed = await run('validate', {'id': id, ...options});
+        expect(failed['error_code'], 'invalid_argument');
+      }
+    },
+  );
+}

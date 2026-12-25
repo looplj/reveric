@@ -185,6 +185,8 @@ const _runActionKeys = <(String, String), String>{
   ('compose', 'list'): LocaleKeys.toolRunComposeList,
   ('compose', 'read'): LocaleKeys.toolRunComposeRead,
   ('compose', 'write'): LocaleKeys.toolRunComposeWrite,
+  ('compose', 'patch'): LocaleKeys.toolRunComposePatch,
+  ('compose', 'validate'): LocaleKeys.toolRunComposeValidate,
   ('compose', 'frames'): LocaleKeys.toolRunComposeFrames,
   ('compose', 'preview'): LocaleKeys.toolRunComposePreview,
   ('compose', 'export'): LocaleKeys.toolRunComposeExport,

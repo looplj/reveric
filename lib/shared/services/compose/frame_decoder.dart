@@ -69,6 +69,25 @@ class ComposeFrameDecoder {
   final bool enableIntraProxy;
 
   final Map<String, _SourceMeta> _meta = {};
+  final Map<String, File> _proxies = {};
+  int _cachedBytes = 0;
+  static final _maxBytes =
+      (Platform.isAndroid || Platform.isIOS ? 128 : 384) * 1024 * 1024;
+
+  Future<Map<String, dynamic>> sourceMetadata(
+    String key,
+    MediaCancellation cancellation,
+  ) async {
+    final meta = await _probeSource(key, cancellation);
+    return {
+      'width': meta.width,
+      'height': meta.height,
+      'fps': meta.fps,
+      'duration': meta.durationSec,
+      'isImage': meta.isImage,
+    };
+  }
+
   // LinkedHashMap 按访问顺序维护 LRU，淘汰时立刻 dispose GPU 纹理。
   final LinkedHashMap<String, ui.Image> _cache = LinkedHashMap();
   int _batchSeq = 0;
@@ -77,7 +96,10 @@ class ComposeFrameDecoder {
       '$sourceKey@${(math.max(0.0, timeSec) * 1000000).round()}';
 
   ui.Image? getCached(String sourceKey, double timeSec) {
-    final key = _cacheKey(sourceKey, timeSec);
+    final key = _cacheKey(
+      sourceKey,
+      _meta[sourceKey]?.isImage == true ? 0 : timeSec,
+    );
     final image = _cache.remove(key);
     if (image != null) {
       _cache[key] = image;
@@ -87,14 +109,19 @@ class ComposeFrameDecoder {
 
   void _putCached(String key, ui.Image image) {
     final existing = _cache.remove(key);
-    if (existing != null && !identical(existing, image)) {
-      existing.dispose();
+    if (existing != null) {
+      _cachedBytes -= existing.width * existing.height * 4;
+      if (!identical(existing, image)) {
+        existing.dispose();
+      }
     }
     _cache[key] = image;
-    while (_cache.length > maxCachedImages) {
+    _cachedBytes += image.width * image.height * 4;
+    while (_cache.length > maxCachedImages || _cachedBytes > _maxBytes) {
       final oldestKey = _cache.keys.first;
-      final oldest = _cache.remove(oldestKey);
-      oldest?.dispose();
+      final oldest = _cache.remove(oldestKey)!;
+      _cachedBytes -= oldest.width * oldest.height * 4;
+      oldest.dispose();
     }
   }
 
@@ -115,14 +142,18 @@ class ComposeFrameDecoder {
     }
     final ext = p.extension(file.path).toLowerCase();
     if (_imageExtensions.contains(ext)) {
-      final bytes = await file.readAsBytes();
-      final codec = await ui.instantiateImageCodec(bytes);
-      final frame = await codec.getNextFrame();
-      final image = frame.image;
+      // 仅探测头部信息，validate 不申请像素纹理。
+      final buffer = await ui.ImmutableBuffer.fromFilePath(file.path);
+      late final ui.ImageDescriptor descriptor;
+      try {
+        descriptor = await ui.ImageDescriptor.encoded(buffer);
+      } finally {
+        buffer.dispose();
+      }
       final meta = _SourceMeta(
         file: file,
-        width: image.width,
-        height: image.height,
+        width: descriptor.width,
+        height: descriptor.height,
         isImage: true,
         fps: 1,
         isCfr: true,
@@ -131,8 +162,7 @@ class ComposeFrameDecoder {
         pixFmt: 'rgba',
       );
       _meta[sourceKey] = meta;
-      _putCached(_cacheKey(sourceKey, 0), image);
-      codec.dispose();
+      descriptor.dispose();
       return meta;
     }
     final output = await runner.execute(
@@ -178,29 +208,16 @@ class ComposeFrameDecoder {
     }
     final isCfr = rFps > 0 && avgFps > 0 && (rFps - avgFps).abs() / rFps < 0.02;
     final durationSec = info.duration.inMicroseconds / 1000000.0;
-    var decodeFile = file;
-    // 多块整片渲染时，对长 GOP / HEVC / 10-bit 素材做一次全帧内（-g 1）临时转码，
-    // 将后续每个分块的随机定位耗时从数分钟压至毫秒级。
-    final needsIntraProxy = enableIntraProxy &&
-        durationSec > 0 &&
-        durationSec <= 120 &&
-        (codecName == 'hevc' ||
-            codecName == 'av1' ||
-            codecName == 'vp9' ||
-            pixFmt.contains('10'));
-    if (needsIntraProxy) {
-      decodeFile = await _buildIntraProxy(file, cancellation);
-    }
     final meta = _SourceMeta(
-      file: decodeFile,
+      file: file,
       width: info.width!,
       height: info.height!,
       isImage: false,
       fps: avgFps > 0 ? avgFps : 24,
       isCfr: isCfr,
       durationSec: durationSec,
-      codecName: needsIntraProxy ? 'h264' : codecName,
-      pixFmt: needsIntraProxy ? 'yuv420p' : pixFmt,
+      codecName: codecName,
+      pixFmt: pixFmt,
     );
     _meta[sourceKey] = meta;
     return meta;
@@ -244,25 +261,22 @@ class ComposeFrameDecoder {
     final proxy = File(p.join(tempDir.path, 'intra_proxy_${_batchSeq++}.mp4'));
     if (Platform.isMacOS || Platform.isIOS) {
       try {
-        await _executeDecode(
-          [
-            '-i',
-            source.path,
-            '-an',
-            '-vf',
-            'format=yuv420p',
-            '-c:v',
-            'h264_videotoolbox',
-            '-q:v',
-            '84',
-            '-allow_sw',
-            '1',
-            '-g',
-            '1',
-            proxy.path,
-          ],
-          cancellation,
-        );
+        await _executeDecode([
+          '-i',
+          source.path,
+          '-an',
+          '-vf',
+          'format=yuv420p',
+          '-c:v',
+          'h264_videotoolbox',
+          '-q:v',
+          '84',
+          '-allow_sw',
+          '1',
+          '-g',
+          '1',
+          proxy.path,
+        ], cancellation);
         return proxy;
       } on MediaException catch (error) {
         if (error.reason == MediaFailure.cancelled) {
@@ -271,28 +285,78 @@ class ComposeFrameDecoder {
         // VideoToolbox 硬件编码不可用时平滑回退到 libx264。
       }
     }
-    await _executeDecode(
-      [
-        '-i',
-        source.path,
-        '-an',
-        '-vf',
-        'format=yuv420p',
-        '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
-        '-crf',
-        '12',
-        '-g',
-        '1',
-        '-threads',
-        '0',
-        proxy.path,
-      ],
-      cancellation,
-    );
+    await _executeDecode([
+      '-i',
+      source.path,
+      '-an',
+      '-vf',
+      'format=yuv420p',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-crf',
+      '12',
+      '-g',
+      '1',
+      '-threads',
+      '0',
+      proxy.path,
+    ], cancellation);
     return proxy;
+  }
+
+  /// 将帧计划按实际解码需求分组。后续预取前须先消费当前组，防止 LRU
+  /// 淘汰仍在使用的图层，尤其是多路 4K 素材同时出现时。
+  Stream<List<ComposeFramePlan>> preparedBatches(
+    List<ComposeFramePlan> plans,
+    MediaCancellation cancellation,
+  ) async* {
+    var first = 0;
+    var bytes = 0;
+    final keys = <String>{};
+    for (var i = 0; i < plans.length; i++) {
+      if (cancellation.cancelled) {
+        throw const MediaException(MediaFailure.cancelled);
+      }
+      final requests = collectFrameMediaRequests([plans[i]]);
+      final sizes = <String, int>{};
+      for (final entry in requests.entries) {
+        final meta = await _probeSource(entry.key, cancellation);
+        final size = meta.width * meta.height * 4;
+        for (final t in entry.value) {
+          sizes[_cacheKey(entry.key, meta.isImage ? 0 : t)] = size;
+        }
+      }
+      final frameBytes = sizes.values.fold<int>(0, (a, b) => a + b);
+      if (sizes.length > maxCachedImages || frameBytes > _maxBytes) {
+        throw ComposeException(
+          'resource_limit',
+          'Frame ${plans[i].frame} requires ${sizes.length} textures ($frameBytes bytes).',
+          details: {'frame': plans[i].frame, 'max_texture_bytes': _maxBytes},
+        );
+      }
+      for (final entry in sizes.entries) {
+        if (keys.add(entry.key)) {
+          bytes += entry.value;
+        }
+      }
+      if (keys.length > maxCachedImages || bytes > _maxBytes) {
+        final group = plans.sublist(first, i);
+        await preload(collectFrameMediaRequests(group), cancellation);
+        yield group;
+        first = i;
+        keys
+          ..clear()
+          ..addAll(sizes.keys);
+        bytes = frameBytes;
+      }
+    }
+    if (first < plans.length) {
+      final group = first == 0 ? plans : plans.sublist(first);
+      await preload(collectFrameMediaRequests(group), cancellation);
+      yield group;
+    }
   }
 
   /// 预解码一组采样点（典型为单个 12–30 帧块内的去重源时间戳）。
@@ -300,6 +364,12 @@ class ComposeFrameDecoder {
     Map<String, List<double>> requests,
     MediaCancellation cancellation,
   ) async {
+    // 批次内已有的纹理全部移到 LRU 末尾，缺失帧入库只会淘汰旧批次。
+    for (final entry in requests.entries) {
+      for (final time in entry.value) {
+        getCached(entry.key, time);
+      }
+    }
     for (final entry in requests.entries) {
       if (cancellation.cancelled) {
         throw const MediaException(MediaFailure.cancelled);
@@ -310,24 +380,36 @@ class ComposeFrameDecoder {
         if (getCached(sourceKey, 0) == null) {
           final bytes = await meta.file.readAsBytes();
           final codec = await ui.instantiateImageCodec(bytes);
-          final frame = await codec.getNextFrame();
-          codec.dispose();
-          _putCached(_cacheKey(sourceKey, 0), frame.image);
+          try {
+            final frame = await codec.getNextFrame();
+            _putCached(_cacheKey(sourceKey, 0), frame.image);
+          } finally {
+            codec.dispose();
+          }
         }
         continue;
       }
 
       final missing = <double>[];
       for (final rawT in entry.value) {
-        final t = _clampTime(rawT, meta.durationSec);
         if (getCached(sourceKey, rawT) == null) {
-          missing.add(rawT);
-        } else if (t != rawT && getCached(sourceKey, t) == null) {
           missing.add(rawT);
         }
       }
       if (missing.isEmpty) {
         continue;
+      }
+
+      // 元数据查询和短片抽帧无需转码。仅首次实际解帧时构建长 GOP 代理。
+      if (enableIntraProxy &&
+          !_proxies.containsKey(sourceKey) &&
+          meta.durationSec > 0 &&
+          meta.durationSec <= 120 &&
+          (meta.codecName == 'hevc' ||
+              meta.codecName == 'av1' ||
+              meta.codecName == 'vp9' ||
+              meta.pixFmt.contains('10'))) {
+        _proxies[sourceKey] = await _buildIntraProxy(meta.file, cancellation);
       }
 
       // 将缺失时间戳按间隔拆成连续簇（兼容跳剪如 shortRun 的 22->69 跳跃，以及 VFR/CFR 长 GOP），
@@ -380,7 +462,8 @@ class ComposeFrameDecoder {
                 : 6.0;
             batchFps = inferred.clamp(6.0, 24.0);
           }
-          final spanSec = _clampTime(cluster.last, meta.durationSec) -
+          final spanSec =
+              _clampTime(cluster.last, meta.durationSec) -
               _clampTime(cluster.first, meta.durationSec);
           final estFrames = (spanSec * batchFps).ceil() + 2;
           if (estFrames <= maxClusterFrames) {
@@ -400,6 +483,7 @@ class ComposeFrameDecoder {
             throw const MediaException(MediaFailure.cancelled);
           }
           final image = await _decodeSingleFrame(
+            sourceKey,
             meta,
             _clampTime(rawT, meta.durationSec),
             cancellation,
@@ -435,23 +519,20 @@ class ComposeFrameDecoder {
         ? 'fps=${batchFps.toStringAsFixed(3)},format=rgba'
         : 'format=rgba';
     try {
-      await _executeDecode(
-        [
-          '-ss',
-          startSec.toStringAsFixed(6),
-          '-i',
-          meta.file.path,
-          '-an',
-          '-frames:v',
-          '$count',
-          '-vf',
-          vf,
-          '-f',
-          'rawvideo',
-          batchFile.path,
-        ],
-        cancellation,
-      );
+      await _executeDecode([
+        '-ss',
+        startSec.toStringAsFixed(6),
+        '-i',
+        (_proxies[sourceKey] ?? meta.file).path,
+        '-an',
+        '-frames:v',
+        '$count',
+        '-vf',
+        vf,
+        '-f',
+        'rawvideo',
+        batchFile.path,
+      ], cancellation);
       final totalBytes = await batchFile.length();
       final frameBytes = meta.width * meta.height * 4;
       final availableFrames = totalBytes ~/ frameBytes;
@@ -477,11 +558,18 @@ class ComposeFrameDecoder {
           await raf.setPosition(entry.key * frameBytes);
           final rgba = await raf.read(frameBytes);
           if (rgba.length != frameBytes) {
-            continue;
+            throw ComposeException(
+              'decode_failed',
+              'Incomplete RGBA frame for "$sourceKey" at index ${entry.key}.',
+            );
           }
+          final image = await _rgbaToImage(rgba, meta.width, meta.height);
+          // 同一帧的不同时间键共享底层纹理，各自持有独立的 dispose 句柄。
           for (final rawT in entry.value) {
-            final image = await _rgbaToImage(rgba, meta.width, meta.height);
-            _putCached(_cacheKey(sourceKey, rawT), image);
+            _putCached(
+              _cacheKey(sourceKey, rawT),
+              rawT == entry.value.first ? image : image.clone(),
+            );
           }
         }
       } finally {
@@ -495,6 +583,7 @@ class ComposeFrameDecoder {
   }
 
   Future<ui.Image> _decodeSingleFrame(
+    String sourceKey,
     _SourceMeta meta,
     double timeSec,
     MediaCancellation cancellation,
@@ -503,23 +592,20 @@ class ComposeFrameDecoder {
       p.join(tempDir.path, 'src_frame_${_batchSeq++}.rgba'),
     );
     try {
-      await _executeDecode(
-        [
-          '-ss',
-          timeSec.toStringAsFixed(6),
-          '-i',
-          meta.file.path,
-          '-an',
-          '-frames:v',
-          '1',
-          '-vf',
-          'format=rgba',
-          '-f',
-          'rawvideo',
-          frameFile.path,
-        ],
-        cancellation,
-      );
+      await _executeDecode([
+        '-ss',
+        timeSec.toStringAsFixed(6),
+        '-i',
+        (_proxies[sourceKey] ?? meta.file).path,
+        '-an',
+        '-frames:v',
+        '1',
+        '-vf',
+        'format=rgba',
+        '-f',
+        'rawvideo',
+        frameFile.path,
+      ], cancellation);
       final rgba = await frameFile.readAsBytes();
       final expected = meta.width * meta.height * 4;
       if (rgba.length < expected) {
@@ -579,5 +665,6 @@ class ComposeFrameDecoder {
       image.dispose();
     }
     _cache.clear();
+    _cachedBytes = 0;
   }
 }

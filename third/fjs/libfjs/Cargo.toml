@@ -46,3 +46,7 @@ opt-level = "z"  # Optimize for size.
 lto = true  # Enable link time optimization
 codegen-units = 1  # Reduce parallel code generation units
 #panic = "abort"
+
+# Keep the bridge compact while optimizing the embedded QuickJS interpreter.
+[profile.release.package.rquickjs-sys]
+opt-level = 3

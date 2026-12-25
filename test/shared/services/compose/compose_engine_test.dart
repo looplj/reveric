@@ -20,6 +20,7 @@ import 'package:reveric/shared/services/compose/js_runtime.dart';
 import 'package:reveric/shared/services/compose/library.dart';
 import 'package:reveric/shared/services/compose/spec.dart';
 import 'package:reveric/shared/services/compose/svg_path_parser.dart';
+import 'package:reveric/shared/services/compose/text_layout.dart';
 import 'package:reveric/shared/services/production/audio_inspection.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 
@@ -126,6 +127,7 @@ void main() {
                 { label: "A", value: 40 },
                 { label: "B", value: 90 },
               ], progress, { stagger: 0.15 });
+              std.karaokeText(ctx, "代码驱动视频合成", progress, { x: 540, y: 1200 });
             });
             ctx.drawText([
               { text: "Reveric ", color: "#FFFFFF", weight: 800 },
@@ -185,9 +187,16 @@ void main() {
           'drawPath',
           'transform',
           'drawRRect',
+          'clipRect',
           'saveLayer',
           'drawVertices',
         ]));
+        final sparks = plans[2].ops.singleWhere(
+          (o) => o['op'] == 'drawParticles',
+        );
+        expect(sparks['kind'], 'line');
+        expect(sparks['stride'], 8);
+        expect(sparks['items'], isA<Float32List>());
         expect(plans[0].ops.first['shader'], 'proceduralBg');
         expect(plans[2].ops.map((o) => o['shader']), contains('beamGlint'));
 
@@ -239,6 +248,237 @@ void main() {
       } finally {
         await session.close();
       }
+    });
+
+    test(
+      'measures once per style and uses declared source geometry with group transforms',
+      () async {
+        final session = await ComposeJsSession.open(r"""
+        const width = keyframes([[0,100],[1,200]],{easing:'smooth'});
+        const ramp = timeMap([[0,0],[.5,.25],[1,1]],{interpolation:'pchip'});
+        compose({
+          config:{width:320,height:320,fps:24,durationFrames:48,
+            sources:{phone:{path:'in.mp4'}}},
+          renderFrame(c,f,t){
+            const box = c.layoutText("AB", {fontSize:28, align:"center"});
+            const crop = c.source('phone').at(ramp.at(t)).crop(0,0,160,80);
+            c.cached('bg', () => c.clear('#222'));
+            c.layer({position:[160,160],anchor:[10,10],scale:1.5,rotation:.2,
+              inverseMask:'M0 0L5 0L5 5Z',blur:2,opacity:.8}, () => {
+              c.draw(crop,{width:c.keyframes(width)});
+              c.drawText('AB',{x:box.caretAt(1)[0],y:box.boundsOf(0,2)[3]});
+            });
+            c.timeline([{durationInFrames:6, draw:()=>c.clear('#000')},
+              {durationInFrames:7,draw:(i,local,p)=>c.translate(i,p)}]);
+            c.stagger(12,[{durationInFrames:5,draw:()=>c.scale(2)},
+              {durationInFrames:2,draw:()=>c.scale(3)}]);
+          },
+          renderAudio(a) {a.addClip('phone',{timeMap:ramp});}
+        });
+      """);
+        addTearDown(session.close);
+        var probes = 0;
+        session.sourceMetadataLoader = (key) async {
+          expect(key, 'phone');
+          probes++;
+          return {
+            'width': 320,
+            'height': 160,
+            'duration': 1,
+            'fps': 24,
+            'isImage': false,
+          };
+        };
+        final plans = await session.evaluateFrames([6, 12, 24]);
+        expect(probes, 1);
+        final ops = plans[1].ops;
+        final video = ops.singleWhere((op) => op['op'] == 'drawVideo');
+        expect(video['timeSec'], .25);
+        expect(video['srcRect'], [0, 0, 160, 80]);
+        expect(video['dstRect'], [85, 122.5, 150, 75]);
+        expect(
+          ops.singleWhere((op) => op['op'] == 'drawText')['x'],
+          greaterThan(0),
+        );
+        expect(
+          ops
+              .where((op) => op['op'] == 'save' || op['op'] == 'saveLayer')
+              .length,
+          ops.where((op) => op['op'] == 'restore').length,
+        );
+        expect(ops.any((op) => op['blendMode'] == 'dstOut'), isTrue);
+        expect(ops.any((op) => op['op'] == 'scale' && op['sx'] == 3), isTrue);
+        expect(
+          ops.any(
+            (op) => op['op'] == 'translate' && op['dx'] == 6 && op['dy'] == 1,
+          ),
+          isTrue,
+        );
+        expect(
+          (await session.evaluateAudio())
+              .events
+              .single['timeMap']['interpolation'],
+          'pchip',
+        );
+      },
+    );
+
+    test('text cursor and karaoke clip follow native layout', () async {
+      final session = await ComposeJsSession.open(r"""
+        compose({
+          config:{width:320,height:320,fps:24,durationFrames:1},
+          renderFrame(c){
+            std.typewriter(c,['Wi中'],2,{
+              x:10,y:40,fontSize:24,weight:600,showCursor:true,cursorGap:5
+            });
+            std.karaokeText(c,'Wi中',.75,{
+              x:160,y:120,fontSize:24,weight:600,anchorX:.25,anchorY:1
+            });
+          }
+        });
+      """);
+      addTearDown(session.close);
+      final ops = (await session.evaluateFrames([0])).single.ops;
+      const style = {'fontSize': 24, 'weight': 600};
+      final prefix = measureComposeText('Wi', style);
+      final cursor = ops.singleWhere((o) => o['op'] == 'drawRRect')['rect'];
+      final caretX = prefix['carets'].last[0] as double;
+      expect(cursor[0], closeTo(10 + caretX + 5, 1e-5));
+
+      final box = measureComposeText('Wi中', style);
+      final width = box['width'] as double;
+      final height = box['height'] as double;
+      final clip = ops.singleWhere((o) => o['op'] == 'clipRect')['rect'];
+      expect(clip, [160 - width * .25, 120 - height, width * .75, height]);
+    });
+
+    test(
+      'packed sprites, particles and vertices survive the FJS binary boundary',
+      () async {
+        final session = await ComposeJsSession.open(r"""
+        const points = new Float32Array([0,2,3,4,5,6]);
+        compose({
+          config:{width:320,height:320,fps:24,durationFrames:3,sources:{icon:{path:'icon.png'}}},
+          renderFrame(c,f){
+            points[0]=f;
+            c.drawParticles({items:points,stride:3});
+            c.drawAtlas('icon',{rects:new Float32Array([0,0,10,10]),
+              transforms:new Float64Array([1,0,10,20]),colors:new Uint32Array([0xff00aa00])});
+            c.drawVertices({positions:points,indices:new Uint16Array([0,1,2])});
+            c.drawParticles({items:new Float32Array(4096*3),stride:3});
+          }
+        });
+      """);
+        addTearDown(session.close);
+        final plans = await session.evaluateFrames([1, 2]);
+        expect(collectFrameMediaRequests(plans), {
+          'icon': [0.0],
+        });
+        for (final p in plans) {
+          expect(p.ops.first['items'], isA<Float32List>());
+          expect(p.ops.first['items'][0], p.frame);
+          expect(p.ops[1]['colors'], [0xff00aa00]);
+          expect(p.ops[1]['transforms'], isA<Float64List>());
+          expect(p.ops[2]['indices'], isA<Uint16List>());
+          expect(p.ops.last['stride'], 3);
+          expect(p.ops.last['items'].length, 4096 * 3);
+        }
+      },
+    );
+
+    test(
+      'identifies the offending frame and field for invalid colors and binary data',
+      () async {
+        final session = await ComposeJsSession.open(r"""
+        compose({config:{width:320,height:320,fps:48,durationFrames:900},
+          renderFrame(c,f){
+            if(f===880){std.splitTitle(c,'Title',{shadowStrength:'#04060b'});}
+            if(f===881){c.drawParticles({items:new Float32Array([NaN,0,1]),stride:3});}
+            if(f===882){c.drawText('Title',{gradient:{colors:['#fff','rgba(NaN,2,3,1)']}});}
+            if(f===884){c.fillRRect([0,0,1/0,10],4,'#fff');}
+            if(f===883){c.drawAtlas('icon',{rects:[0,0,1,1],transforms:[]});}
+            if(f===885){c.drawParticles({items:new Float32Array(5),stride:3});}
+            if(f===886){c.drawParticles({items:new Float32Array(3),stride:0});}
+            if(f===887){c.drawParticles({items:new Float32Array(4097*3),stride:3});}
+            std.splitTitle(c,'Title',{shadowStrength:.75,shadowColor:'#04060b'});
+          }});
+      """);
+        addTearDown(session.close);
+        for (final (frame, field) in [
+          (880, 'std.splitTitle.shadowStrength'),
+          (881, 'items[0]'),
+          (882, 'gradient.colors[1]'),
+          (883, 'transforms'),
+          (884, 'rect[2]'),
+          (885, 'items'),
+          (886, 'stride'),
+          (887, 'items'),
+        ]) {
+          await expectLater(
+            session.evaluateFrames([1, frame, 899]),
+            throwsA(
+              isA<ComposeException>()
+                  .having((e) => e.details?['frame'], 'frame', frame)
+                  .having((e) => e.details?['field'], 'field', field),
+            ),
+          );
+        }
+        expect(
+          (await session.evaluateFrames([
+            0,
+          ])).single.ops.any((v) => v['op'] == 'drawText'),
+          isTrue,
+        );
+      },
+    );
+
+    for (final (call, field) in [
+      ('a.addTap(0,{pitchHz:0})', 'addTap.pitchHz'),
+      ('a.addSubImpact(0,{decaySec:-1})', 'addSubImpact.decaySec'),
+    ]) {
+      test('invalid $field is reported during renderAudio', () async {
+        final session = await ComposeJsSession.open("""
+          compose({
+            config:{width:320,height:320,fps:24,durationFrames:3},
+            renderFrame(){},
+            renderAudio(a){$call;}
+          });
+        """);
+        addTearDown(session.close);
+        await expectLater(
+          session.evaluateAudio(),
+          throwsA(
+            isA<ComposeException>()
+                .having((e) => e.details?['stage'], 'stage', 'renderAudio')
+                .having((e) => e.details?['field'], 'field', field),
+          ),
+        );
+      });
+    }
+
+    test('source cover follows normalized focus; contain keeps the whole image', () async {
+      final session = await ComposeJsSession.open(r"""
+        compose({
+          config:{width:320,height:320,fps:24,durationFrames:2,
+            sources:{img:{path:"still.png"}}},
+          renderFrame(c){
+            const src = c.source("img").freeze();
+            c.camera({focus:[160,80],zoom:2},()=>{
+              c.draw(src,{dstRect:[0,0,100,100],fit:'cover',focus:[1,.5]});
+              c.draw(src,{dstRect:[0,0,100,100],fit:'contain'});
+            });
+          }
+        });
+      """);
+      addTearDown(session.close);
+      session.sourceMetadataLoader = (_) async => {
+        'width': 320, 'height': 160, 'duration': 0, 'isImage': true, 'fps': 1,
+      };
+      final ops = (await session.evaluateFrames([0])).single.ops;
+      final images = ops.where((op) => op['op'] == 'drawImage');
+      expect(images.first['srcRect'], [160, 0, 160, 160]);
+      expect(images.last['dstRect'], [0, 25, 100, 50]);
+      expect(ops.last['op'], 'restore');
     });
 
     test('rejects invalid dimensions, non-finite numbers and unknown ops', () async {

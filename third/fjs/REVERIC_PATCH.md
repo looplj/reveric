@@ -252,3 +252,15 @@ bridge revocation, sibling survival after context close, and group-wide native
 interrupts. Application tests also exercise stringify-based token theft,
 explicitly supplied foreign tokens, global slot enumeration and pollution
 cleanup on plugin unload/update.
+
+## QuickJS interpreter optimization
+
+On all targets using this manifest's release profile, compile rquickjs-sys
+(including the C interpreter) at level 3. The previous workspace-wide size
+optimization penalized CPU-intensive frame evaluation and serialization.
+Keep the rest of FJS at level z. The trade-off is a larger native library
+(about 467 KiB extra for macOS arm64 in the initial comparison).
+Rebuild the local artifact, run the Rust suite serially and compare identical
+Compose frame plans, timings and library sizes when upgrading QuickJS.
+Remove the override when upstream provides an equivalent profile or the
+measured workload no longer benefits. No binding or sandbox changes are needed.

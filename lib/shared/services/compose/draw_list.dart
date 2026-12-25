@@ -6,6 +6,7 @@
 //   lib/shared/services/compose/render_orchestrator.dart
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 const composeMaxSourceBytes = 256 * 1024;
 const composeMaxDurationFrames = 3600;
@@ -28,11 +29,7 @@ class ComposeException implements Exception {
 }
 
 class ComposeSourceSpec {
-  const ComposeSourceSpec({
-    required this.key,
-    this.assetId,
-    this.path,
-  });
+  const ComposeSourceSpec({required this.key, this.assetId, this.path});
 
   final String key;
   final String? assetId;
@@ -164,10 +161,7 @@ class ComposeConfig {
 }
 
 class ComposeFramePlan {
-  const ComposeFramePlan({
-    required this.frame,
-    required this.ops,
-  });
+  const ComposeFramePlan({required this.frame, required this.ops});
 
   final int frame;
   final List<Map<String, dynamic>> ops;
@@ -200,9 +194,10 @@ class ComposeFramePlan {
         throw ComposeException(
           'invalid_script',
           'Frame $frame op[$i] has unsupported op "$type".',
+          details: {'frame': frame, 'op_index': i, 'op': type, 'field': 'op'},
         );
       }
-      _validateFinite(op, 'frame[$frame].op[$i]');
+      _validateDrawing(op, frame, i);
       ops.add(op);
     }
     return ComposeFramePlan(frame: frame, ops: List.unmodifiable(ops));
@@ -233,6 +228,7 @@ const _knownDrawOps = <String>{
   'drawShader',
   'drawParticles',
   'drawVertices',
+  'drawAtlas',
 };
 
 class ComposeAudioPlan {
@@ -341,26 +337,150 @@ double _optDouble(Object? value, double fallback) {
   return fallback;
 }
 
-void _validateFinite(Object? value, String path) {
+// Build field paths only for invalid values, including non-finite CSS channels.
+String? _invalidPath(Object? value) {
   if (value is num) {
-    if (!value.isFinite) {
-      throw ComposeException(
-        'invalid_script',
-        '$path contains a non-finite number.',
-      );
-    }
-    return;
+    return value.isFinite ? null : '';
   }
   if (value is List) {
     for (var i = 0; i < value.length; i++) {
-      _validateFinite(value[i], '$path[$i]');
+      final issue = _invalidPath(value[i]);
+      if (issue != null) {
+        return '[$i]$issue';
+      }
     }
-    return;
+  } else if (value is Map) {
+    for (final key in value.keys) {
+      final item = value[key];
+      if (item is String &&
+          (key == 'color' || key.toString().endsWith('Color')) &&
+          _invalidChannel(item)) {
+        return '.$key';
+      }
+      if (key == 'colors' && item is List && item is! List<num>) {
+        for (var i = 0; i < item.length; i++) {
+          if (item[i] is String && _invalidChannel(item[i] as String)) {
+            return '.colors[$i]';
+          }
+        }
+      }
+      final issue = _invalidPath(item);
+      if (issue != null) {
+        return '.$key$issue';
+      }
+    }
   }
-  if (value is Map) {
-    for (final entry in value.entries) {
-      _validateFinite(entry.value, '$path.${entry.key}');
+  return null;
+}
+
+bool _invalidChannel(String value) {
+  final color = value.trim();
+  if (!color.startsWith('rgb(') && !color.startsWith('rgba(')) {
+    return false;
+  }
+  if (!color.endsWith(')')) {
+    return true;
+  }
+  final parts = color
+      .substring(color.indexOf('(') + 1, color.length - 1)
+      .split(',');
+  return parts.length != (color.startsWith('rgba') ? 4 : 3) ||
+      parts.any((v) => double.tryParse(v)?.isFinite != true);
+}
+
+void _validateFinite(Object? value, String path) {
+  final issue = _invalidPath(value);
+  if (issue != null) {
+    throw ComposeException(
+      'invalid_script',
+      '$path$issue contains a non-finite number or invalid color.',
+      details: {'field': '$path$issue'},
+    );
+  }
+}
+
+void _validateDrawing(Map<String, dynamic> op, int frame, int index) {
+  final kind = op['op'];
+  Never fail(String field, String reason) {
+    throw ComposeException(
+      'invalid_script',
+      'Frame $frame op[$index] $kind.$field: $reason.',
+      details: {'frame': frame, 'op_index': index, 'op': kind, 'field': field},
+    );
+  }
+
+  final issue = _invalidPath(op);
+  if (issue != null) {
+    fail(
+      issue.startsWith('.') ? issue.substring(1) : issue,
+      'invalid color or non-finite number',
+    );
+  }
+  List numbers(String key) {
+    final values = op[key];
+    if (values is! List ||
+        (values is! List<num> && values.any((v) => v is! num))) {
+      fail(key, 'expected a numeric array');
     }
+    return values;
+  }
+
+  void colors(int count) {
+    final raw = op['colors'];
+    if (raw != null && (raw is! List || raw.length != count)) {
+      fail('colors', 'expected $count colors');
+    }
+  }
+
+  switch (kind) {
+    case 'drawParticles':
+      final shape = op['kind'] ?? 'circle';
+      if (shape != 'circle' && shape != 'line' && shape != 'rect') {
+        fail('kind', 'expected circle, line or rect');
+      }
+      final items = op['items'];
+      if (items is! Float32List) {
+        fail('items', 'expected a flat Float32Array');
+      }
+      final base = shape == 'circle' ? 3 : 4;
+      final stride = op['stride'];
+      if (stride is! int || (stride != base && stride != base + 4)) {
+        fail('stride', 'expected $base or ${base + 4}');
+      }
+      if (items.length % stride != 0 || items.length ~/ stride > 4096) {
+        fail('items', 'expected up to 4096 complete particle records');
+      }
+    case 'drawAtlas':
+      if (op['source'] is! String || (op['source'] as String).isEmpty) {
+        fail('source', 'expected an image source');
+      }
+      final rects = numbers('rects');
+      if (rects.length % 4 != 0 || rects.length > 4096 * 4) {
+        fail('rects', 'expected up to 4096 rectangles');
+      }
+      if (numbers('transforms').length != rects.length) {
+        fail('transforms', 'expected one transform per rectangle');
+      }
+      colors(rects.length ~/ 4);
+    case 'drawVertices':
+      final positions = numbers('positions');
+      final count = positions.length ~/ 2;
+      if (positions.length.isOdd || count < 3 || count > 65536) {
+        fail('positions', 'expected 3..65536 XY pairs');
+      }
+      colors(count);
+      if (op['indices'] != null) {
+        final indices = numbers('indices');
+        if (indices.isNotEmpty && indices.length < 3) {
+          fail('indices', 'expected at least three indices');
+        }
+        for (var i = 0; i < indices.length; i++) {
+          final value = indices[i] as num;
+          if (value < 0 || value >= count || value != value.truncate()) {
+            fail('indices[$i]', 'expected an integer in 0..${count - 1}');
+          }
+        }
+      }
   }
 }
 
@@ -372,14 +492,14 @@ Map<String, List<double>> collectFrameMediaRequests(
   for (final frame in frames) {
     for (final op in frame.ops) {
       final kind = op['op'];
-      if (kind != 'drawVideo' && kind != 'drawImage') {
+      if (kind != 'drawVideo' && kind != 'drawImage' && kind != 'drawAtlas') {
         continue;
       }
       final source = op['source'];
       if (source is! String || source.isEmpty) {
         continue;
       }
-      final timeSec = kind == 'drawImage'
+      final timeSec = kind != 'drawVideo'
           ? 0.0
           : ((op['timeSec'] as num?)?.toDouble() ?? 0.0);
       final quantizedUs = math.max(0, (timeSec * 1000000).round());

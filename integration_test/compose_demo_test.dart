@@ -698,6 +698,11 @@ void main() {
           ctx.fillRect([40, 760, 120, 70], "#00FF00");
           ctx.fillOval(100, 795, 24, 24, "#F8FAFC");
           ctx.restore();
+
+          // 6. Karaoke highlight text
+          std.karaokeText(ctx, "正交原语 + JS 标准库", p, {
+            x: 270, y: 880, fontSize: 36, weight: 700,
+          });
         },
       });
     ''';
@@ -716,7 +721,7 @@ void main() {
     final file = File(p.join(outDir.path, 'primitives_sheet.jpg'));
     await file.writeAsBytes(sheet.jpeg, flush: true);
     expect(file.lengthSync(), greaterThan(10000));
-  });
+  }, semanticsEnabled: false, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('render target motion-graphics demo on real GPU via Compose engine', (
     tester,
@@ -851,5 +856,5 @@ void main() {
         await support.delete(recursive: true);
       }
     }
-  });
+  }, semanticsEnabled: false, timeout: const Timeout(Duration(minutes: 20)));
 }

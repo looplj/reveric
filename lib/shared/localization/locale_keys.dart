@@ -6273,6 +6273,8 @@ abstract final class LocaleKeys {
   static const toolRunComposeList = 'tool.run_compose_list';
   static const toolRunComposeRead = 'tool.run_compose_read';
   static const toolRunComposeWrite = 'tool.run_compose_write';
+  static const toolRunComposePatch = 'tool.run_compose_patch';
+  static const toolRunComposeValidate = 'tool.run_compose_validate';
   static const toolRunComposeFrames = 'tool.run_compose_frames';
   static const toolRunComposePreview = 'tool.run_compose_preview';
   static const toolRunComposeExport = 'tool.run_compose_export';

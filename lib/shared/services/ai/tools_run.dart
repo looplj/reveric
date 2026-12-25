@@ -528,6 +528,8 @@ mixin _AiToolManagerRunMixin
         'list': _RunCodemodeAccess.read(),
         'read': _RunCodemodeAccess.read(),
         'write': _RunCodemodeAccess.write(),
+        'patch': _RunCodemodeAccess.write(),
+        'validate': _RunCodemodeAccess.read(),
         'preview': _RunCodemodeAccess.write(),
         'export': _RunCodemodeAccess.write(),
         'frames': _RunCodemodeAccess.denied(
@@ -540,6 +542,8 @@ mixin _AiToolManagerRunMixin
         'list': RunPermission.none(),
         'read': RunPermission.none(),
         'write': RunPermission.none(),
+        'patch': RunPermission.none(),
+        'validate': RunPermission.none(),
         'frames': RunPermission.none(),
         'preview': RunPermission.none(),
         'export': RunPermission.none(),

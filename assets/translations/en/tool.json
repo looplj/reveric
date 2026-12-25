@@ -310,6 +310,8 @@
   "tool.run_compose_list": "List compose scripts",
   "tool.run_compose_read": "Read compose script",
   "tool.run_compose_write": "Save compose script",
+  "tool.run_compose_patch": "Patch compose script",
+  "tool.run_compose_validate": "Validate compose script",
   "tool.run_compose_frames": "Inspect compose frames",
   "tool.run_compose_preview": "Render compose preview",
   "tool.run_compose_export": "Export composed video"
