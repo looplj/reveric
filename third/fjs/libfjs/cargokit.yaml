@@ -22,8 +22,9 @@ precompiled_binaries:
     - tool/check_darwin_package_support.sh
     - tool/check_frb_codegen.sh
     - tool/check_frb_content_hash.dart
+    - tool/check_pub_dry_run.sh
   build_recipe:
-    rust_toolchain: '1.99.1'
+    rust_toolchain: '1.101.0'
     flutter_version: '3.49.0-0.1.pre'
     xcode_version: '26.2'
     sdk_versions:

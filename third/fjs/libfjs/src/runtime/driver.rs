@@ -269,7 +269,11 @@ impl DriverController {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // The cap is per context scope so a noisy realm cannot evict a sibling's errors.
-        if errors.iter().filter(|queued| queued.scope == self.scope).count() == MAX_ERRORS
+        if errors
+            .iter()
+            .filter(|queued| queued.scope == self.scope)
+            .count()
+            == MAX_ERRORS
             && let Some(index) = errors.iter().position(|queued| queued.scope == self.scope)
         {
             errors.remove(index);

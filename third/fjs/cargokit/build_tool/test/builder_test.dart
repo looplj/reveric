@@ -21,15 +21,15 @@ void main() {
           args.arguments.length == 4 &&
           args.arguments[0] == 'which' &&
           args.arguments[1] == '--toolchain' &&
-          args.arguments[2] == 'stable' &&
+          args.arguments[2] == '1.101.0' &&
           args.arguments[3] == 'rustc') {
-        return TestRunCommandResult(stdout: '/rustup/stable/bin/rustc\n');
+        return TestRunCommandResult(stdout: '/rustup/1.101.0/bin/rustc\n');
       }
 
       if (args.executable == 'rustup' &&
           args.arguments.length >= 4 &&
           args.arguments[0] == 'run' &&
-          args.arguments[1] == 'stable' &&
+          args.arguments[1] == '1.101.0' &&
           args.arguments[2] == 'cargo' &&
           args.arguments[3] == 'build') {
         cargoEnvironment = args.environment;
@@ -54,7 +54,7 @@ void main() {
 
     await builder.build();
 
-    expect(cargoEnvironment?['RUSTC'], '/rustup/stable/bin/rustc');
+    expect(cargoEnvironment?['RUSTC'], '/rustup/1.101.0/bin/rustc');
   });
 
   test('macOS builds pin the macOS SDK instead of an inherited iPhone SDK',
@@ -65,7 +65,7 @@ void main() {
         return TestRunCommandResult(stdout: '/sdk/macosx\n');
       }
       if (args.executable == 'rustup' && args.arguments.first == 'which') {
-        return TestRunCommandResult(stdout: '/rustup/stable/bin/rustc\n');
+        return TestRunCommandResult(stdout: '/rustup/1.101.0/bin/rustc\n');
       }
       if (args.executable == 'rustup' && args.arguments.first == 'run') {
         cargoEnvironment = args.environment;
@@ -97,9 +97,9 @@ void main() {
     testRunCommandOverride = (args) {
       commands.add(args.arguments);
       if (args.arguments.first == 'which') {
-        return TestRunCommandResult(stdout: '/rustup/1.99.1/bin/rustc\n');
+        return TestRunCommandResult(stdout: '/rustup/1.101.0/bin/rustc\n');
       }
-      expect(args.environment?['RUSTC'], '/rustup/1.99.1/bin/rustc');
+      expect(args.environment?['RUSTC'], '/rustup/1.101.0/bin/rustc');
       return TestRunCommandResult();
     };
     final options = CargokitCrateOptions.load(manifestDir: '../../libfjs');
@@ -122,12 +122,12 @@ void main() {
     expect(
         commands
             .where((args) => args.first == 'run')
-            .every((args) => args[1] == '1.99.1'),
+            .every((args) => args[1] == '1.101.0'),
         isTrue);
     expect(
         commands
             .where((args) => args.first == 'which')
-            .every((args) => args[2] == '1.99.1'),
+            .every((args) => args[2] == '1.101.0'),
         isTrue);
   });
 }

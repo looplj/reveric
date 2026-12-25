@@ -5,6 +5,7 @@ ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 export PATH="$HOME/.cargo/bin:$PATH"
+export RUSTUP_TOOLCHAIN=1.101.0
 
 if ! git diff HEAD --quiet --; then
   echo "error: FRB release provenance requires a clean tracked worktree" >&2
@@ -24,10 +25,6 @@ if [ "$ACTUAL_OUTPUT" != "$EXPECTED_OUTPUT" ]; then
   exit 1
 fi
 
-# Generated files are formatted with nightly so regeneration is
-# reproducible; CI installs the same toolchain.
-FRB_FMT_TOOLCHAIN=nightly
-
 # Expansion output differs between cargo-expand releases (it re-prints the
 # expanded code with its bundled formatter), which shifts the generated
 # trait-ignore headers. Require the pinned release; otherwise FRB silently
@@ -40,8 +37,8 @@ if [ "$ACTUAL_CARGO_EXPAND" != "cargo-expand $FRB_CARGO_EXPAND_VERSION" ]; then
   exit 1
 fi
 
-RUSTUP_TOOLCHAIN=$FRB_FMT_TOOLCHAIN flutter_rust_bridge_codegen generate
-RUSTUP_TOOLCHAIN=$FRB_FMT_TOOLCHAIN cargo fmt --manifest-path libfjs/Cargo.toml
+flutter_rust_bridge_codegen generate
+cargo fmt --manifest-path libfjs/Cargo.toml
 
 if ! git diff --exit-code -- lib/src/frb libfjs/src/frb_generated.rs; then
   echo "error: FRB regeneration changed committed generated files" >&2

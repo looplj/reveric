@@ -98,8 +98,8 @@ EXPECTED_FRB_CONTENT_HASH=-2026370464
 DART_EXECUTABLE="${CARGOKIT_DART_EXECUTABLE:-dart}"
 
 check_version_invariants() {
-  [ "$PACKAGE_VERSION" = "3.3.1" ] ||
-    fail "pubspec.yaml version must be 3.3.1, found $PACKAGE_VERSION"
+  [ "$PACKAGE_VERSION" = "3.3.2" ] ||
+    fail "pubspec.yaml version must be 3.3.2, found $PACKAGE_VERSION"
 
   cargo_version="$(awk '
     /^\[package\]$/ { in_package = 1; next }
@@ -153,6 +153,7 @@ check_structure() {
   require_file "tool/build_fjs_xcframework.sh"
   require_file "tool/check_frb_content_hash.dart"
   require_file "tool/check_minimum_flutter_compatibility.sh"
+  require_file "tool/check_pub_dry_run.sh"
   require_file "tool/prepare_darwin_release.sh"
 
   require_contains "pubspec.yaml" "sharedDarwinSource: true"
@@ -176,14 +177,14 @@ check_structure() {
   require_contains "darwin/fjs.podspec" "s.osx.dependency 'FlutterMacOS'"
   require_contains "darwin/fjs.podspec" "cargokit/build_pod.sh"
 
-  require_exact_line "pubspec.yaml" "  sdk: ^3.5.0"
-  require_exact_line "pubspec.yaml" "  flutter: '>=3.24.0'"
+  require_exact_line "pubspec.yaml" "  sdk: ^3.9.2"
+  require_exact_line "pubspec.yaml" "  flutter: '>=3.35.5'"
   require_exact_line ".github/workflows/build-all-platforms.yml" \
     "  ANDROID_COMPAT_FLUTTER_VERSION: 3.44.0"
   require_exact_line ".github/workflows/publish-pub.yml" \
     "          flutter-version: 3.44.0"
-  require_exact_line ".github/workflows/precompile-binaries.yml" "  FLUTTER_VERSION: 3.24.0"
-  require_exact_line ".github/workflows/precompile-binaries.yml" "  RUST_TOOLCHAIN: 1.99.1"
+  require_exact_line ".github/workflows/precompile-binaries.yml" "  FLUTTER_VERSION: 3.35.5"
+  require_exact_line ".github/workflows/precompile-binaries.yml" "  RUST_TOOLCHAIN: 1.101.0"
   require_contains ".github/workflows/precompile-binaries.yml" \
     "tool/check_minimum_flutter_compatibility.sh"
   require_exact_line ".github/workflows/precompile-binaries.yml" \
@@ -230,14 +231,15 @@ check_structure() {
     tool/build_fjs_xcframework.sh \
     tool/check_darwin_package_support.sh \
     tool/check_frb_codegen.sh \
-    tool/check_frb_content_hash.dart; do
+    tool/check_frb_content_hash.dart \
+    tool/check_pub_dry_run.sh; do
     require_exact_line "libfjs/cargokit.yaml" "    - $hash_input"
   done
-  require_exact_line "libfjs/cargokit.yaml" "    rust_toolchain: '1.99.1'"
-  require_exact_line "libfjs/cargokit.yaml" "    flutter_version: '3.24.0'"
-  require_exact_line "libfjs/cargokit.yaml" "    xcode_version: '16.4'"
-  require_exact_line "libfjs/cargokit.yaml" "      iphoneos: '18.5'"
-  require_exact_line "libfjs/cargokit.yaml" "      macosx: '15.5'"
+  require_exact_line "libfjs/cargokit.yaml" "    rust_toolchain: '1.101.0'"
+  require_exact_line "libfjs/cargokit.yaml" "    flutter_version: '3.49.0-0.1.pre'"
+  require_exact_line "libfjs/cargokit.yaml" "    xcode_version: '26.2'"
+  require_exact_line "libfjs/cargokit.yaml" "      iphoneos: '26.2'"
+  require_exact_line "libfjs/cargokit.yaml" "      macosx: '26.2'"
   require_exact_line "libfjs/cargokit.yaml" "      ios: '12.0'"
   require_exact_line "libfjs/cargokit.yaml" "      macos: '11.0'"
 
@@ -322,10 +324,10 @@ fjs.xcframework.zip.checksum'
   require_not_contains "tool/build_fjs_xcframework.sh" 'assemble_fjs_xcframework.sh'
   require_contains "tool/prepare_darwin_release.sh" "--require-artifact"
   require_contains "tool/prepare_darwin_release.sh" "check_frb_codegen.sh"
-  require_contains "tool/prepare_darwin_release.sh" "flutter pub publish --dry-run"
-  require_contains "tool/check_frb_codegen.sh" "FRB_FMT_TOOLCHAIN=nightly"
-  require_contains ".github/workflows/build-all-platforms.yml" \
-    "rustup toolchain install nightly --profile minimal --component rustfmt"
+  require_contains "tool/prepare_darwin_release.sh" "check_pub_dry_run.sh"
+  require_contains "tool/check_pub_dry_run.sh" "flutter pub publish --dry-run"
+  require_contains "tool/check_pub_dry_run.sh" "should allow more than one version"
+  require_contains ".github/workflows/publish-pub.yml" "tool/check_pub_dry_run.sh"
   require_contains "tool/check_frb_codegen.sh" "FRB_CARGO_EXPAND_VERSION=1.0.126"
   require_contains ".github/workflows/build-all-platforms.yml" \
     "cargo install cargo-expand --version 1.0.126 --locked"

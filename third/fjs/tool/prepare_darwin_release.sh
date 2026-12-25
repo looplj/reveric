@@ -85,7 +85,10 @@ cleanup_release_temp
 RELEASE_TEMP_DIR=""
 
 pod ipc spec "$ROOT_DIR/darwin/fjs.podspec" >/dev/null
-(cd "$ROOT_DIR" && flutter pub publish --dry-run)
+
+# Enforce the publish dry-run, tolerating only the expected exact-pin
+# warning for flutter_rust_bridge (see tool/check_pub_dry_run.sh).
+"$ROOT_DIR/tool/check_pub_dry_run.sh"
 
 echo "Darwin release artifact: $ARTIFACT_DIR/fjs.xcframework.zip"
 echo "SwiftPM checksum: $(cat "$ARTIFACT_DIR/fjs.xcframework.zip.checksum")"

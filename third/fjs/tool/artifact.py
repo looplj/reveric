@@ -18,7 +18,7 @@ from native_cache import cache_lock, prune, publish
 BINARIES = ROOT / 'third/fjs/darwin/fjs/Binaries'
 ARCHIVE = BINARIES / 'fjs.xcframework.zip'
 RECORD = BINARIES / 'reveric-build.json'
-RUST = '1.99.1'
+RUST = '1.101.0'
 TARGETS = ['aarch64-apple-ios', 'aarch64-apple-ios-sim',
            'aarch64-apple-darwin', 'x86_64-apple-darwin']
 

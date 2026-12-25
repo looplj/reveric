@@ -96,23 +96,47 @@ own capability review first.
 
 ## Build identity and dependencies
 
-Reveric pins FJS 3.3.1 and flutter_rust_bridge 2.12.0, with a local path override.
-Root `cargokit_options.yaml` disables upstream binary download. Apple archives
-are ignored build artifacts and must be generated from this source. The local
-CargoKit recipe retains Rust 1.99.1 and labels Flutter 3.49.0-0.1.pre and Apple
-Xcode/SDK 26.2 instead of upstream's older labels. The Flutter label is
+Reveric pins FJS 3.3.2 and flutter_rust_bridge 2.13.0, with a local path override.
+Upstream 3.3.2 requires Flutter 3.35.5 / Dart 3.9.2 or newer and raised its
+CargoKit recipe baseline; the local `cargokit.yaml` keeps the Flutter 3.49.0-0.1.pre
+and Apple Xcode/SDK 26.2 labels but selects the local default Rust toolchain
+(`rust_toolchain: '1.101.0'`) instead of upstream's older pin. The Flutter label is
 informational: Flutter only hosts the build tool and dart-sys ships its own
 Dart API headers, so upgrading Flutter does not require rebuilding the archive.
+Root `cargokit_options.yaml` disables upstream binary download. Apple archives
+are ignored build artifacts and must be generated from this source.
 
 Build with any Flutter SDK as `FLUTTER_ROOT` for the upstream script (the project
 FVM SDK when present), then run native integration tests against the app target:
 
 ```sh
-cargo +1.99.1 test --locked --manifest-path third/fjs/libfjs/Cargo.toml codemode_ -- --test-threads=1
-cargo +1.99.1 test --locked --manifest-path third/fjs/libfjs/Cargo.toml engine_close_ -- --test-threads=1
+cargo +1.101.0 test --locked --manifest-path third/fjs/libfjs/Cargo.toml codemode_ -- --test-threads=1
+cargo +1.101.0 test --locked --manifest-path third/fjs/libfjs/Cargo.toml engine_close_ -- --test-threads=1
 sh third/fjs/tool/build_fjs_xcframework.sh
 timeout 900 fvm flutter test integration_test/codemode_native_test.dart -d macos
 ```
+
+The FRB bindings are regenerated locally with `flutter_rust_bridge_codegen 2.13.0`
+using Rust `1.101.0` and the pinned `cargo-expand 1.0.126`;
+`tool/check_frb_codegen.sh` uses the same fixed toolchain and no longer requires a
+nightly toolchain. The generated
+content hash stays `-2026370464` (FRB 2.12 and 2.13 share the wire format).
+
+### Upgrading 3.3.1 to 3.3.2
+
+- Upstream upgraded `flutter_rust_bridge` 2.12.0 -> 2.13.0 and regenerated all
+  Dart/Rust bindings. Local bindings were regenerated from the merged Rust source,
+  preserving `JsEngineGroup`, `setExecutionTimeLimit` and the native plugin UI API.
+- CargoKit migrated from legacy `applicationVariants`/`libraryVariants` to
+  `AndroidComponentsExtension.onVariants` and parses `android-37.0`-style SDK
+  versions. The local patch still deletes stale JNI artifact directories and keeps
+  only Flutter's requested target platforms (no debug-only x64/arm64 injection).
+- `libfjs/cargokit.yaml` keeps the local Apple targets and labels, pins Rust
+  `1.101.0` consistently with CI and the bundled Android `rust-toolchain.toml`,
+  and adds upstream's `tool/check_pub_dry_run.sh` to the hash inputs;
+  `tool/check_darwin_package_support.sh` keeps local target and deployment checks
+  while matching the 3.3.2 package version.
+- Removed the optional builtins and external module loaders remain unchanged.
 
 The integration test uses the application's default FJS library loader, never a
 mock bridge or manually opened Rust test library. Verify the packaged framework
@@ -127,10 +151,11 @@ when compilation fails.
 
 ## Reproducible local platform builds
 
-The ordinary CargoKit RustBuilder also reads the existing build_recipe Rust
-pin when no explicit build override is present; Windows, Android and Linux no
-longer silently select the host stable toolchain. Cargo builds use --locked.
-The focused builder regression checks the emitted compiler and Cargo toolchain.
+The ordinary CargoKit RustBuilder reads the existing build_recipe Rust pin
+when no explicit build override is present. The local recipe pins Rust `1.101.0`,
+so macOS, Windows, Android and Linux use the same fixed toolchain as CI and the
+native extension `rust-toolchain.toml` files. Cargo builds use --locked. The
+focused builder regression checks the emitted compiler and Cargo toolchain.
 
 `third/fjs/tool/build_runtime.sh` uses the root FVM SDK (or the active Flutter)
 and builds/verifies the Apple archive before Makefile/CI app builds, reusing a
@@ -138,7 +163,7 @@ machine-level cache keyed by the identity below. `third/fjs/tool/artifact.py` re
 source hashes (including patch, Cargo.lock, version and builder),
 Rust/compiler identity, host architecture, the Apple targets (iOS device, iOS simulator, macOS arm64 and macOS x86_64) and Xcode/SDKs.
 A cache entry is accepted only when identity and SHA-256 match. Its local CargoKit
-generation manifest must identify Rust 1.99.1 and the same archive checksum.
+generation manifest must identify Rust `1.101.0` and the same archive checksum.
 `--verify-app APP` compares packaged macOS framework UUIDs with that archive;
 actual native boundary tests remain required separately.
 

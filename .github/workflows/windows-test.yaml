@@ -27,7 +27,7 @@ jobs:
           channel: master
           flutter-version: ${{ steps.flutter-version.outputs.version }}
           cache: true
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@1.101.0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

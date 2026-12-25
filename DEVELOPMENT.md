@@ -10,14 +10,14 @@
 | --- | --- | --- |
 | Flutter | 提交 `12464d4ba645f63986454050241207ee4720a079`，由 FVM 安装 | [.fvmrc](.fvmrc) |
 | Dart | 使用上述 Flutter SDK 自带版本 | 无需单独安装项目用 Dart |
-| Rust | `1.99.1`，通过 rustup 安装 | [FJS 构建配方](third/fjs/libfjs/cargokit.yaml)、[Android 工具链](third/irondash_engine_context/android/rust/rust-toolchain.toml) |
+| Rust | `1.101.0`，通过 rustup 安装并设为默认 | [FJS 构建配方](third/fjs/libfjs/cargokit.yaml)、[Android 工具链](third/irondash_engine_context/android/rust/rust-toolchain.toml) |
 | Python | 建议 `3.12`，与 CI 一致；终端可执行 `python3` | [.github/workflows/build.yaml](.github/workflows/build.yaml) |
 | Git | 获取源码、Git 依赖和原生库源码 | [pubspec.yaml](pubspec.yaml) |
 | CMake | 桌面深度估计运行时要求至少 `3.20` | [CMakeLists.txt](third/depth-native/CMakeLists.txt) |
 | Clang / libclang | 需要运行 bindgen 生成 C 绑定时准备；当前 Windows x64 原生构建使用已有绑定 | [bindgen 环境说明](https://rust-lang.github.io/rust-bindgen/requirements.html) |
 | Fastforge | 打包桌面安装包时使用 `0.6.6` | CI 与 macOS 打包脚本 |
 
-Flutter 使用固定提交，不能用 `stable` 或 `master` 的最新版本替代。升级 Flutter 时同步修改 `.fvmrc` 和 CI 中的 `FLUTTER_VERSION`；升级 Rust 时同步检查 FJS 配方、产物校验脚本、Android 工具链和 CI。
+Flutter 使用固定提交，不能用 `stable` 或 `master` 的最新版本替代。升级 Flutter 时同步修改 `.fvmrc` 和 CI 中的 `FLUTTER_VERSION`；升级 Rust 时同步修改 FJS 配方、产物校验脚本、Android 工具链和 CI 中的固定版本。
 
 首次安装需要联网访问 Flutter、pub.dev、crates.io、GitHub 和目标平台的软件源。`third/` 下包含本地依赖修改，保留完整目录，不要替换成同名的公开包。
 
@@ -31,17 +31,18 @@ cd reveric
 
 fvm install --skip-pub-get
 fvm use --skip-pub-get
-rustup toolchain install 1.99.1 --profile default
+rustup toolchain install 1.101.0 --profile default
+rustup default 1.101.0
 
 fvm flutter --version
-rustc +1.99.1 --version
+rustc --version
 fvm flutter pub get
 fvm flutter doctor -v
 ```
 
 `fvm use` 不带版本号时读取项目配置，并建立 `.fvm/flutter_sdk` 链接。安装后检查 `.fvmrc`，保留仓库中的完整提交号。IDE 的 Flutter SDK 路径也设置为 `.fvm/flutter_sdk`。
 
-项目构建入口显式选择 Rust `1.99.1`，不要求修改全局默认工具链。直接调用 Cargo 时使用 `cargo +1.99.1 ...`。
+项目构建入口统一固定使用 Rust `1.101.0`，并将其设为 rustup 默认工具链（`rustup default 1.101.0`）。直接调用 Cargo 时使用 `cargo ...`。`third/` 中各原生的 `rust-toolchain.toml`（包括 `native_toolchain_rust` 驱动的扩展）同样固定为 `1.101.0`；升级时同步修改所有固定版本与 CI。
 
 ## macOS
 
@@ -61,7 +62,7 @@ xcrun --sdk macosx --show-sdk-version
 xcrun --sdk iphoneos --show-sdk-version
 xcrun --sdk iphonesimulator --show-sdk-version
 
-rustup target add --toolchain 1.99.1 aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
+rustup target add --toolchain 1.101.0 aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
 ```
 
 虽然应用当前不发布 iOS 版本，FJS 的本地 XCFramework 仍包含 macOS、iOS 真机和模拟器三个切片，因此三个 Rust target 和对应 SDK 都需要准备。
@@ -118,7 +119,7 @@ bash build-macos.sh 1.2.3+42
 同时准备 Git、FVM、rustup、Python 和可从终端调用的 CMake。Flutter 插件需要符号链接支持，请开启 Windows 开发者模式。以下命令使用 PowerShell：
 
 ```powershell
-rustup target add --toolchain 1.99.1 x86_64-pc-windows-msvc
+rustup target add --toolchain 1.101.0 x86_64-pc-windows-msvc
 fvm flutter doctor -v
 fvm flutter devices
 
@@ -174,7 +175,7 @@ Windows 打包脚本内部直接调用 `flutter`、`dart` 和 `fastforge`，因�
 SDK 与 NDK 取自 Flutter 的 `FlutterExtension.kt`；应用在 [android/app/build.gradle.kts](android/app/build.gradle.kts) 中引用这些默认值。Gradle 由仓库 Wrapper 下载，无需单独安装。
 
 ```sh
-rustup target add --toolchain 1.99.1 aarch64-linux-android
+rustup target add --toolchain 1.101.0 aarch64-linux-android
 fvm flutter doctor --android-licenses
 fvm flutter doctor -v
 fvm flutter devices
@@ -239,8 +240,8 @@ python3 -m unittest discover -s third/fjs/tool -p artifact_test.py
 
 ## 常见构建问题
 
-- **Rust 报 E0463 或 `mis-aligned LINKEDIT string pool`**：确认构建使用 `1.99.1`，而非旧版本。macOS 27 上该错误可能来自 LLVM 剥离符号时的对齐缺陷，见 [Rust #157750](https://github.com/rust-lang/rust/issues/157750)。更新工具链后重新执行 FJS 构建脚本。
-- **缺少 Apple target 或 SDK**：核对 `rustup target list --installed --toolchain 1.99.1` 和上面的 `xcrun` 命令。只安装 macOS target 无法生成当前 FJS 归档。
+- **Rust 报 E0463 或 `mis-aligned LINKEDIT string pool`**：确认构建使用 `1.101.0`（`rustc --version`），而非旧版本。macOS 27 上该错误可能来自 LLVM 剥离符号时的对齐缺陷，见 [Rust #157750](https://github.com/rust-lang/rust/issues/157750)。更新工具链后重新执行 FJS 构建脚本。
+- **缺少 Apple target 或 SDK**：核对 `rustup target list --installed --toolchain 1.101.0` 和上面的 `xcrun` 命令。只安装 macOS target 无法生成当前 FJS 归档。
 - **bindgen 提示找不到 libclang**：先确认是否在交叉编译、重新生成绑定或使用了不同依赖版本。确需生成绑定时，按 bindgen 环境说明安装 LLVM，并配置可由宿主机加载的 libclang。Android 构建由 CargoKit 设置 NDK 的 Clang 和 sysroot，不要在未核对实际报错前用全局 LLVM 环境变量覆盖这些配置。
 - **深度估计 SDK 准备失败**时，单独执行对应平台的 `prepare-product-*` 脚本查看构建错误。macOS 若指定了 `DEPTH_ORT_ROOT`，请检查该目录的 SDK 是否完整，或取消该变量以恢复自动准备。
 - **Flutter 版本不一致**：检查 `fvm flutter --version`、IDE SDK 路径和 `.fvmrc`。CI 不使用 FVM，由工作流安装同一个提交并直接调用 Flutter。

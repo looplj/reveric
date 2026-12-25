@@ -151,7 +151,7 @@ class RustBuilder {
       _buildOptions?.toolchain.name ??
       environment
           .crateOptions.precompiledBinaries?.buildRecipe?.rustToolchain ??
-      'stable';
+      '1.101.0';
 
   /// Returns the path of directory containing build artifacts.
   Future<String> build() async {
