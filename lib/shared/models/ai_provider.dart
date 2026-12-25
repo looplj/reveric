@@ -50,6 +50,7 @@ enum AiProviderType {
   token91,
   modelgo,
   openrouter,
+  trustedrouter,
   xai,
   anthropic,
   qwen,
@@ -278,6 +279,12 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     audioProtocol: AudioProtocol.openrouter_speech,
     fixedBaseUrl: true,
   ),
+  'trustedrouter': AiProviderTypeConfig(
+    displayName: 'TrustedRouter',
+    modelIdSource: ModelIdSource.open,
+    textModelKinds: _chatOnlyKinds,
+    fixedBaseUrl: true,
+  ),
   'xai': AiProviderTypeConfig(
     displayName: 'xAI',
     modelIdSource: ModelIdSource.open,
@@ -410,6 +417,9 @@ List<String> get customAiProviderTypes =>
 const api88DefaultBaseUrl = 'https://api.88api.net/v1';
 const api88LegacyBaseUrl = 'https://api.88api.ai/v1';
 
+/// TrustedRouter 用这个标题标识请求来自 Reveric。
+const trustedRouterHeaders = {'X-Title': 'Reveric'};
+
 const mimoDefaultBaseUrl = 'https://api.xiaomimimo.com/v1';
 const mimoTokenPlanBaseUrls = <String>[
   'https://token-plan-cn.xiaomimimo.com/v1',
@@ -437,6 +447,7 @@ String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   AiProviderType.codex => 'https://chatgpt.com/backend-api/codex',
   AiProviderType.modelgo => 'https://api.modelgo.ai/v1',
   AiProviderType.openrouter => 'https://openrouter.ai/api/v1',
+  AiProviderType.trustedrouter => 'https://api.trustedrouter.com/v1',
   AiProviderType.volcengine => 'https://ark.cn-beijing.volces.com/api/v3',
   AiProviderType.doubao_audio => 'https://openspeech.bytedance.com/api/v3',
   AiProviderType.purefox => 'https://vip.purefox.org/v1',

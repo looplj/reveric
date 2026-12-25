@@ -1101,6 +1101,16 @@ Future<List<String>> fetchProviderModels(
           if (config.hasApiKey)
             'Authorization': 'Bearer ${config.effectiveApiKey}',
         };
+      case AiProviderType.trustedrouter:
+        url = baseUri.replace(
+          path: '$basePath/models',
+          queryParameters: {'output_modalities': 'text'},
+        );
+        headers = {
+          ...trustedRouterHeaders,
+          if (config.hasApiKey)
+            'Authorization': 'Bearer ${config.effectiveApiKey}',
+        };
       case AiProviderType.atlascloud when kind == AiModelKind.image:
         final rootPath = basePath.replaceFirst(RegExp(r'/v1/?$'), '');
         url = baseUri.replace(

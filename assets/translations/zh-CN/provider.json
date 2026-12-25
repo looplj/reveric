@@ -186,6 +186,7 @@
   "provider.description_ooki": "通过 OOKiAPI 聚合平台接入多家模型，支持对话、图像、视频和语音生成。",
   "provider.description_modelgo": "使用同一个 ModelGo API Key 进行对话、生成图片和视频、合成语音。",
   "provider.description_openrouter": "通过 OpenRouter 接入多家模型，使用统一的密钥和账户余额。",
+  "provider.description_trustedrouter": "通过 TrustedRouter 接入多家对话模型，使用统一的密钥。",
   "provider.description_xai": "接入 xAI 的 Grok 模型，支持对话和图像生成。",
   "provider.description_anthropic": "接入 Anthropic 的 Claude 系列对话模型。",
   "provider.description_qwen": "接入千问平台，支持对话、图像、视频和语音生成。",
