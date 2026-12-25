@@ -129,7 +129,7 @@ void main() {
       } finally {
         await decoder.dispose();
       }
-      // 在第二块中断完整导出。第一块已编码，输入管道正在等待消费后续帧。
+      // 第二块中断导出，此时编码已启动，输入管道正在等待消费后续帧。
       final cancel = MediaCancellation();
       final out = File('${dir.path}/cancelled.mp4');
       final job = ComposeRenderOrchestrator(runner: runner);
@@ -164,6 +164,7 @@ void main() {
       );
       expect(cancel.cancelled, isTrue);
       expect(await out.exists(), isFalse);
+      expect(await File('${out.path}.part.mp4').exists(), isFalse);
       expect(runner.batchReads, 0);
       await encode('${dir.path}/after.mp4');
 

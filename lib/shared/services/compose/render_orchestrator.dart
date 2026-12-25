@@ -4,7 +4,7 @@
 //   lib/shared/services/compose/frame_decoder.dart
 //   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/compose/audio_mixer.dart
-//   lib/shared/services/production/ffmpeg_runner.dart
+//   lib/shared/services/compose/video_encoder.dart
 // 遵循的 Rules:
 //   .agents/rules/service-naming.md
 //   .agents/rules/file-access.md
@@ -22,11 +22,13 @@ import '../../logger/app_logger.dart';
 import '../../models/production/media.dart';
 import '../production/contact_sheet.dart';
 import '../production/ffmpeg_runner.dart';
+import '../production/runtime.dart';
 import 'audio_mixer.dart';
 import 'canvas_renderer.dart';
 import 'draw_list.dart';
 import 'frame_decoder.dart';
 import 'js_runtime.dart';
+import 'video_encoder.dart';
 
 final _log = AppLogger.forModule('ComposeRender');
 
@@ -102,9 +104,11 @@ class ComposeRenderOrchestrator {
   ComposeRenderOrchestrator({
     FfmpegRunner? runner,
     ComposeCanvasRenderer? renderer,
+    this.enableNativeEncoder = true,
   }) : _runner = runner ?? FfmpegRunner(),
        _renderer = renderer ?? ComposeCanvasRenderer();
 
+  final bool enableNativeEncoder;
   final FfmpegRunner _runner;
   final ComposeCanvasRenderer _renderer;
 
@@ -289,7 +293,7 @@ class ComposeRenderOrchestrator {
     }
   }
 
-  /// 分块 GPU 合成 + 流式 rawRgba 编码（每块编完立刻删 rawRgba）+ 混音 + `-xerror` 全片校验。
+  /// 分块规划和渲染，按平台使用连续编码或分块文件编码，混音后执行全片校验。
   Future<ComposeVideoResult> renderVideo({
     required String source,
     required ComposeSourceResolver resolveSources,
@@ -308,6 +312,7 @@ class ComposeRenderOrchestrator {
       'reveric_compose_render_',
     );
     ComposeFrameDecoder? decoder;
+    ComposeVideoEncoder? encoder;
     try {
       final config = session.config;
       final range = composeFrameRange(
@@ -348,11 +353,37 @@ class ComposeRenderOrchestrator {
           activeDecoder.sourceMetadata(key, token);
       final audioPlan = await session.evaluateAudio();
 
+      final video = File(p.join(tempDir.path, 'video.mp4'));
+      final quality = (108 - crf * 2.1).round().clamp(45, 88);
+      if (enableNativeEncoder && Platform.isMacOS) {
+        await initializeMediaRuntime();
+        try {
+          encoder = await ComposeVideoEncoder.open(
+            file: video,
+            width: outW,
+            height: outH,
+            fps: config.fps,
+            quality: quality,
+            cancellation: token,
+          );
+        } on MediaException catch (error, stack) {
+          // 只有编码器不可用时才允许在第一帧前切换。写入失败或取消必须原样返回。
+          if (error.reason != MediaFailure.tool_unavailable) {
+            rethrow;
+          }
+          _log.error(
+            'VideoToolbox unavailable, using chunked software encoding.',
+            error: error,
+            stackTrace: stack,
+          );
+        }
+      }
       final partFiles = <File>[];
       var rendered = 0;
       // 在 Apple 平台上优先尝试 h264_videotoolbox 硬件编码；若首块失败则整片统一回退到 libx264，
       // 确保所有分块 SPS/PPS 一致以支持无损 concat copy。
-      var useVideoToolbox = Platform.isMacOS || Platform.isIOS;
+      var useVideoToolbox =
+          Platform.isIOS || (Platform.isMacOS && !enableNativeEncoder);
       Future<List<ComposeFramePlan>> planChunk(int start) {
         final end = math.min(range.end, start + framesPerChunk);
         return session.evaluateFrames([for (var i = start; i < end; i++) i]);
@@ -363,69 +394,80 @@ class ComposeRenderOrchestrator {
         if (token.cancelled) {
           throw const MediaException(MediaFailure.cancelled);
         }
+        final next = plans.last.frame + 1;
+        // 仅比较相邻帧的整份指令，含采样时间、变换和特效参数。不要根据源帧号猜测。
+        final distinct = <ComposeFramePlan>[
+          for (var i = 0; i < plans.length; i++)
+            if (i == 0 ||
+                !const DeepCollectionEquality().equals(
+                  plans[i - 1].ops,
+                  plans[i].ops,
+                ))
+              plans[i],
+        ];
+        final offsets = [
+          for (final plan in distinct) plan.frame - plans.first.frame,
+        ];
+        final repeatTail = encoder == null && offsets.last != plans.length - 1;
+        if (repeatTail) {
+          // 把最后一个时间点显式写入，保证 fps 过滤器知道尾部重复帧的终点。
+          offsets.add(plans.length - 1);
+        }
+        final chunkStart = rendered;
+
+        Stream<Uint8List> pixels() async* {
+          await for (final batch in activeDecoder.preparedBatches(
+            distinct,
+            token,
+          )) {
+            for (final plan in batch) {
+              if (token.cancelled) {
+                throw const MediaException(MediaFailure.cancelled);
+              }
+              final rgba = await _renderer.renderFrame(
+                plan,
+                width: config.width,
+                height: config.height,
+                decoder: activeDecoder,
+                scale: scale,
+              );
+              yield rgba;
+              if (repeatTail && plan == distinct.last) {
+                yield rgba;
+              }
+              rendered = plan == distinct.last
+                  ? chunkStart + plans.length
+                  : plan.frame - range.start + 1;
+              onProgress?.call(
+                'render',
+                0.85 * rendered / totalFrames,
+                rendered,
+                totalFrames,
+              );
+            }
+          }
+        }
+
+        if (encoder != null) {
+          // 每幅画面只传一次。用下一帧的偏移或块末边界还原所有 CFR 帧。
+          var index = 0;
+          await for (final rgba in pixels()) {
+            final start = offsets[index++];
+            final end = index < offsets.length ? offsets[index] : plans.length;
+            await encoder.addFrame(rgba, end - start);
+          }
+          plans = await planChunk(next);
+          continue;
+        }
         final rawChunk = File(
           p.join(tempDir.path, 'chunk_${partFiles.length}.rgba'),
         );
         final partMp4 = File(
           p.join(tempDir.path, 'part_${partFiles.length}.mp4'),
         );
-        final next = plans.last.frame + 1;
         try {
-          // 仅比较相邻帧的整份指令，含采样时间、变换和特效参数。不要根据源帧号猜测。
-          final distinct = <ComposeFramePlan>[
-            for (var i = 0; i < plans.length; i++)
-              if (i == 0 ||
-                  !const DeepCollectionEquality().equals(
-                    plans[i - 1].ops,
-                    plans[i].ops,
-                  ))
-                plans[i],
-          ];
-          final offsets = [
-            for (final plan in distinct) plan.frame - plans.first.frame,
-          ];
-          final repeatTail = offsets.last != plans.length - 1;
-          if (repeatTail) {
-            // 把最后一个时间点显式写入，保证 fps 过滤器知道尾部重复帧的终点。
-            offsets.add(plans.length - 1);
-          }
-          final chunkStart = rendered;
-
-          Stream<List<int>> pixels() async* {
-            await for (final batch in activeDecoder.preparedBatches(
-              distinct,
-              token,
-            )) {
-              for (final plan in batch) {
-                if (token.cancelled) {
-                  throw const MediaException(MediaFailure.cancelled);
-                }
-                final rgba = await _renderer.renderFrame(
-                  plan,
-                  width: config.width,
-                  height: config.height,
-                  decoder: activeDecoder,
-                  scale: scale,
-                );
-                yield rgba;
-                if (repeatTail && plan == distinct.last) {
-                  yield rgba;
-                }
-                rendered = plan == distinct.last
-                    ? chunkStart + plans.length
-                    : plan.frame - range.start + 1;
-                onProgress?.call(
-                  'render',
-                  0.85 * rendered / totalFrames,
-                  rendered,
-                  totalFrames,
-                );
-              }
-            }
-          }
-
           // pipe 保持写入背压。文件流遇错会自行关闭，重复 close 会覆盖原始取消或渲染异常。
-          await pixels().pipe(rawChunk.openWrite());
+          await pixels().cast<List<int>>().pipe(rawChunk.openWrite());
           if (token.cancelled) {
             throw const MediaException(MediaFailure.cancelled);
           }
@@ -444,6 +486,7 @@ class ComposeRenderOrchestrator {
                 fps: config.fps,
                 offsets: offsets,
                 crf: crf,
+                vtQuality: quality,
                 allowVideoToolbox: useVideoToolbox && partFiles.isEmpty,
                 forceVideoToolbox: useVideoToolbox && partFiles.isNotEmpty,
                 cancellation: encodeToken,
@@ -465,6 +508,10 @@ class ComposeRenderOrchestrator {
         }
       }
 
+      if (token.cancelled) {
+        throw const MediaException(MediaFailure.cancelled);
+      }
+      await encoder?.finish();
       // 混音封装前先结束连续解码并释放帧缓存及渲染目标。
       _renderer.releaseTextures();
       await decoder.dispose();
@@ -488,28 +535,29 @@ class ComposeRenderOrchestrator {
       }
 
       onProgress?.call('mux', 0.93, totalFrames, totalFrames);
-      final concatFile = File(p.join(tempDir.path, 'concat.txt'));
-      final concatLines = [
-        for (final part in partFiles)
-          "file '${part.path.replaceAll("'", "'\\''")}'",
-      ];
-      await concatFile.writeAsString(
-        '${concatLines.join('\n')}\n',
-        flush: true,
-      );
+      final input = <String>[];
+      if (encoder != null) {
+        input.addAll(['-i', video.path]);
+      } else {
+        final concatFile = File(p.join(tempDir.path, 'concat.txt'));
+        final concatLines = [
+          for (final part in partFiles)
+            "file '${part.path.replaceAll("'", "'\\''")}'",
+        ];
+        await concatFile.writeAsString(
+          '${concatLines.join('\n')}\n',
+          flush: true,
+        );
 
+        input.addAll(['-f', 'concat', '-safe', '0', '-i', concatFile.path]);
+      }
       await outputFile.parent.create(recursive: true);
       final stagedOut = File('${outputFile.path}.part.mp4');
       try {
         await _runner.execute(
           [
             '-y',
-            '-f',
-            'concat',
-            '-safe',
-            '0',
-            '-i',
-            concatFile.path,
+            ...input,
             if (audioFile != null) ...[
               '-f',
               'f32le',
@@ -601,18 +649,20 @@ class ComposeRenderOrchestrator {
         rethrow;
       }
     } finally {
-      await _closeRender(decoder, session, tempDir);
+      await _closeRender(decoder, session, tempDir, encoder: encoder);
     }
   }
 
   Future<void> _closeRender(
     ComposeFrameDecoder? decoder,
     ComposeJsSession session,
-    Directory tempDir,
-  ) async {
+    Directory tempDir, {
+    ComposeVideoEncoder? encoder,
+  }) async {
     _renderer.releaseTextures();
     try {
       await Future.wait([
+        if (encoder != null) encoder.dispose(),
         if (decoder != null) decoder.dispose(),
         session.close(),
       ]);
@@ -632,6 +682,7 @@ class ComposeRenderOrchestrator {
     required int fps,
     required List<int> offsets,
     required int crf,
+    required int vtQuality,
     required bool allowVideoToolbox,
     required bool forceVideoToolbox,
     required MediaCancellation cancellation,
@@ -672,7 +723,6 @@ class ComposeRenderOrchestrator {
     ];
 
     if (allowVideoToolbox || forceVideoToolbox) {
-      final vtQuality = (108 - crf * 2.1).round().clamp(45, 88);
       try {
         await _runner.execute(
           [

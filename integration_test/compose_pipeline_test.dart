@@ -1,19 +1,25 @@
-// 职责: 验证局部预览经过原生 GPU 与编码器后仍保留绝对帧、重复帧时长和音效位置。
+// 职责: 验证合成视频的内存与分块编码路径均保留绝对帧、重复帧时长和音效位置。
 // 关联文件:
 //   lib/shared/services/compose/render_orchestrator.dart
+//   lib/shared/services/compose/video_encoder.dart
 //   lib/shared/services/compose/frame_decoder.dart
 //   lib/shared/services/compose/audio_mixer.dart
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/compose/render_orchestrator.dart';
+import 'package:reveric/shared/services/compose/video_encoder.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/runtime.dart';
 
 class _CaptureRunner extends FfmpegRunner {
   final rawBytes = <String, int>{};
+  bool concatenated = false;
 
   @override
   Future<String> execute(
@@ -21,6 +27,9 @@ class _CaptureRunner extends FfmpegRunner {
     required bool probe,
     required MediaCancellation cancellation,
   }) async {
+    if (arguments.contains('concat')) {
+      concatenated = true;
+    }
     if (arguments.contains('-framerate')) {
       final input = arguments[arguments.indexOf('-i') + 1];
       rawBytes[input] = await File(input).length();
@@ -34,13 +43,16 @@ void main() {
   setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
   tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
 
-  testWidgets('partial preview preserves CFR holds and absolute tap time', (
-    tester,
-  ) async {
+  Future<void> checkPreview(WidgetTester tester, {required bool native}) async {
     await tester.runAsync(() async {
       final dir = await Directory.systemTemp.createTemp('compose_preview_');
       final runner = _CaptureRunner();
-      final renderer = ComposeRenderOrchestrator(runner: runner);
+      final renderer = native || !Platform.isMacOS
+          ? ComposeRenderOrchestrator(runner: runner)
+          : ComposeRenderOrchestrator(
+              runner: runner,
+              enableNativeEncoder: false,
+            );
       try {
         final result = await renderer.renderVideo(
           source: r"""
@@ -64,11 +76,17 @@ void main() {
         expect(result.frameCount, 24);
         expect(result.hasAudio, isTrue);
         expect(result.durationSec, closeTo(1, 0.05));
-        // 三个分块分别有 3、1、2 幅不同画面，各附 1 帧固定尾部时间点。
-        expect(
-          runner.rawBytes.values.reduce((a, b) => a + b),
-          9 * 160 * 160 * 4,
-        );
+        expect(runner.concatenated, !native);
+        if (native) {
+          expect(runner.rawBytes, isEmpty);
+        } else {
+          // 三个分块分别有 3、1、2 幅不同画面，各附 1 帧固定尾部时间点。
+          expect(runner.rawBytes, hasLength(3));
+          expect(
+            runner.rawBytes.values.reduce((a, b) => a + b),
+            9 * 160 * 160 * 4,
+          );
+        }
         final pixels = File('${dir.path}/pixels.rgb');
         final samples = File('${dir.path}/audio.f32');
         await runner.execute(
@@ -155,5 +173,85 @@ void main() {
         await dir.delete(recursive: true);
       }
     });
-  }, semanticsEnabled: false, timeout: const Timeout(Duration(minutes: 2)));
+  }
+
+  for (final native in [if (Platform.isMacOS) true, false]) {
+    testWidgets(
+      '${native ? "Native" : "Chunked"} preview preserves CFR holds and absolute tap time',
+      (tester) => checkPreview(tester, native: native),
+      semanticsEnabled: false,
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  }
+
+  test(
+    'native encoding recovers from a failed open and flushes the final silent hold',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_silent_');
+      addTearDown(() => dir.delete(recursive: true));
+      await initializeMediaRuntime();
+      await expectLater(
+        ComposeVideoEncoder.open(
+          file: File('${dir.path}/missing/video.mp4'),
+          width: 160,
+          height: 160,
+          fps: 24,
+          quality: 75,
+          cancellation: MediaCancellation(),
+        ),
+        throwsA(
+          isA<MediaException>()
+              .having((e) => e.reason, 'reason', MediaFailure.encoding_failed)
+              .having((e) => e.nativeExitCode, 'nativeExitCode', lessThan(0)),
+        ),
+      );
+
+      final runner = _CaptureRunner();
+      final result = await ComposeRenderOrchestrator(runner: runner)
+          .renderVideo(
+            source: r"""
+          compose({
+            config: {width:160,height:160,fps:24,durationFrames:13},
+            renderFrame(ctx, f) { ctx.clear(f < 2 ? '#fff' : '#000'); }
+          });
+        """,
+            chunkSize: 8,
+            resolveSources: (_) async => const {},
+            outputFile: File('${dir.path}/静音片段.mp4'),
+          );
+      expect(result.hasAudio, isFalse);
+      expect(runner.rawBytes, isEmpty);
+      expect(runner.concatenated, isFalse);
+      final output = await runner.execute(
+        [
+          '-v',
+          'error',
+          '-of',
+          'json',
+          '-select_streams',
+          'v:0',
+          '-show_entries',
+          'frame=pts_time:stream=color_space,color_range,pix_fmt',
+          result.file.path,
+        ],
+        probe: true,
+        cancellation: MediaCancellation(),
+      );
+      final probe = jsonDecode(output) as Map<String, dynamic>;
+      final video = (probe['streams'] as List).single;
+      expect(video['color_space'], 'bt709');
+      expect(video['color_range'], 'tv');
+      expect(video['pix_fmt'], 'yuv420p');
+      final frames = probe['frames'] as List;
+      expect(frames, hasLength(13));
+      for (var i = 0; i < frames.length; i++) {
+        expect(
+          double.parse(frames[i]['pts_time'] as String),
+          closeTo(i / 24, 1e-6),
+        );
+      }
+    },
+    skip: !Platform.isMacOS,
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
 }
