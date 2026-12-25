@@ -31,9 +31,11 @@ import 'package:reveric/shared/models/subagent.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/subagent_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
-import 'package:patrol/patrol.dart';
+import 'package:reveric/shared/widgets/guide/trigger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+import 'harness.dart';
 
 final _desktopSettings = AiSettings(
   providers: [_alternateProvider, _thirdPartyProvider],
@@ -206,7 +208,13 @@ void main() {
       expect($('alternate-chat'), findsOneWidget);
       await $('third-party-chat').tap();
       await $.pumpAndSettle();
-      expect($('third-party-chat'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('expert_edit_model_selector')),
+          matching: find.text('third-party-chat', findRichText: true),
+        ),
+        findsOneWidget,
+      );
     },
   );
 
@@ -270,7 +278,7 @@ void main() {
   });
 }
 
-void _setSurface(PatrolIntegrationTester $, Size size) {
+void _setSurface(PatrolTester $, Size size) {
   $.tester.view.devicePixelRatio = 1;
   $.tester.view.physicalSize = size;
   addTearDown(() {
@@ -300,11 +308,10 @@ class _DesktopHarness extends StatelessWidget {
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),
-            home: RevericTheme(
-              data: RevericThemeData.reveric,
-              child: Scaffold(
-                body: SubAgentEditPanel(agent: _desktopExpert, onSaved: () {}),
-              ),
+            builder: (context, child) =>
+                RevericTheme(data: RevericThemeData.reveric, child: child!),
+            home: Scaffold(
+              body: SubAgentEditPanel(agent: _desktopExpert, onSaved: () {}),
             ),
           ),
         ),
@@ -330,6 +337,7 @@ class _MobileHarness extends StatelessWidget {
         builder: (context) => ProviderScope(
           overrides: [
             globalSubAgentsProvider.overrideWith(_TestGlobalSubAgents.new),
+            guideTourAutoTriggerProvider.overrideWithValue(false),
             availableAiModelsProvider.overrideWithValue(_mobileModels),
             appSettingsProvider.overrideWith(_TestAppSettingsNotifier.new),
           ],

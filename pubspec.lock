@@ -961,10 +961,10 @@ packages:
     dependency: "direct main"
     description:
       name: gpt_markdown
-      sha256: "948469e671fb6bce1d7ecdfb5b01b4ca5686741514f1274bf53b72452fecf07b"
+      sha256: f74e25c0d3adb51a2f2c8c2ca4148abe3c5dd260d6b0a4b84641793e4a44ba89
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "1.4.1"
+    version: "1.4.2"
   graphs:
     dependency: transitive
     description:
@@ -1285,10 +1285,10 @@ packages:
     dependency: "direct main"
     description:
       name: material_ui
-      sha256: "222670e8b0340f8dd873b21e7a5fcc7fd1872402faa3b21848cd6d96366a3c88"
+      sha256: "78e38fa3f51c5210da9f4880a5ced6104286d03bec9852bc36339f204e80c626"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "1.12.0"
+    version: "1.14.0"
   mcp_dart:
     dependency: "direct main"
     description:
@@ -1490,34 +1490,34 @@ packages:
     dependency: "direct dev"
     description:
       name: patrol
-      sha256: "662c50d517b2f159fedbc359a7fb8d0d30cbefea6d5c2a08392a0593079d64d1"
+      sha256: "502271abc5499663e38ba8f51da00d252f723fd3df1bf512dddf1b2626b1411a"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "4.10.0"
+    version: "4.12.0"
   patrol_cli:
     dependency: "direct dev"
     description:
       name: patrol_cli
-      sha256: "920e62775db68c5d01ba90103d21f893635a195c5c4dba2ecff5218622934eaa"
+      sha256: "3a57eceafcad0b5d39a699437f1d39a7a26c7188f71eea3b31c8eba4abb6b6a8"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "4.8.0"
+    version: "4.10.0"
   patrol_finders:
     dependency: "direct dev"
     description:
       name: patrol_finders
-      sha256: "8608cdacaab90a3b00ecd7b09df11f13a62b01dea13c211b9f13fd86854e103a"
+      sha256: e8ea4cecb135e00e9a41b398384a8f9f963576fcd08b0808cc688807f4f2b391
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "3.6.0"
+    version: "3.7.1"
   patrol_log:
     dependency: transitive
     description:
       name: patrol_log
-      sha256: "3d91c93e8d0ed19cb12d4b27aa24eca7294e0a48d9d8445505c9775feb5fde2d"
+      sha256: eb7dbb4c7e679410bd9f4b349bbf0da4a56e5a2efe718613e268fa26f4b7bf41
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.10.1"
+    version: "0.10.2"
   petitparser:
     dependency: transitive
     description:
@@ -2197,34 +2197,34 @@ packages:
     dependency: transitive
     description:
       name: val_highlight
-      sha256: dbb36108dfc96aa09f544dc25dc769be0a60fa1c420a53bf23fadfafd7707049
+      sha256: "0614d9a7b816bb61ad8b07205336a3dafb12a1f6e7297a4e01f7b2695d06819e"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.1.1"
+    version: "1.0.0"
   val_highlight_flutter:
     dependency: transitive
     description:
       name: val_highlight_flutter
-      sha256: "68269b7050fce3f26e20d8884394fed1647153bc0b838bbd519ac8cc73612bb8"
+      sha256: "8890e92030937f4fdfe757b228bc816aad259911c0bc9ee4e6469b1f7acf3240"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.1.2"
+    version: "1.0.0"
   val_latex:
     dependency: transitive
     description:
       name: val_latex
-      sha256: ff7f4d937d4b84df4d79c3046aaeba85e1c198cc9f9ed2495567213865a5234c
+      sha256: "95c5b433a483f941d2722fd5c3e88b2acf43c9e5ae0ad75831c9ff3eabf8297d"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.1.4"
+    version: "1.0.0"
   val_latex_flutter:
     dependency: transitive
     description:
       name: val_latex_flutter
-      sha256: "7e80cd9c113e257c3f4ad779adb8a386e33e05ee2946960e3b96317ea6f47089"
+      sha256: "7b796a24689b7dac2fc551a8cb2ae0eca42cf8900f0370d24641c1725fdf82cd"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.1.4"
+    version: "1.0.0"
   vector_graphics:
     dependency: transitive
     description:

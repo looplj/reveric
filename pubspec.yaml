@@ -50,7 +50,7 @@ dependencies:
   flutter_riverpod: ^3.5.0
   flutter_hooks: ^0.21.4
   material_hooks: ^0.1.0
-  material_ui: ^1.12.0
+  material_ui: ^1.14.0
   flutter_mobx: ^2.4.0
   hooks_riverpod: ^3.5.0
   riverpod_annotation: ^4.0.8
@@ -82,7 +82,7 @@ dependencies:
   diffutil_dart: ^4.0.1
   dio: ^5.11.1
   freezed_annotation: ^3.1.0
-  gpt_markdown: ^1.4.1
+  gpt_markdown: ^1.4.2
   # A2UI 协议层（0.x 频繁变更，锁定版本，只在 lib/shared/widgets/a2ui/ 内使用）
   a2ui_core: 0.12.0
   a2ui_flutter: 0.8.0
@@ -141,9 +141,9 @@ dev_dependencies:
   drift_dev: 2.35.1
   riverpod_generator: ^4.0.10
   json_serializable: ^6.13.1
-  patrol: 4.10.0
-  patrol_cli: 4.8.0
-  patrol_finders: ^3.6.0
+  patrol: 4.12.0
+  patrol_cli: 4.10.0
+  patrol_finders: ^3.7.1
   flutter_launcher_icons: ^0.14.4
   native_toolchain_rust: ^1.0.7
 

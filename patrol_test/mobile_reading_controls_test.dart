@@ -25,16 +25,18 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/features/reading/reading_page.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/reading/reading_theme_palette.dart';
-import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
-const _databasePath = 'reading_controls_patrol_db';
+import 'harness.dart';
+
+const _novelId = 'reading_controls_patrol_novel';
 
 void main() {
   final systemUiModes = <String>[];
@@ -67,7 +69,7 @@ void main() {
   });
 
   setUp(() {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    rootBundle.clear();
     systemUiModes.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_batteryChannel, (call) async {
@@ -90,7 +92,6 @@ void main() {
   });
 
   tearDown(() {
-    debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_batteryChannel, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -104,6 +105,8 @@ void main() {
   patrolTest(
     'opens the directory sheet, changes chapter, and exposes eye-care theme',
     ($) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       _setMobileSurface($, const Size(390, 844));
       final chapters = [
         _chapter(id: 'chapter_1', title: 'Chapter one'),
@@ -176,7 +179,7 @@ void main() {
   );
 }
 
-void _setMobileSurface(PatrolIntegrationTester $, Size size) {
+void _setMobileSurface(PatrolTester $, Size size) {
   $.tester.view.devicePixelRatio = 1;
   $.tester.view.physicalSize = size;
   addTearDown(() {
@@ -192,6 +195,7 @@ class _ReadingHarness extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final work = localWorkRef(_novelId);
     return EasyLocalization(
       supportedLocales: const [Locale('en')],
       path: 'assets/translations',
@@ -204,13 +208,13 @@ class _ReadingHarness extends StatelessWidget {
             ReadingBackgroundTheme.eye_care,
           ),
           chapterTreeProvider(
-            _databasePath,
+            work,
           ).overrideWith((ref) => Stream.value(chapters)),
           for (final chapter in chapters)
-            chapterByIdProvider(
-              path: _databasePath,
+            chapterContentByIdProvider((
+              work: work,
               chapterId: chapter.id,
-            ).overrideWith((ref) => Stream.value(chapter)),
+            )).overrideWith((ref) => Stream.value(chapter)),
         ],
         child: Builder(
           builder: (context) {
@@ -222,9 +226,8 @@ class _ReadingHarness extends StatelessWidget {
               builder: (context, child) =>
                   RevericTheme(data: RevericThemeData.reveric, child: child!),
               home: const MobileReadingPage(
-                novelId: 'reading_controls_patrol_novel',
+                novelId: _novelId,
                 novelTitle: 'Reading patrol novel',
-                databasePath: _databasePath,
               ),
             );
           },

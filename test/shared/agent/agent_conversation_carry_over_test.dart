@@ -23,13 +23,15 @@ String _describeBlock(MessageBlock block) {
     ToolResultBlock(:final toolName, :final content) =>
       '$toolName->${content.map(_describeBlock).join()}',
     ImageBlock() => '<image>',
+    AudioBlock() => '<audio>',
   };
 }
 
 String _flatten(List<AgentMessage> messages) {
   return messages
       .map(
-        (m) => '${m.role.name}:${m.type.name}:${m.content}'
+        (m) =>
+            '${m.role.name}:${m.type.name}:${m.content}'
             '${m.blocks.map(_describeBlock).join('|')}',
       )
       .join('\n');
@@ -40,51 +42,60 @@ Future<void> _drain(Agent agent, String task) async {
 }
 
 void main() {
-  test('conversation carries tool results into a freshly built agent', () async {
-    final dispatcher = FakeAgentToolDispatcher.withResults(
-      results: {
-        'read': {'content': _settingDoc},
-      },
-    );
+  test(
+    'conversation carries tool results into a freshly built agent',
+    () async {
+      final dispatcher = FakeAgentToolDispatcher.withResults(
+        results: {
+          'read': {'content': _settingDoc},
+        },
+      );
 
-    final firstAgent = FakeAgent.create(
-      id: 'worldbuilder',
-      toolManager: dispatcher,
-      allowedTools: const ['read'],
-      responses: const [
-        FakeProviderClientResponse.toolCalls([
-          ToolCall(callId: 'c1', toolName: 'read', arguments: {'path': '/设定'}),
-        ]),
-        FakeProviderClientResponse.text('第一轮结论'),
-      ],
-    );
-    await _drain(firstAgent, '第 1 轮任务');
+      final firstAgent = FakeAgent.create(
+        id: 'worldbuilder',
+        toolManager: dispatcher,
+        allowedTools: const ['read'],
+        responses: const [
+          FakeProviderClientResponse.toolCalls([
+            ToolCall(
+              callId: 'c1',
+              toolName: 'read',
+              arguments: {'path': '/设定'},
+            ),
+          ]),
+          FakeProviderClientResponse.text('第一轮结论'),
+        ],
+      );
+      await _drain(firstAgent, '第 1 轮任务');
 
-    expect(dispatcher.capturedCalls.length, 1);
-    final carried = firstAgent.conversation;
-    expect(_flatten(carried), contains(_settingDoc));
-    // system 不随上下文传递，由下一个 Agent 的 systemPrompt 重建。
-    expect(carried.any((m) => m.role == AgentMessageRole.system), isFalse);
+      expect(dispatcher.capturedCalls.length, 1);
+      final carried = firstAgent.conversation;
+      expect(_flatten(carried), contains(_settingDoc));
+      // system 不随上下文传递，由下一个 Agent 的 systemPrompt 重建。
+      expect(carried.any((m) => m.role == AgentMessageRole.system), isFalse);
 
-    // 下一轮：全新的 client（模拟上一轮租约已释放），只带上下文。
-    final secondClient = FakeProviderClient(
-      responses: const [FakeProviderClientResponse.text('第二轮结论')],
-    );
-    final secondAgent = FakeAgent.create(
-      id: 'worldbuilder',
-      client: secondClient,
-      toolManager: dispatcher,
-      allowedTools: const ['read'],
-      initialMessages: carried,
-    );
-    await _drain(secondAgent, '第 2 轮任务');
+      // 下一轮：全新的 client（模拟上一轮租约已释放），只带上下文。
+      final secondClient = FakeProviderClient(
+        responses: const [FakeProviderClientResponse.text('第二轮结论')],
+      );
+      final secondAgent = FakeAgent.create(
+        id: 'worldbuilder',
+        client: secondClient,
+        toolManager: dispatcher,
+        allowedTools: const ['read'],
+        initialMessages: carried,
+      );
+      await _drain(secondAgent, '第 2 轮任务');
 
-    // 上一轮的工具结果随请求一起发出去了 —— 参与者不需要再读一次。
-    final sent = _flatten(secondClient.capturedStreamRequests.single.messages);
-    expect(sent, contains(_settingDoc));
-    expect(sent, contains('第 1 轮任务'));
-    expect(sent, contains('第 2 轮任务'));
-    // 没有产生新的工具调用。
-    expect(dispatcher.capturedCalls.length, 1);
-  });
+      // 上一轮的工具结果随请求一起发出去了 —— 参与者不需要再读一次。
+      final sent = _flatten(
+        secondClient.capturedStreamRequests.single.messages,
+      );
+      expect(sent, contains(_settingDoc));
+      expect(sent, contains('第 1 轮任务'));
+      expect(sent, contains('第 2 轮任务'));
+      // 没有产生新的工具调用。
+      expect(dispatcher.capturedCalls.length, 1);
+    },
+  );
 }

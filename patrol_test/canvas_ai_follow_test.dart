@@ -35,9 +35,10 @@ import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
-import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+import 'harness.dart';
 
 /// 画布区尺寸：与桌面窗口减去 chat panel 后的宽度同量级。
 const Size _surface = Size(1100, 760);
@@ -253,7 +254,7 @@ void main() {
 }
 
 /// flow 画布的动画 timer 让 pumpAndSettle 永不返回，改为定量推进。
-Future<void> _pumpFor(PatrolIntegrationTester $, Duration total) async {
+Future<void> _pumpFor(PatrolTester $, Duration total) async {
   const step = Duration(milliseconds: 50);
   var elapsed = Duration.zero;
   while (elapsed < total) {
@@ -262,7 +263,7 @@ Future<void> _pumpFor(PatrolIntegrationTester $, Duration total) async {
   }
 }
 
-Rect? _rectOrNull(PatrolIntegrationTester $, Finder finder) {
+Rect? _rectOrNull(PatrolTester $, Finder finder) {
   if (finder.evaluate().isEmpty) {
     return null;
   }

@@ -84,7 +84,7 @@ const _providerRailWidth = 56.0;
 /// 服务商栏里的品牌 logo 边长。小于 36 的点击区，选中底色留得出来。
 const _providerRailLogoSize = 28.0;
 
-/// 推理强度栏单个档位行高。
+/// 推理强度栏单个档位的最小行高，长标签换行时由列表容纳。
 const _effortRowHeight = 52.0;
 
 /// 统一模型选择器。
@@ -1283,8 +1283,10 @@ class _EffortColumn extends StatelessWidget {
                   ),
                   children: [
                     for (final item in efforts)
-                      SizedBox(
-                        height: _effortRowHeight,
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: _effortRowHeight,
+                        ),
                         child: InkWell(
                           onTap: () => onSelect(item),
                           child: Padding(

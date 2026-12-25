@@ -10,22 +10,26 @@
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/reading/reading_content_view.dart';
 import 'package:reveric/shared/widgets/reading/reading_theme_palette.dart';
-import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+import 'harness.dart';
 
 typedef _ChapterProgress = ({String chapterId, double scrollOffset});
 
 void main() {
+  setUp(() => rootBundle.clear());
   setUpAll(() async {
     // ignore: invalid_use_of_visible_for_testing_member
     SharedPreferences.setMockInitialValues({});
@@ -42,6 +46,7 @@ void main() {
       $.tester.view.resetDevicePixelRatio();
     });
 
+    final work = localWorkRef('reading_patrol_novel');
     final chapters = [
       _chapter(id: 'chapter_1', title: 'First chapter', content: _body('A')),
       _chapter(id: 'chapter_2', title: 'Saved chapter', content: _body('B')),
@@ -54,15 +59,15 @@ void main() {
         ProviderScope(
           overrides: [
             for (final chapter in chapters)
-              chapterByIdProvider(
-                path: 'reading_patrol_db',
+              chapterContentByIdProvider((
+                work: work,
                 chapterId: chapter.id,
-              ).overrideWith((ref) => Stream.value(chapter)),
+              )).overrideWith((ref) => Stream.value(chapter)),
           ],
           child: SizedBox(
             height: 500,
             child: ReadingContinuousChapterStream(
-              databasePath: 'reading_patrol_db',
+              work: work,
               chapters: chapters,
               initialChapterIndex: 1,
               palette: ReadingPalette.of(ReadingBackgroundTheme.white),
@@ -87,6 +92,8 @@ void main() {
       ),
     );
 
+    await $('Saved chapter').waitUntilExists();
+    await $.pumpAndSettle();
     expect($('Saved chapter'), findsOneWidget);
     final latest = restoredProgress.lastWhere(
       (progress) => progress.chapterId == 'chapter_2',

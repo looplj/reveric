@@ -31,10 +31,10 @@ import 'package:reveric/shared/services/ai/chat_prompt_builder.dart';
 import 'package:reveric/shared/services/ai/chat_session_controller.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
-import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test/helpers/novel_fixture.dart';
+import 'harness.dart';
 
 const _sessionId = 'session_model_switch_1';
 const _novelId = 'novel_model_switch_1';
@@ -108,20 +108,11 @@ void main() {
 
         aiPromptServiceProvider.overrideWithValue(AiPromptService()),
         mergedSubAgentsProvider.overrideWithValue(const []),
-        currentAiConfigProvider(
-          providerId: _sourceOption.providerId,
-          model: _sourceOption.model,
-        ).overrideWithValue(_sourceProvider),
-        currentAiConfigProvider(
-          providerId: _targetOption.providerId,
-          model: _targetOption.model,
-        ).overrideWithValue(_targetProvider),
-        availableAiModelOptionsByKindProvider(
-          AiModelKind.chat,
-        ).overrideWithValue(const [_sourceOption, _targetOption]),
+        aiSettingsProvider.overrideWithValue(
+          AiSettings(providers: [_sourceProvider, _targetProvider]),
+        ),
         imageGenerationCallbackProvider.overrideWith((ref, workId) => null),
         imageEditCallbackProvider.overrideWith((ref, workId) => null),
-        aiSettingsProvider.overrideWithValue(AiSettings.defaults()),
       ],
     );
     addTearDown(container.dispose);

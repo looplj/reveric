@@ -1,4 +1,4 @@
-// 职责: Patrol 桌面端 E2E — 验证内容库头像/Agent 头像渲染，以及内容库 sqlite 在相对路径/旧容器绝对路径下仍打开同一物理文件
+// 职责: Patrol 桌面端 E2E — 验证内容库头像/Agent 头像渲染，以及内容库相对路径解析和旧容器绝对路径隔离
 // 关联文件:
 //   lib/shared/utils/storage_paths.dart
 //   lib/shared/widgets/character_avatar.dart
@@ -17,14 +17,16 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/agent_avatar.dart';
 import 'package:reveric/shared/widgets/character_avatar.dart';
-import 'package:patrol/patrol.dart';
 import 'package:path/path.dart' as p;
+
+import 'harness.dart';
 
 // 1x1 PNG，保证 Image.file 能真正解码、不触发 widget 层 decode 异常。
 const _png1x1 = <int>[
@@ -59,10 +61,18 @@ void main() {
   final createdPaths = <String>[];
 
   setUp(() async {
-    // Patrol native runner 跑在真实 app 里，path_provider 用真实实现 —
-    // 不能 mock channel（macOS 的 path_provider_foundation 走 pigeon，legacy
-    // MethodChannel mock 不生效）。直接用真实 Application Support 根，
-    // 写入唯一文件名的 fixture，结束后逐个删除。
+    // 只有 flutter test 没有原生 path_provider，原生运行器继续使用真实容器。
+    if (isPatrolWidgetRun) {
+      final root = await Directory.systemTemp.createTemp('reveric_paths_');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => root.path);
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await root.delete(recursive: true);
+      });
+    }
     await RevericPaths.initialize();
     supportRoot = Directory(RevericPaths.supportRoot);
     // Patrol tests run outside test/, but still require an isolated database.
@@ -103,8 +113,8 @@ void main() {
   patrolTest('content-library avatar stored as a relative path renders', (
     $,
   ) async {
-    final absolute = await writeImage('novel_workspaces/images', 'alice.png');
-    const stored = 'novel_workspaces/images/alice.png';
+    final stored = RevericPaths.mediaPath(null, 'image', 'alice.png');
+    final absolute = await writeImage(p.dirname(stored), 'alice.png');
     await avatarAsset(stored);
 
     _setDesktopSurface($, const Size(1600, 900));
@@ -114,6 +124,7 @@ void main() {
       ),
     );
 
+    await $(Image).waitUntilExists();
     expect(find.byType(Image), findsOneWidget);
     expect(
       _fileImageOf($.tester.widget<Image>(find.byType(Image))).file.path,
@@ -124,15 +135,14 @@ void main() {
     await $.pumpWidgetAndSettle(const SizedBox.shrink());
   });
 
-  // 用户场景（备份恢复/换机）：DB 里残留旧容器的绝对路径，文件已随容器搬到新根。
-  // 期望：resolveStored 抠 novel_workspaces 段重锚定当前根，照常渲染。
+  // 旧容器的绝对路径失效时，不能误用当前工作区下的同名头像。
   patrolTest(
-    'stale old-container absolute avatar path re-anchors and renders',
+    'stale avatar paths cannot pick up a different file with the same name',
     ($) async {
-      final absolute = await writeImage('novel_workspaces/images', 'bob.png');
+      await writeImage(RevericPaths.mediaDirectory(null, 'image'), 'bob.png');
       const stored =
           '/var/mobile/Containers/Data/Application/OLD-UUID/Library/'
-          'Application Support/novel_workspaces/images/bob.png';
+          'Application Support/file_workspaces/shared/images/bob.png';
       await avatarAsset(stored);
 
       _setDesktopSurface($, const Size(1600, 900));
@@ -142,11 +152,8 @@ void main() {
         ),
       );
 
-      expect(find.byType(Image), findsOneWidget);
-      expect(
-        _fileImageOf($.tester.widget<Image>(find.byType(Image))).file.path,
-        absolute,
-      );
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('B'), findsOneWidget);
       await $.pumpWidgetAndSettle(const SizedBox.shrink());
     },
   );
@@ -184,16 +191,13 @@ void main() {
     );
   });
 
-  // Commit 3 — 内容库 sqlite 路径相对化。
-  // 在当前根的 novel_workspaces/ 下 seed 一个内容库（1 个 outline），关闭并清缓存后，
-  // 用「存储形态」（相对 / 旧容器绝对）重新打开，断言读到的是 seed 过的同一物理文件，
-  // 而不是工厂在错误路径上新建的空库（空库 onCreate 后 outline 数为 0）。
+  // 写入初始章节并关闭内容库，区分重开原库与新建空库。
   Future<String> seedContentDb(String filename) async {
     final dir = Directory(p.join(supportRoot.path, 'novel_workspaces'));
     await dir.create(recursive: true);
     final absolute = p.join(dir.path, filename);
     final seeded = NovelContentDatabase(absolute);
-    await seeded.seedDefaultWorkspace();
+    await seeded.seedDefaultWorkspace(includeInitialChapter: true);
     // 关闭并强制清缓存，确保下面是从磁盘重新打开（而非命中工厂缓存的同一实例）。
     await NovelContentDatabase.closeAllCached();
     createdPaths.add(absolute);
@@ -211,24 +215,20 @@ void main() {
     final reopened = NovelContentDatabase(stored);
     addTearDown(NovelContentDatabase.closeAllCached);
 
-    // 工厂 resolve 相对当前根 → 打开 seed 过的物理文件，而非新建空库（空库 outline 数为 0）。
-    expect(await reopened.select(reopened.outlines).get(), hasLength(1));
+    expect(await reopened.select(reopened.chapters).get(), hasLength(1));
   });
 
-  // 用户场景（备份恢复 / 换机）：DB 残留旧容器绝对路径，文件已随容器搬到新根。
-  // 期望：工厂抠出 novel_workspaces 段重锚到当前根 → 打开已存在的内容库。
-  patrolTest('stale old-container content database path re-anchors and opens', (
+  patrolTest('a stale database path never aliases the current database', (
     $,
   ) async {
-    await seedContentDb('stale-novel.sqlite');
+    final absolute = await seedContentDb('stale-novel.sqlite');
     const stored =
         '/var/mobile/Containers/Data/Application/OLD-UUID/Library/'
         'Application Support/novel_workspaces/stale-novel.sqlite';
-
-    final reopened = NovelContentDatabase(stored);
+    final reopened = NovelContentDatabase(absolute);
     addTearDown(NovelContentDatabase.closeAllCached);
-
-    expect(await reopened.select(reopened.outlines).get(), hasLength(1));
+    expect(await reopened.select(reopened.chapters).get(), hasLength(1));
+    expect(RevericPaths.resolveDatabasePath(stored), stored);
   });
 }
 
@@ -240,7 +240,7 @@ FileImage _fileImageOf(Image image) {
       as FileImage;
 }
 
-void _setDesktopSurface(PatrolIntegrationTester $, Size size) {
+void _setDesktopSurface(PatrolTester $, Size size) {
   $.tester.view.devicePixelRatio = 1.0;
   $.tester.view.physicalSize = size;
   addTearDown(() {

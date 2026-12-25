@@ -426,7 +426,8 @@ class _ReadingContinuousChapterStreamState
   }
 
   void _scheduleChapterPositionReport() {
-    if (_reportScheduled) {
+    // 正文替换占位时会先报告尺寸变化。等初始定位完成后再排队，避免上报跳转前的布局。
+    if (!_restoredInitial || _reportScheduled) {
       return;
     }
     _reportScheduled = true;

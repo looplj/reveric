@@ -24,14 +24,17 @@ import 'package:reveric/mobile/pages/character_editor_page.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
-import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+import '../test/helpers/novel_fixture.dart';
+import 'harness.dart';
 
 const _databasePath = 'mobile_character_editor_patrol_db';
 const _pastAutoSaveDebounce = Duration(milliseconds: 900);
@@ -55,6 +58,8 @@ void main() {
         });
     await RevericPaths.initialize();
   });
+
+  setUp(() => rootBundle.clear());
 
   tearDownAll(() async {
     await AppDatabase.closeCached();
@@ -155,7 +160,7 @@ void main() {
   });
 }
 
-void _setMobileSurface(PatrolIntegrationTester $, Size size) {
+void _setMobileSurface(PatrolTester $, Size size) {
   $.tester.view.devicePixelRatio = 1.0;
   $.tester.view.physicalSize = size;
   addTearDown(() {
@@ -185,6 +190,11 @@ class _MobileCharacterEditorHarness extends StatelessWidget {
       startLocale: const Locale('zh', 'CN'),
       child: ProviderScope(
         overrides: [
+          novelProvider(localWorkRef('novel-test')).overrideWith(
+            (_) => Stream.value(
+              buildTestNovel(id: 'novel-test', databasePath: _databasePath),
+            ),
+          ),
           novelContentDatabaseProvider(_databasePath).overrideWithValue(db),
           novelContentServiceProvider(_databasePath).overrideWithValue(service),
           editorFontFamilyProvider.overrideWithValue('Georgia'),
@@ -204,7 +214,6 @@ class _MobileCharacterEditorHarness extends StatelessWidget {
                 child: Scaffold(
                   body: MobileCharacterEditorPage(
                     novelId: 'novel-test',
-                    databasePath: _databasePath,
                     characterId: characterId,
                   ),
                 ),

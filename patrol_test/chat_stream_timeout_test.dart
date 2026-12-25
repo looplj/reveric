@@ -38,11 +38,11 @@ import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/ai/chat/chat_message_view.dart';
 import 'package:reveric/shared/widgets/ai/chat/typing_indicator.dart';
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
-import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
 import '../test/helpers/novel_fixture.dart';
+import 'harness.dart';
 
 const _sessionId = 'session_stream_timeout';
 

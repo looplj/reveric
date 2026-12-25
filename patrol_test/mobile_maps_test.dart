@@ -37,15 +37,18 @@ import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/maps_service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/confirm_dialog.dart';
-import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+import '../test/helpers/novel_fixture.dart';
+import 'harness.dart';
 
 const _testDatabasePath = ':memory:test_maps';
 
@@ -68,6 +71,8 @@ void main() {
         });
     await RevericPaths.initialize();
   });
+
+  setUp(() => rootBundle.clear());
 
   tearDownAll(() async {
     await AppDatabase.closeCached();
@@ -202,7 +207,7 @@ void main() {
   });
 }
 
-void _setMobileSurface(PatrolIntegrationTester $, Size size) {
+void _setMobileSurface(PatrolTester $, Size size) {
   $.tester.view.devicePixelRatio = 1.0;
   $.tester.view.physicalSize = size;
   addTearDown(() {
@@ -242,7 +247,6 @@ class _MobileMapsHarnessState extends State<_MobileMapsHarness> {
       MaterialPageRoute<void>(
         builder: (_) => MobileLocationEditorPage(
           novelId: 'novel-test',
-          databasePath: _testDatabasePath,
           locationId: created.id,
         ),
       ),
@@ -259,6 +263,11 @@ class _MobileMapsHarnessState extends State<_MobileMapsHarness> {
       startLocale: const Locale('en'),
       child: ProviderScope(
         overrides: [
+          novelProvider(localWorkRef('novel-test')).overrideWith(
+            (_) => Stream.value(
+              buildTestNovel(id: 'novel-test', databasePath: _testDatabasePath),
+            ),
+          ),
           novelContentDatabaseProvider(
             _testDatabasePath,
           ).overrideWithValue(widget.db),
@@ -282,7 +291,9 @@ class _MobileMapsHarnessState extends State<_MobileMapsHarness> {
                   RevericTheme(data: RevericThemeData.reveric, child: child!),
               home: Scaffold(
                 body: MobileMapsPanel(
-                  novelId: 'novel-test',
+                  work: localWorkRef('novel-test'),
+                  onReadLocation: null,
+                  onReadMap: null,
                   databasePath: _testDatabasePath,
                   onCreate: _onCreate,
                 ),

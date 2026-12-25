@@ -41,9 +41,10 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:reveric/shared/widgets/ai/chat/chat_message_view.dart';
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
-import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+import 'harness.dart';
 
 const _sessionId = 'session_merge_1';
 const _novelId = 'novel_1';
@@ -274,10 +275,7 @@ void main() {
 
 /// 复刻 mobile/desktop 的共享渲染路径：groupMessagesForUi → ChatMessageView。
 class _ChatListHarness extends ConsumerWidget {
-  const _ChatListHarness({
-    required this.sessionId,
-    required this.novelId,
-  });
+  const _ChatListHarness({required this.sessionId, required this.novelId});
 
   final String sessionId;
   final String novelId;
@@ -302,7 +300,7 @@ class _ChatListHarness extends ConsumerWidget {
   }
 }
 
-void _setDesktopSurface(PatrolIntegrationTester $, Size size) {
+void _setDesktopSurface(PatrolTester $, Size size) {
   $.tester.view.devicePixelRatio = 1.0;
   $.tester.view.physicalSize = size;
   addTearDown(() {

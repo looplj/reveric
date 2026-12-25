@@ -59,7 +59,7 @@ void main() {
             'Desktop',
             'test',
             platform: 'macos',
-            address: Uri.parse('ws://127.0.0.1:${host.port}/remote'),
+            addresses: [Uri.parse('ws://127.0.0.1:${host.port}/remote')],
           ),
           () {},
           name: 'Phone',
