@@ -6,6 +6,7 @@ import ObjectiveC.runtime
 class MainFlutterWindow: NSWindow {
   private static var directorStorageChannel: FlutterMethodChannel?
   private static var processExitChannel: FlutterMethodChannel?
+  private static var remoteActivityChannel: FlutterMethodChannel?
   private static var exitDeadlineArmed = false
 
   private static var menuChannel: FlutterMethodChannel?
@@ -82,6 +83,35 @@ class MainFlutterWindow: NSWindow {
       MainFlutterWindow.armExitDeadline()
       result(nil)
     }
+
+    let remoteActivityChannel = FlutterMethodChannel(
+      name: "reveric/remote_activity",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    MainFlutterWindow.remoteActivityChannel = remoteActivityChannel
+    // 所有已认证连接共享一个活动，锁屏和窗口隐藏不影响它，仍允许整机空闲睡眠。
+    var remoteActivity: NSObjectProtocol?
+    remoteActivityChannel.setMethodCallHandler { call, result in
+      guard call.method == "setActive" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let active = call.arguments as? Bool else {
+        result(FlutterError(code: "bad_args", message: "Expected a Boolean.", details: nil))
+        return
+      }
+      if active && remoteActivity == nil {
+        remoteActivity = ProcessInfo.processInfo.beginActivity(
+          options: .userInitiatedAllowingIdleSystemSleep,
+          reason: "Serving a remote Reveric connection"
+        )
+      } else if !active, let token = remoteActivity {
+        ProcessInfo.processInfo.endActivity(token)
+        remoteActivity = nil
+      }
+      result(nil)
+    }
+
     let directorStorageChannel = FlutterMethodChannel(name: "ai.reveric.director/storage", binaryMessenger: flutterViewController.engine.binaryMessenger)
     MainFlutterWindow.directorStorageChannel = directorStorageChannel
     directorStorageChannel.setMethodCallHandler { call, result in

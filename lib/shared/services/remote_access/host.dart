@@ -1,4 +1,4 @@
-// 职责: 管理局域网监听、桌面确认、命令去重和每条已认证连接的订阅。
+// 职责: 管理局域网监听、桌面确认、命令去重及已认证连接的订阅与主机活动。
 // 关联文件:
 //   lib/shared/services/remote_access/rpc.dart
 //   lib/shared/services/remote_access/transport.dart
@@ -30,6 +30,7 @@ final class RemoteHost {
     required this.seen,
     required this.changed,
     this.addresses,
+    this.setActivity,
   });
 
   final RemoteRouter router;
@@ -41,6 +42,8 @@ final class RemoteHost {
   final void Function() changed;
   // 握手时读取本机当前直连地址列表下发给手机，避免缓存过期。
   final Future<List<Uri>> Function()? addresses;
+  // 仅已认证的连接需要主机保持活动，等待配对的连接不计入。
+  final Future<void> Function(bool active)? setActivity;
 
   static const codeLifetime = Duration(minutes: 5);
 
@@ -63,6 +66,7 @@ final class RemoteHost {
     for (final peer in _connections.values.nonNulls) peer.id: peer.since,
   };
   Set<String> get online => since.keys.toSet();
+  bool? _requestedActivity = false;
   final _receipts = <(String, String), Future<Object?>>{};
   ({String name, String platform, Completer<bool> decision})? _pending;
   ({String name, String platform})? get pending => switch (_pending) {
@@ -74,6 +78,31 @@ final class RemoteHost {
     final request = _pending;
     if (request != null && !request.decision.isCompleted) {
       request.decision.complete(allow);
+    }
+  }
+
+  Future<void> _syncActivity() async {
+    final update = setActivity;
+    if (update == null) {
+      return;
+    }
+    final active = _connections.values.nonNulls.isNotEmpty;
+    if (_requestedActivity == active) {
+      return;
+    }
+    // 平台通道按发送顺序处理。先记录请求，避免握手和断开交错时重复申请。
+    _requestedActivity = active;
+    try {
+      await update(active);
+    } catch (error, stack) {
+      if (_requestedActivity == active) {
+        _requestedActivity = null;
+      }
+      _log.error(
+        'Setting remote host activity failed active=$active',
+        error: error,
+        stackTrace: stack,
+      );
     }
   }
 
@@ -188,6 +217,7 @@ final class RemoteHost {
         return;
       }
       _connections[channel] = (id: id, since: DateTime.now());
+      unawaited(_syncActivity());
       channel.send({
         'name': name(),
         'platform': Platform.operatingSystem,
@@ -201,7 +231,9 @@ final class RemoteHost {
         unawaited(_dispatch(channel, id, message, subscriptions));
       }
     } finally {
-      _connections.remove(channel);
+      if (_connections.remove(channel) != null) {
+        unawaited(_syncActivity());
+      }
       if (peer != null) {
         seen(peer.id, peer.name, peer.platform);
       }
@@ -320,6 +352,7 @@ final class RemoteHost {
         unawaited(channel.close());
       }
     }
+    unawaited(_syncActivity());
     changed();
   }
 
@@ -331,6 +364,7 @@ final class RemoteHost {
       unawaited(channel.close());
     }
     _connections.clear();
+    await _syncActivity();
     await server?.close(force: true);
   }
 }

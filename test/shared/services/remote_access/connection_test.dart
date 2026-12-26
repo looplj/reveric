@@ -1,4 +1,4 @@
-// 职责: 在真实回环套接字验证扫码、手动输入配对码、邀请失效、撤销、主动断开、重连订阅、命令去重和图片双向分块。
+// 职责: 在真实回环套接字验证配对、主机活动、断线重连、订阅、命令去重和媒体双向分块。
 // 关联文件:
 //   lib/shared/services/remote_access/client.dart
 //   lib/shared/services/remote_access/host.dart
@@ -28,6 +28,7 @@ void main() {
   late StreamController<void> changed;
   late RemoteConnection client;
   late List<(String, String, String)> seen;
+  late List<bool> activity;
   const phone = PairedDevice('phone', 'Test', 'secret', platform: 'android');
   final count = RemoteMethod<int>(
     'count',
@@ -37,6 +38,7 @@ void main() {
   setUp(() async {
     changed = StreamController<void>.broadcast();
     seen = [];
+    activity = [];
     settings = RemoteSettings('desktop', hostEnabled: true).withPeer(phone);
     router = RemoteRouter();
     host = RemoteHost(
@@ -48,6 +50,7 @@ void main() {
       },
       seen: (id, name, platform) => seen.add((id, name, platform)),
       changed: () => changed.add(null),
+      setActivity: (active) async => activity.add(active),
     );
     await host.start(address: InternetAddress.loopbackIPv4);
     address = Uri.parse('ws://127.0.0.1:${host.port}/remote');
@@ -120,6 +123,7 @@ void main() {
       await expectLater(request, throwsA(isA<AccessDenied>()));
       final second = pairDevice(invite, 'new', 'Pixel');
       await changed.stream.firstWhere((_) => host.pending != null);
+      expect(activity, isEmpty);
       host.decide(true);
       final device = await second;
       expect(device.token, settings.peers['new']!.token);
@@ -139,8 +143,10 @@ void main() {
         () => changed.add(null),
         name: 'Pixel 9',
       );
+      expect(activity, isEmpty);
       await client.connect();
       expect(client.online, isTrue);
+      expect(activity, [true]);
       expect(seen.last, ('new', 'Pixel 9', Platform.operatingSystem));
       settings = settings.withoutPeer('new');
       host.disconnect('new', revoked: true);
@@ -149,8 +155,41 @@ void main() {
       await client.connect();
       expect(client.denied, isTrue);
       expect(client.online, isFalse);
+      expect(activity, [true, false]);
     },
   );
+
+  test('host stays active until the last authenticated peer leaves', () async {
+    settings = settings.withPeer(
+      const PairedDevice('tablet', 'Tablet', 'secret', platform: 'ios'),
+    );
+    final tablet = RemoteConnection(
+      'tablet',
+      client.host,
+      () {},
+      name: 'Tablet',
+    );
+    addTearDown(tablet.close);
+    await client.connect();
+    await tablet.connect();
+    expect(host.online, {'phone', 'tablet'});
+    expect(activity, [true]);
+
+    host.disconnect('phone');
+    await changed.stream.firstWhere((_) => !client.online);
+    expect(host.online, {'tablet'});
+    expect(activity, [true]);
+
+    final offline = changed.stream.firstWhere((_) => host.online.isEmpty);
+    tablet.close();
+    await offline;
+    expect(activity, [true, false]);
+
+    await client.connect();
+    expect(activity, [true, false, true]);
+    await host.stop();
+    expect(activity, [true, false, true, false]);
+  });
 
   test(
     'cancelling pairing releases the pending request on both ends',

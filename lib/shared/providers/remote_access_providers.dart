@@ -10,6 +10,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
@@ -88,6 +89,8 @@ final class RemoteState {
 }
 
 class RemoteAccess extends Notifier<RemoteState> {
+  static const _activityChannel = MethodChannel('reveric/remote_activity');
+
   final _discovery = RemoteDiscovery();
   final _clients = <String, RemoteConnection>{};
   final _router = RemoteRouter();
@@ -114,6 +117,9 @@ class RemoteAccess extends Notifier<RemoteState> {
     ),
     changed: _publish,
     addresses: _currentAddresses,
+    setActivity: Platform.isMacOS
+        ? (active) => _activityChannel.invokeMethod<void>('setActive', active)
+        : null,
   );
   bool _registered = false;
   List<Uri> _addresses = const [];
