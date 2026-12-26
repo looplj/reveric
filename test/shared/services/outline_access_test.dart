@@ -17,10 +17,13 @@ import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/models/outline_edit.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/remote_access_providers.dart';
 import 'package:reveric/shared/services/outline_commands.dart';
 import 'package:reveric/shared/services/outline_queries.dart';
+import 'package:reveric/shared/services/remote_access/reading.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
+import '../../helpers/fake_remote_client.dart';
 import '../../helpers/novel_write_fixture.dart';
 
 void main() {
@@ -49,6 +52,22 @@ void main() {
         outlineQueriesProvider(other).overrideWith(
           (ref) async => _OtherQueries(
             await ref.watch(outlineQueriesProvider(work).future),
+          ),
+        ),
+        remoteClientProvider(other.source).overrideWith(
+          (ref) => FakeRemoteClient(
+            streams: {
+              remoteOutlines.name: (_) => ref
+                  .read(outlineQueriesProvider(work).future)
+                  .asStream()
+                  .asyncExpand((queries) => queries.watchAll(work))
+                  .map(
+                    (rows) => [
+                      for (final row in rows)
+                        row.copyWith(title: other.source.sourceId),
+                    ],
+                  ),
+            },
           ),
         ),
       ],

@@ -14,9 +14,12 @@ import 'package:reveric/shared/models/character_patch.dart';
 import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/remote_access_providers.dart';
 import 'package:reveric/shared/services/character_queries.dart';
 import 'package:reveric/shared/services/novel_content.dart';
+import 'package:reveric/shared/services/remote_access/reading.dart';
 
+import '../../helpers/fake_remote_client.dart';
 import '../../helpers/novel_write_fixture.dart';
 
 void main() {
@@ -43,6 +46,16 @@ void main() {
           (ref) async => LocalCharacterQueries(
             work,
             NovelContentService(otherDb, novelId: work.workId),
+          ),
+        ),
+        remoteClientProvider(remote.source).overrideWithValue(
+          FakeRemoteClient(
+            streams: {
+              remoteProfiles.name: (_) => LocalCharacterQueries(
+                work,
+                NovelContentService(otherDb, novelId: work.workId),
+              ).watchProfiles(),
+            },
           ),
         ),
         appDatabaseProvider.overrideWithValue(app),

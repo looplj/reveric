@@ -38,7 +38,7 @@ import 'package:reveric/shared/database/app_database.dart'
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/reading_progress_providers.dart';
 import '../../../helpers/novel_fixture.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
@@ -547,7 +547,7 @@ Widget _wrap(Widget child, {NavigatorObserver? observer}) {
   return EasyLocalization(
     supportedLocales: const [Locale('en')],
     path: 'assets/translations',
-    assetLoader: const MergingAssetLoader(),
+    assetLoader: const TestMergingAssetLoader(),
     fallbackLocale: const Locale('en'),
     startLocale: const Locale('en'),
     child: Builder(

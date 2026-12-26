@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../helpers/test_asset_loader.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -33,7 +33,7 @@ void main() {
       EasyLocalization(
         supportedLocales: const [chinese, Locale('en')],
         path: 'assets/translations',
-        assetLoader: const MergingAssetLoader(),
+        assetLoader: const TestMergingAssetLoader(),
         startLocale: chinese,
         fallbackLocale: chinese,
         child: Builder(

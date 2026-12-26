@@ -23,7 +23,7 @@ import 'package:reveric/desktop/pages/novel_editor.dart';
 import 'package:reveric/desktop/widgets/workspace/novel_workspace_panel.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/models/novel_workspace_state.dart';
@@ -204,7 +204,7 @@ void main() {
             child: EasyLocalization(
               supportedLocales: const [Locale('zh', 'CN')],
               path: 'assets/translations',
-              assetLoader: const MergingAssetLoader(),
+              assetLoader: const TestMergingAssetLoader(),
               fallbackLocale: const Locale('zh', 'CN'),
               startLocale: const Locale('zh', 'CN'),
               child: Builder(

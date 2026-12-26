@@ -17,7 +17,7 @@ import 'package:reveric/shared/database/app_database.dart'
     show NovelCollection, notDeletedSentinel;
 import 'package:reveric/shared/models/novel_collection.dart';
 import 'package:reveric/shared/widgets/collections/location.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/novel.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,7 +27,7 @@ Widget _wrap(Widget child) {
   return EasyLocalization(
     supportedLocales: const [Locale('en')],
     path: 'assets/translations',
-    assetLoader: const MergingAssetLoader(),
+    assetLoader: const TestMergingAssetLoader(),
     fallbackLocale: const Locale('en'),
     startLocale: const Locale('en'),
     child: Builder(

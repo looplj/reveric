@@ -7,8 +7,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:fjs/fjs.dart' as fjs;
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
 import 'package:reveric/shared/models/plugin/manifest.dart';
 import 'package:reveric/shared/services/plugins/host.dart';
@@ -27,13 +27,7 @@ Future<void> until(FutureOr<bool> Function() condition) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() async {
-    final library = Platform.environment['FJS_PROBE_LIBRARY'];
-    if (library == null) {
-      throw StateError('Set FJS_PROBE_LIBRARY');
-    }
-    await fjs.LibFjs.init(externalLibrary: ExternalLibrary.open(library));
-  });
+  setUpAll(initFjsForTest);
   for (final cleanup in [
     'const end=Date.now()+250;while(Date.now()<end){}',
     'while(true){}',

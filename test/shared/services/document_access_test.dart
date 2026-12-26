@@ -15,10 +15,13 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/remote_access_providers.dart';
 import 'package:reveric/shared/services/document_queries.dart';
 import 'package:reveric/shared/services/novel_content.dart';
+import 'package:reveric/shared/services/remote_access/reading.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
+import '../../helpers/fake_remote_client.dart';
 import '../../helpers/novel_write_fixture.dart';
 
 void main() {
@@ -46,6 +49,15 @@ void main() {
             LocalDocumentQueries(
               NovelContentService(other, novelId: work.workId),
             ),
+          ),
+        ),
+        remoteClientProvider(remote.source).overrideWithValue(
+          FakeRemoteClient(
+            streams: {
+              remoteDocuments.name: (args) => LocalDocumentQueries(
+                NovelContentService(other, novelId: work.workId),
+              ).watchDocuments(work, args['type'] as String),
+            },
           ),
         ),
         appDatabaseProvider.overrideWithValue(app),

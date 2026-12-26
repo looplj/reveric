@@ -3,10 +3,9 @@
 //   lib/shared/services/plugins/runtime.dart
 //   third/fjs/libfjs/src/runtime/driver.rs
 import 'dart:async';
-import 'dart:io';
 import 'package:fjs/fjs.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 import 'package:reveric/shared/models/plugin/manifest.dart';
 import 'package:reveric/shared/services/plugins/runtime.dart';
@@ -26,11 +25,7 @@ String source(String body) =>
 const run = {'runId': 'run1', 'trigger': 'manual', 'scheduledAt': 0};
 void main() {
   setUpAll(() async {
-    final path = Platform.environment['FJS_PROBE_LIBRARY'];
-    if (path == null) {
-      throw StateError('Set FJS_PROBE_LIBRARY');
-    }
-    await LibFjs.init(externalLibrary: ExternalLibrary.open(path));
+    await initFjsForTest();
   });
   test('direct budget baseline before and after a Dart bridge await', () async {
     for (final script in [

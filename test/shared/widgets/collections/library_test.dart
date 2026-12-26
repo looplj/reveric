@@ -29,7 +29,7 @@ import 'package:reveric/shared/components/reveric_dialog.dart';
 import 'package:reveric/mobile/pages/library_page.dart';
 import 'package:reveric/shared/components/reveric_checkbox.dart';
 import 'package:reveric/shared/database/app_database.dart' hide AppSettings;
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
@@ -683,7 +683,7 @@ Widget _wrap(AppDatabase db, Widget child, {bool mobile = false}) =>
       child: EasyLocalization(
         supportedLocales: const [Locale('en')],
         path: 'assets/translations',
-        assetLoader: const MergingAssetLoader(),
+        assetLoader: const TestMergingAssetLoader(),
         startLocale: const Locale('en'),
         fallbackLocale: const Locale('en'),
         child: Builder(

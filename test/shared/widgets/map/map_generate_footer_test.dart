@@ -15,7 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/database/app_database.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/providers/map_studio_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/map/map_generate_footer.dart';
@@ -114,7 +114,7 @@ Widget _wrap({
     child: EasyLocalization(
       supportedLocales: const [Locale('en')],
       path: 'assets/translations',
-      assetLoader: const MergingAssetLoader(),
+      assetLoader: const TestMergingAssetLoader(),
       fallbackLocale: const Locale('en'),
       startLocale: const Locale('en'),
       child: Builder(

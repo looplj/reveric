@@ -850,8 +850,6 @@ void main() {
         {'character_id': character, 'location_id': location},
         {'character_id': character, 'item_id': item},
         {'location_id': location, 'item_id': item},
-        {'kind': 'video', 'character_id': character},
-        {'kind': 'audio', 'location_id': location},
       ]) {
         final result = await tools.executeTool(
           name: 'Create',
@@ -862,6 +860,20 @@ void main() {
         );
         expect(result['error_code'], isNotNull, reason: '$fields: $result');
         expect(await storedClips(), before);
+      }
+      for (final (kind, key, value) in [
+        ('video', 'character_id', character),
+        ('audio', 'location_id', location),
+      ]) {
+        final result = await tools.executeTool(
+          name: 'Create',
+          input: {
+            'path': 'clips',
+            'fields': {'episode_id': episode, 'kind': kind, key: value},
+          },
+        );
+        expect(result['ok'], isTrue, reason: '$kind/$key: $result');
+        expect(result['adjusted'], {key: null});
       }
     },
   );

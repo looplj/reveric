@@ -14,7 +14,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/desktop/widgets/sidebar/sidebar.dart';
 import 'package:reveric/shared/database/app_database.dart'
     show AppDatabase, notDeletedSentinel;
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/character_profile.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
@@ -115,7 +115,7 @@ Widget _wrapSidebar(List<CharacterProfile> characters, AppDatabase database) {
   return EasyLocalization(
     supportedLocales: const [Locale('zh', 'CN')],
     path: 'assets/translations',
-    assetLoader: const MergingAssetLoader(),
+    assetLoader: const TestMergingAssetLoader(),
     fallbackLocale: const Locale('zh', 'CN'),
     startLocale: const Locale('zh', 'CN'),
     child: Builder(

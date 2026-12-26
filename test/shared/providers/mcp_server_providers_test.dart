@@ -232,7 +232,7 @@ void main() {
     final sessions = await run('sessions', 'list', workId: workId);
     expect(sessions['data'], containsPair('work_id', workId));
     final map = await run(
-      'map',
+      'maps',
       'draft',
       workId: workId,
       options: {'location': worldId, 'prompt': 'Forest'},

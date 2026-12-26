@@ -15,7 +15,7 @@ import 'package:reveric/desktop/widgets/agent_management/agent_rules_grid_page.d
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
@@ -172,7 +172,7 @@ void main() {
         child: EasyLocalization(
           supportedLocales: const [Locale('zh', 'CN')],
           path: 'assets/translations',
-          assetLoader: const MergingAssetLoader(),
+          assetLoader: const TestMergingAssetLoader(),
           fallbackLocale: const Locale('zh', 'CN'),
           startLocale: const Locale('zh', 'CN'),
           child: Builder(

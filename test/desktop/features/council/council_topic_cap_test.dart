@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/council/panel.dart';
 import 'package:reveric/desktop/widgets/ai/model/model_selector.dart';
 import 'package:reveric/desktop/widgets/ai/shared/ai_panel_header.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/agent_council_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/providers/agent_council_providers.dart';
@@ -98,7 +98,7 @@ Widget _wrapLocalized(ProviderContainer container, Widget child) {
     child: EasyLocalization(
       supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
       path: 'assets/translations',
-      assetLoader: const MergingAssetLoader(),
+      assetLoader: const TestMergingAssetLoader(),
       fallbackLocale: const Locale('en'),
       startLocale: const Locale('en'),
       child: Builder(

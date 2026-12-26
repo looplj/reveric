@@ -18,7 +18,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/desktop/widgets/workspace/chapter_preview_dialog.dart';
 import 'package:reveric/mobile/pages/chapter_preview_page.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/chapter/chapter_preview_stage.dart';
@@ -70,7 +70,7 @@ Widget _wrap({required bool mobile}) {
     child: EasyLocalization(
       supportedLocales: const [Locale('en')],
       path: 'assets/translations',
-      assetLoader: const MergingAssetLoader(),
+      assetLoader: const TestMergingAssetLoader(),
       startLocale: const Locale('en'),
       fallbackLocale: const Locale('en'),
       child: Builder(

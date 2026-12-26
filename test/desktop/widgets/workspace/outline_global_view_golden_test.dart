@@ -3,14 +3,13 @@
 //   lib/desktop/widgets/workspace/outline_global_view.dart
 
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/workspace/outline_global_view.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,7 +56,7 @@ Widget _wrap(Widget child) {
   return EasyLocalization(
     supportedLocales: const [Locale('zh', 'CN')],
     path: 'assets/translations',
-    assetLoader: const MergingAssetLoader(),
+    assetLoader: const TestMergingAssetLoader(),
     fallbackLocale: const Locale('zh', 'CN'),
     startLocale: const Locale('zh', 'CN'),
     child: Builder(

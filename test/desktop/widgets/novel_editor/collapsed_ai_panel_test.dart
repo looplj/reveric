@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/desktop/widgets/novel_editor/collapsed_ai_panel.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,7 +29,7 @@ void main() {
         child: EasyLocalization(
           supportedLocales: const [Locale('en')],
           path: 'assets/translations',
-          assetLoader: const MergingAssetLoader(),
+          assetLoader: const TestMergingAssetLoader(),
           fallbackLocale: const Locale('en'),
           startLocale: const Locale('en'),
           child: Builder(

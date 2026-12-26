@@ -15,8 +15,11 @@ import 'package:reveric/shared/models/foreshadowing_edit.dart';
 import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/remote_access_providers.dart';
 import 'package:reveric/shared/services/foreshadowing_queries.dart';
+import 'package:reveric/shared/services/remote_access/reading.dart';
 
+import '../../helpers/fake_remote_client.dart';
 import '../../helpers/novel_write_fixture.dart';
 
 void main() {
@@ -45,6 +48,22 @@ void main() {
         foreshadowingQueriesProvider(other).overrideWith(
           (ref) async => _OtherQueries(
             await ref.watch(foreshadowingQueriesProvider(work).future),
+          ),
+        ),
+        remoteClientProvider(other.source).overrideWith(
+          (ref) => FakeRemoteClient(
+            streams: {
+              remoteForeshadowings.name: (_) => ref
+                  .read(foreshadowingQueriesProvider(work).future)
+                  .asStream()
+                  .asyncExpand((queries) => queries.watchAll(work))
+                  .map(
+                    (rows) => [
+                      for (final row in rows)
+                        row.copyWith(title: other.source.sourceId),
+                    ],
+                  ),
+            },
           ),
         ),
       ],

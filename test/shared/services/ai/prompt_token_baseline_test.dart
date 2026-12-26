@@ -5,6 +5,9 @@
 //   lib/shared/agent/agent_tool_dispatcher.dart
 //   lib/shared/agent/token_estimator.dart
 
+@Tags(['tool_dump'])
+library;
+
 import 'dart:convert';
 
 import 'package:drift/native.dart';
@@ -94,43 +97,7 @@ void _reportBaseline(String label, int actual, int baseline, String note) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late NovelContentDatabase db;
-  late AppDatabase appDb;
-  late AiToolManager toolManager;
-  late AiPromptService promptService;
-
   setUpAll(PromptTemplateService.loadAll);
-
-  setUp(() {
-    db = NovelContentDatabase.forTest(NativeDatabase.memory());
-    appDb = AppDatabase.forTest(NativeDatabase.memory());
-    final contentService = NovelContentService(db);
-    final overlay = WorkingOverlayService(
-      db,
-      contentService,
-      novelWriteService: buildNovelWriteService(appDb),
-      readNovel: appDb.novelDao.get,
-    );
-    // skillLoader / suggestNextActionCallback 决定 AgentSkill 与 SuggestNextAction
-    // 是否下发 ToolDef，桌面正常会话两者都挂着，基准必须包含它们。
-    toolManager = AiToolManager(
-      contentService,
-      workingOverlayService: overlay,
-      skillLoader: (_) async => null,
-      skillNamesProvider: () => const <String>[],
-      suggestNextActionCallback: (_, _) {},
-    )..registerAllTools();
-    promptService = AiPromptService.fromInitializedTemplates();
-  });
-
-  tearDown(() async {
-    await db.close();
-    await appDb.close();
-  });
-
-  /// 默认会话下真正下发给模型的工具定义。
-  List<ToolDef> defaultToolDefs() =>
-      toolManager.toolDefsForNames(defaultAgentToolNames());
 
   /// 一个 ToolDef 在 wire 上的实际体积：名字 + 描述 + 序列化后的 input schema。
   int toolDefTokens(ToolDef def) =>
@@ -138,135 +105,134 @@ void main() {
       estimateTextTokens(def.description) +
       estimateTextTokens(jsonEncode(def.inputSchema));
 
-  String systemPromptFloor() => promptService.chatPanel.system(
-    ChatPanelPromptInput(
-      context: const AiSessionContext(),
-      mode: AiSessionMode.chat,
-      systemInstruction: promptService.chatPanel.orchestratorInstruction(),
-    ),
-  );
+  test(
+    'reports orchestrator, system prompt, and default tool token baselines',
+    () async {
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final appDb = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(() async {
+        await db.close();
+        await appDb.close();
+      });
 
-  test('reports the current orchestrator + tools prompt budget', () {
-    final orchestrator = promptService.chatPanel.orchestratorInstruction();
-    final floor = systemPromptFloor();
-    final defs = defaultToolDefs();
-
-    final orchestratorTokens = estimateTextTokens(orchestrator);
-    final floorTokens = estimateTextTokens(floor);
-    final toolTokens = defs.fold<int>(0, (sum, d) => sum + toolDefTokens(d));
-
-    final rows =
-        defs
-            .map(
-              (d) => (
-                name: d.name,
-                description: estimateTextTokens(d.description),
-                schema: estimateTextTokens(jsonEncode(d.inputSchema)),
-                total: toolDefTokens(d),
-              ),
-            )
-            .toList()
-          ..sort((a, b) => b.total.compareTo(a.total));
-
-    final buffer = StringBuffer()
-      ..writeln('')
-      ..writeln('===== AI prompt token baseline =====')
-      ..writeln('estimator: estimateTextTokens (CJK 1:1, other ~/4)')
-      ..writeln('')
-      ..writeln('-- system prompt --')
-      ..writeln(
-        'orchestrator.md           '
-        '${orchestrator.length.toString().padLeft(7)} chars '
-        '${orchestratorTokens.toString().padLeft(6)} tok',
-      )
-      ..writeln(
-        'system prompt (floor)     '
-        '${floor.length.toString().padLeft(7)} chars '
-        '${floorTokens.toString().padLeft(6)} tok',
-      )
-      ..writeln('')
-      ..writeln('-- default tool defs (${defs.length} tools) --')
-      ..writeln('tool                          desc  schema   total');
-    for (final row in rows) {
-      buffer.writeln(
-        '${row.name.padRight(26)}'
-        '${row.description.toString().padLeft(6)}'
-        '${row.schema.toString().padLeft(8)}'
-        '${row.total.toString().padLeft(8)}',
+      final contentService = NovelContentService(db);
+      final overlay = WorkingOverlayService(
+        db,
+        contentService,
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
-    }
-    buffer
-      ..writeln('${'TOTAL'.padRight(26)}${toolTokens.toString().padLeft(22)}')
-      ..writeln('')
-      ..writeln(
-        'COMBINED (system floor + tool defs): ${floorTokens + toolTokens} tok',
-      )
-      ..writeln('====================================');
-    // ignore: avoid_print
-    print(buffer);
+      // skillLoader / suggestNextActionCallback 决定 AgentSkill 与 SuggestNextAction
+      // 是否下发 ToolDef，桌面正常会话两者都挂着，基准必须包含它们。
+      final toolManager = AiToolManager(
+        contentService,
+        workingOverlayService: overlay,
+        skillLoader: (_) async => null,
+        skillNamesProvider: () => const <String>[],
+        suggestNextActionCallback: (_, _) {},
+      )..registerAllTools();
+      final promptService = AiPromptService.fromInitializedTemplates();
 
-    // 报告不断言体积，只保证测量对象非空 —— 真正的门槛在下面的基准用例里。
-    expect(defs, isNotEmpty);
-    expect(orchestratorTokens, greaterThan(0));
-  });
+      final orchestrator = promptService.chatPanel.orchestratorInstruction();
+      final floor = promptService.chatPanel.system(
+        ChatPanelPromptInput(
+          context: const AiSessionContext(),
+          mode: AiSessionMode.chat,
+          systemInstruction: orchestrator,
+        ),
+      );
+      final defs = toolManager.toolDefsForNames(defaultAgentToolNames());
 
-  test('reports orchestrator instruction against baseline', () {
-    final tokens = estimateTextTokens(
-      promptService.chatPanel.orchestratorInstruction(),
-    );
-    _reportBaseline(
-      'orchestrator.md',
-      tokens,
-      _orchestratorInstructionBaselineTokens,
-      '先削减别处，或显式上调基准。',
-    );
-    expect(tokens, greaterThan(0));
-  });
+      final orchestratorTokens = estimateTextTokens(orchestrator);
+      final floorTokens = estimateTextTokens(floor);
+      final toolTokens = defs.fold<int>(0, (sum, d) => sum + toolDefTokens(d));
+      final combinedTokens = floorTokens + toolTokens;
 
-  test('reports minimal system prompt against baseline', () {
-    final tokens = estimateTextTokens(systemPromptFloor());
-    _reportBaseline(
-      '空上下文 system prompt',
-      tokens,
-      _systemPromptFloorBaselineTokens,
-      '这是每轮都要付的固定成本。',
-    );
-    expect(tokens, greaterThan(0));
-  });
+      final rows =
+          defs
+              .map(
+                (d) => (
+                  name: d.name,
+                  description: estimateTextTokens(d.description),
+                  schema: estimateTextTokens(jsonEncode(d.inputSchema)),
+                  total: toolDefTokens(d),
+                ),
+              )
+              .toList()
+            ..sort((a, b) => b.total.compareTo(a.total));
 
-  test('reports default tool defs against baseline', () {
-    final defs = defaultToolDefs();
-    final tokens = defs.fold<int>(0, (sum, d) => sum + toolDefTokens(d));
-    _reportBaseline(
-      '默认工具集（${defs.length} 个工具）',
-      tokens,
-      _defaultToolDefsBaselineTokens,
-      '看看是哪个工具涨的。',
-    );
-    expect(defs, isNotEmpty);
-    expect(tokens, greaterThan(0));
-  });
-
-  test('reports per-tool defs against baseline', () {
-    for (final def in defaultToolDefs()) {
-      final tokens = toolDefTokens(def);
-      if (tokens > _singleToolDefBaselineTokens) {
-        _reportBaseline(
-          '单工具 ${def.name}',
-          tokens,
-          _singleToolDefBaselineTokens,
-          '总量达标也不代表单个描述没失控。',
+      final buffer = StringBuffer()
+        ..writeln('')
+        ..writeln('===== AI prompt token baseline =====')
+        ..writeln('estimator: estimateTextTokens (CJK 1:1, other ~/4)')
+        ..writeln('')
+        ..writeln('-- system prompt --')
+        ..writeln(
+          'orchestrator.md           '
+          '${orchestrator.length.toString().padLeft(7)} chars '
+          '${orchestratorTokens.toString().padLeft(6)} tok',
+        )
+        ..writeln(
+          'system prompt (floor)     '
+          '${floor.length.toString().padLeft(7)} chars '
+          '${floorTokens.toString().padLeft(6)} tok',
+        )
+        ..writeln('')
+        ..writeln('-- default tool defs (${defs.length} tools) --')
+        ..writeln('tool                          desc  schema   total');
+      for (final row in rows) {
+        buffer.writeln(
+          '${row.name.padRight(26)}'
+          '${row.description.toString().padLeft(6)}'
+          '${row.schema.toString().padLeft(8)}'
+          '${row.total.toString().padLeft(8)}',
         );
       }
-      expect(tokens, greaterThan(0));
-    }
-  });
+      buffer
+        ..writeln('${'TOTAL'.padRight(26)}${toolTokens.toString().padLeft(22)}')
+        ..writeln('')
+        ..writeln('COMBINED (system floor + tool defs): $combinedTokens tok')
+        ..writeln('====================================');
+      // ignore: avoid_print
+      print(buffer);
 
-  test('reports combined system prompt + tool defs against baseline', () {
-    final tokens =
-        estimateTextTokens(systemPromptFloor()) +
-        defaultToolDefs().fold<int>(0, (sum, d) => sum + toolDefTokens(d));
-    _reportBaseline('每轮固定开销合计', tokens, _combinedBaselineTokens, '');
-    expect(tokens, greaterThan(0));
-  });
+      _reportBaseline(
+        'orchestrator.md',
+        orchestratorTokens,
+        _orchestratorInstructionBaselineTokens,
+        '先削减别处，或显式上调基准。',
+      );
+      _reportBaseline(
+        '空上下文 system prompt',
+        floorTokens,
+        _systemPromptFloorBaselineTokens,
+        '这是每轮都要付的固定成本。',
+      );
+      _reportBaseline(
+        '默认工具集（${defs.length} 个工具）',
+        toolTokens,
+        _defaultToolDefsBaselineTokens,
+        '看看是哪个工具涨的。',
+      );
+      for (final def in defs) {
+        final tokens = toolDefTokens(def);
+        if (tokens > _singleToolDefBaselineTokens) {
+          _reportBaseline(
+            '单工具 ${def.name}',
+            tokens,
+            _singleToolDefBaselineTokens,
+            '总量达标也不代表单个描述没失控。',
+          );
+        }
+        expect(tokens, greaterThan(0));
+      }
+      _reportBaseline('每轮固定开销合计', combinedTokens, _combinedBaselineTokens, '');
+
+      expect(defs, isNotEmpty);
+      expect(orchestratorTokens, greaterThan(0));
+      expect(floorTokens, greaterThan(0));
+      expect(toolTokens, greaterThan(0));
+      expect(combinedTokens, greaterThan(0));
+    },
+  );
 }

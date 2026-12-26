@@ -14,10 +14,9 @@ import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/plugin_providers.dart';
 import 'package:reveric/shared/providers/video_tasks.dart';
 import 'package:drift/native.dart';
-import 'package:fjs/fjs.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:image/image.dart' as img;
 import 'package:reveric/shared/database/app_database.dart' as db;
 import 'package:reveric/shared/models/ai_provider.dart';
@@ -37,11 +36,7 @@ import '../../../helpers/fake_object_storage.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    await LibFjs.init(
-      externalLibrary: ExternalLibrary.open(
-        Platform.environment['FJS_PROBE_LIBRARY']!,
-      ),
-    );
+    await initFjsForTest();
   });
   test(
     'direct file/url/uploaded calls share metadata and content-based anonymous cache',

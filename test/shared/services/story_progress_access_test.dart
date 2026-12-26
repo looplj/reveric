@@ -13,10 +13,13 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart'
     show novelProvider, novelContentServiceProvider;
+import 'package:reveric/shared/providers/remote_access_providers.dart';
 import 'package:reveric/shared/providers/story_progress_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
+import 'package:reveric/shared/services/remote_access/reading.dart';
 import 'package:reveric/shared/services/story_progress_queries.dart';
 
+import '../../helpers/fake_remote_client.dart';
 import '../../helpers/novel_fixture.dart';
 
 void main() {
@@ -38,6 +41,14 @@ void main() {
         storyProgressQueriesProvider(
           remote,
         ).overrideWith((ref) async => const _RemoteProgress()),
+        remoteClientProvider(remote.source).overrideWithValue(
+          FakeRemoteClient(
+            streams: {
+              remoteSnapshot.name: (_) =>
+                  const _RemoteProgress().watchCurrent(remote),
+            },
+          ),
+        ),
       ],
     );
   });

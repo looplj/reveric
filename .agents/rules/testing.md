@@ -79,6 +79,14 @@ final node = (await tester.runAsync(() async {
 - `runAsync` 的结果类型是 `T?`；回调正常返回时用 `!` 取回。
 - 参考 `test/desktop/features/canvas_gallery/local_alignment_test.dart` 和 `test/desktop/features/canvas_gallery/read_only_preview_test.dart`。
 
+## FJS 原生运行时测试
+
+依赖原生 FJS 动态库（`LibFjs`）的插件与 Compose 测试，统一在 `setUpAll` 中调用 `test/helpers/fjs_library.dart` 的 `initFjsForTest()`，禁止在各测试文件里直接强解 `Platform.environment['FJS_PROBE_LIBRARY']!`。
+
+- `initFjsForTest()` 优先读取 `FJS_PROBE_LIBRARY`；未设置时自动按宿主机平台和架构定位本地构建产物（如 macOS 下 `third/fjs/build/darwin-xcframework/rust/<arch>-apple-darwin/release/libfjs.dylib`）。
+- 仅在本地尚未构建产物时才需要执行 `bash third/fjs/tool/build_runtime.sh` 或显式传入 `FJS_PROBE_LIBRARY`。
+- 测试文件里需要自行判断动态库是否就绪（如可选 skip）时，使用 `findNativeFjsLibrary()`。
+
 ## 跑测试的操作纪律
 
 - **不要把 `flutter test` 的输出 pipe 给 `grep`**。非 tty 下 grep 块缓冲，进程跑完前看不到任何一行，一个 1 秒就失败的测试会表现得像卡死。先 `> /tmp/xxx.log` 落完整日志，再过滤。

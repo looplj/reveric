@@ -21,7 +21,7 @@ import 'package:reveric/desktop/features/agent_skills/setup_edit_panel.dart';
 import 'package:reveric/shared/components/reveric_select.dart';
 import 'package:reveric/shared/components/reveric_text_field.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/agent_skill_reference.dart';
 import 'package:reveric/shared/providers/dictionary_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -57,7 +57,7 @@ void main() {
           child: EasyLocalization(
             supportedLocales: const [Locale('en')],
             path: 'assets/translations',
-            assetLoader: const MergingAssetLoader(),
+            assetLoader: const TestMergingAssetLoader(),
             fallbackLocale: const Locale('en'),
             startLocale: const Locale('en'),
             child: Builder(

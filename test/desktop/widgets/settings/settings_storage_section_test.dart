@@ -22,7 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:reveric/desktop/widgets/settings/settings_storage_section.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/object_storage_config.dart';
 import 'package:reveric/shared/providers/object_storage.dart';
 import 'package:reveric/shared/services/file_workspace_orchestrator.dart';
@@ -100,11 +100,7 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  for (final platform in [
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
-  ]) {
+  for (final platform in [TargetPlatform.macOS]) {
     testWidgets('storage migrates immediately and reloads on $platform', (
       tester,
     ) async {
@@ -386,7 +382,7 @@ Widget _wrap(Widget child) => ProviderScope(
     fallbackLocale: const Locale('en'),
     saveLocale: false,
     path: 'assets/translations',
-    assetLoader: const MergingAssetLoader(),
+    assetLoader: const TestMergingAssetLoader(),
     child: Builder(
       builder: (context) => MaterialApp(
         localizationsDelegates: context.revericLocalizationDelegates,

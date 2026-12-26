@@ -6,11 +6,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
-import 'package:fjs/fjs.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
 import 'package:reveric/shared/models/plugin/manifest.dart';
@@ -59,11 +59,7 @@ Future<void> until(FutureOr<bool> Function() condition) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final path = Platform.environment['FJS_PROBE_LIBRARY'];
-    if (path == null) {
-      throw StateError('Set FJS_PROBE_LIBRARY');
-    }
-    await LibFjs.init(externalLibrary: ExternalLibrary.open(path));
+    await initFjsForTest();
   });
   test(
     'real task and tool AI calls record usage and cancel on permission revoke/update',

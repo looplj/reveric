@@ -13,17 +13,30 @@ import 'package:drift/native.dart';
 import 'package:reveric/main.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/providers/anonymous_reporting_providers.dart';
+import 'package:reveric/shared/providers/mcp_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/plugin_providers.dart';
+import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/anonymous_outbox_service.dart';
+import 'package:reveric/shared/services/mcp/settings_service.dart';
+import 'package:reveric/shared/services/plugins/host.dart';
+
+class _StubMcpSettingsService extends Fake implements McpSettingsService {
+  @override
+  Future<void> get initialized async {}
+}
+
+class _StubPluginHostService extends Fake implements PluginHostService {
+  @override
+  Future<void> start() async {}
+}
+
+class _DisabledReportingConsent extends AnonymousReportingConsent {
+  @override
+  Future<bool> build() async => false;
+}
 
 void main() {
-  testWidgets('MyApp is a ConsumerWidget', (WidgetTester tester) async {
-    // 不渲染完整 widget 树（依赖 database / EasyLocalization），
-    // 只验证 MyApp 是可实例化的 ConsumerWidget。
-    const app = MyApp();
-    expect(app, isA<ConsumerWidget>());
-  });
-
   testWidgets('lifecycle changes leave HardwareKeyboard state to Flutter', (
     WidgetTester tester,
   ) async {
@@ -41,6 +54,14 @@ void main() {
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(database),
+          appSettingsDatabaseProvider.overrideWithValue(database),
+          mcpSettingsServiceProvider.overrideWithValue(
+            _StubMcpSettingsService(),
+          ),
+          pluginHostServiceProvider.overrideWithValue(_StubPluginHostService()),
+          anonymousReportingConsentProvider.overrideWith(
+            _DisabledReportingConsent.new,
+          ),
           anonymousOutboxServiceProvider.overrideWithValue(outbox),
         ],
         child: const AppLifecycleWatcher(),

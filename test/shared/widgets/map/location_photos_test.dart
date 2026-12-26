@@ -17,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/image_library_service.dart';
 import 'package:reveric/shared/services/maps_service.dart';
@@ -127,7 +127,7 @@ void main() {
         child: EasyLocalization(
           supportedLocales: const [Locale('en')],
           path: 'assets/translations',
-          assetLoader: const MergingAssetLoader(),
+          assetLoader: const TestMergingAssetLoader(),
           fallbackLocale: const Locale('en'),
           startLocale: const Locale('en'),
           child: Builder(

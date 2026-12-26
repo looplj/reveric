@@ -16,7 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_segmented_control.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/mcp_server/config.dart';
 import 'package:reveric/shared/models/mcp_server/runtime_state.dart';
 import 'package:reveric/shared/providers/mcp_server_providers.dart';
@@ -79,7 +79,7 @@ void main() {
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],
               path: 'assets/translations',
-              assetLoader: const MergingAssetLoader(),
+              assetLoader: const TestMergingAssetLoader(),
               fallbackLocale: const Locale('en'),
               startLocale: const Locale('en'),
               child: Builder(
@@ -271,10 +271,7 @@ void main() {
         expect(find.text('API key reset'), findsOneWidget);
 
         expect(find.text('$lanUrl?api_key=YOUR_API_KEY'), findsOneWidget);
-        expect(
-          find.textContaining('hidden in the preview'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('hidden in the preview'), findsOneWidget);
         await tapVisible(find.byTooltip('Copy URL with API key'));
         expect(clipboard, '$lanUrl?api_key=$apiKey');
         expect(find.textContaining('api_key=YOUR_API_KEY'), findsNWidgets(2));

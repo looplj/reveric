@@ -29,8 +29,8 @@ import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/screenplay/narration_orchestrator.dart';
 import 'package:reveric/shared/services/screenplay/narration_service.dart';
 import '../../director/harness.dart';
-import '../../../shared/models/narration_test.dart' show narrationFixture;
-import '../../../shared/services/narration_service_test.dart'
+import '../../../shared/models/narration_cases.dart' show narrationFixture;
+import '../../../shared/services/narration_service_cases.dart'
     show insertNarrationProvider, narrationModel;
 
 class _Player implements NarrationPlayer {

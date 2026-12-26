@@ -2384,6 +2384,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
               'files',
               'operations',
               'settings',
+              'compose',
             }.contains(command),
           );
         final help = await toolManager.executeTool(

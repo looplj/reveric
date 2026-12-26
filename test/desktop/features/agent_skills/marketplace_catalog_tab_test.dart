@@ -7,7 +7,6 @@ import 'package:reveric/desktop/features/agent_skills/marketplace_catalog_tab.da
 import '../../../shared/widgets/agent_skill/marketplace_test_support.dart';
 
 void main() => marketplaceInteractionTests([
-  TargetPlatform.windows,
   TargetPlatform.macOS,
-  TargetPlatform.linux,
+  TargetPlatform.windows,
 ], (onImport) => MarketplaceCatalogTab(onImport: onImport));

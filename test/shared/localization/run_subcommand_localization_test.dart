@@ -17,7 +17,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';
 import 'package:reveric/shared/widgets/ai/tools/tool_card_descriptor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -135,7 +135,7 @@ void main() {
         EasyLocalization(
           supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
           path: 'assets/translations',
-          assetLoader: const MergingAssetLoader(),
+          assetLoader: const TestMergingAssetLoader(),
           fallbackLocale: const Locale('zh', 'CN'),
           startLocale: const Locale('zh', 'CN'),
           saveLocale: false,

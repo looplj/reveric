@@ -6,15 +6,14 @@ import 'dart:convert';
 import 'package:image/image.dart' as img;
 import 'package:reveric/shared/services/plugins/media_files.dart';
 import 'dart:io';
-import 'package:fjs/fjs.dart';
 import 'package:drift/native.dart';
 import 'package:reveric/shared/database/app_database.dart' as db;
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/services/plugins/host.dart';
 import 'package:reveric/shared/services/plugins/files.dart';
 import 'package:reveric/shared/services/plugins/registry.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/plugin_providers.dart';
@@ -34,11 +33,7 @@ String plugin(String handler, {String apply = ''}) =>
     "var __revericPlugin={async apply(setup){$apply setup.tools.register({name:'Echo',description:'Echo input',inputSchema:{type:'object'},handler:async(input,context)=>{$handler}});}};";
 void main() {
   setUpAll(() async {
-    final path = Platform.environment['FJS_PROBE_LIBRARY'];
-    if (path == null) {
-      throw StateError('Set FJS_PROBE_LIBRARY to built native fjs');
-    }
-    await LibFjs.init(externalLibrary: ExternalLibrary.open(path));
+    await initFjsForTest();
   });
   PluginRuntime runtime({
     PluginHostCall? call,

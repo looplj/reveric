@@ -14,7 +14,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/md/block/markdown_readonly_block.dart';
@@ -78,7 +78,7 @@ void main() {
       EasyLocalization(
         supportedLocales: const [Locale('zh', 'CN')],
         path: 'assets/translations',
-        assetLoader: const MergingAssetLoader(),
+        assetLoader: const TestMergingAssetLoader(),
         fallbackLocale: const Locale('zh', 'CN'),
         startLocale: const Locale('zh', 'CN'),
         child: Builder(

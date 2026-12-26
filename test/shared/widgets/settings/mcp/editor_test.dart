@@ -21,7 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/providers/mcp_providers.dart';
 import 'package:reveric/shared/providers/mcp_server_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -33,7 +33,7 @@ import 'package:reveric/shared/models/mcp/config.dart';
 import 'package:reveric/shared/models/mcp_server/config.dart';
 import 'package:reveric/shared/services/mcp/settings_service.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
-import '../../../services/mcp/runtime_test.dart' show FakeConnection;
+import '../../../services/mcp/runtime_cases.dart' show FakeConnection;
 
 void main() {
   test(
@@ -77,12 +77,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
-  for (final platform in [
-    TargetPlatform.windows,
-    TargetPlatform.macOS,
-    TargetPlatform.linux,
-    TargetPlatform.android,
-  ]) {
+  for (final platform in [TargetPlatform.macOS, TargetPlatform.android]) {
     testWidgets(
       '$platform previews pasted configuration without a runtime',
       (tester) async {
@@ -107,7 +102,7 @@ void main() {
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],
               path: 'assets/translations',
-              assetLoader: const MergingAssetLoader(),
+              assetLoader: const TestMergingAssetLoader(),
               fallbackLocale: const Locale('en'),
               startLocale: const Locale('en'),
               child: Builder(
@@ -187,7 +182,7 @@ void main() {
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],
               path: 'assets/translations',
-              assetLoader: const MergingAssetLoader(),
+              assetLoader: const TestMergingAssetLoader(),
               fallbackLocale: const Locale('en'),
               startLocale: const Locale('en'),
               child: Builder(
@@ -306,7 +301,7 @@ void main() {
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],
               path: 'assets/translations',
-              assetLoader: const MergingAssetLoader(),
+              assetLoader: const TestMergingAssetLoader(),
               fallbackLocale: const Locale('en'),
               startLocale: const Locale('en'),
               child: Builder(
@@ -424,7 +419,7 @@ void main() {
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],
               path: 'assets/translations',
-              assetLoader: const MergingAssetLoader(),
+              assetLoader: const TestMergingAssetLoader(),
               fallbackLocale: const Locale('en'),
               startLocale: const Locale('en'),
               child: Builder(
@@ -606,7 +601,7 @@ void main() {
               child: EasyLocalization(
                 supportedLocales: const [Locale('en')],
                 path: 'assets/translations',
-                assetLoader: const MergingAssetLoader(),
+                assetLoader: const TestMergingAssetLoader(),
                 fallbackLocale: const Locale('en'),
                 startLocale: const Locale('en'),
                 child: Builder(

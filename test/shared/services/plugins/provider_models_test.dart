@@ -7,9 +7,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:drift/native.dart';
-import 'package:fjs/fjs.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/plugin_providers.dart';
@@ -68,11 +67,7 @@ class _GatedHost extends PluginHostService {
 
 void main() {
   setUpAll(() async {
-    final path = Platform.environment['FJS_PROBE_LIBRARY'];
-    if (path == null) {
-      throw StateError('FJS_PROBE_LIBRARY is required');
-    }
-    await LibFjs.init(externalLibrary: ExternalLibrary.open(path));
+    await initFjsForTest();
   });
   late db.AppDatabase database;
   late HttpServer server;

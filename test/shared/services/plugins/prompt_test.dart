@@ -3,18 +3,16 @@
 //   lib/shared/services/plugins/prompt.dart
 //   lib/shared/services/plugins/agent_dispatcher.dart
 //   lib/shared/services/plugins/runtime.dart
-import 'dart:io';
 import 'package:drift/native.dart';
-import 'package:fjs/fjs.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/agent/message.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
 import 'package:reveric/shared/models/plugin/manifest.dart';
 import 'package:reveric/shared/services/plugins/host.dart';
 import 'package:reveric/shared/services/plugins/registry.dart';
 import 'package:reveric/shared/services/plugins/agent_dispatcher.dart';
-import 'agent_dispatcher_test.dart' show RequestInner;
+import 'agent_dispatcher_cases.dart' show RequestInner;
 
 PluginPackage plugin(String id, String code) => PluginPackage(
   'unused',
@@ -54,11 +52,7 @@ Future<AppDatabase> _database() async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final path = Platform.environment['FJS_PROBE_LIBRARY'];
-    if (path == null) {
-      throw StateError('Set FJS_PROBE_LIBRARY');
-    }
-    await LibFjs.init(externalLibrary: ExternalLibrary.open(path));
+    await initFjsForTest();
   });
   test(
     'context snapshots are appended only when changed and failures keep the previous one',

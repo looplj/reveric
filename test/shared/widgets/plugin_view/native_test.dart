@@ -9,14 +9,13 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fjs/fjs.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/models/plugin/ui_tree.dart';
 import 'package:reveric/shared/services/plugins/ui_session.dart';
 import 'package:reveric/shared/services/plugins/runtime.dart';
 import 'package:reveric/shared/widgets/plugin_view/surface.dart';
-import 'input_test.dart' show wrap;
+import 'input_cases.dart' show wrap;
 
 Future<void> until(PluginUiSession session, bool Function() condition) async {
   final end = DateTime.now().add(const Duration(seconds: 8));
@@ -75,13 +74,7 @@ bool text(PluginUiSession session, String value) => session.tree.nodes.values
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final path = Platform.environment['FJS_PROBE_LIBRARY'];
-    if (path == null) {
-      throw StateError(
-        'Set FJS_PROBE_LIBRARY to the locally built fjs library',
-      );
-    }
-    await LibFjs.init(externalLibrary: ExternalLibrary.open(path));
+    await initFjsForTest();
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });

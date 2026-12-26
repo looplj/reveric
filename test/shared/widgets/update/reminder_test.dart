@@ -13,7 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/app_config.dart' show appVersion;
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
@@ -116,7 +116,7 @@ Widget _wrap({
     child: EasyLocalization(
       supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
       path: 'assets/translations',
-      assetLoader: const MergingAssetLoader(),
+      assetLoader: const TestMergingAssetLoader(),
       fallbackLocale: const Locale('en'),
       startLocale: locale,
       child: Builder(

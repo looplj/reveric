@@ -27,7 +27,7 @@ import 'package:reveric/shared/services/ai/codemode/orchestrator.dart';
 import 'package:reveric/shared/services/ai/codemode/runtime.dart';
 import 'package:reveric/shared/services/ai/codemode/scheduler.dart';
 import 'package:reveric/shared/services/ai/mcp/run_command_handler.dart';
-import '../../mcp/execution_test.dart' show ExecutionConnection;
+import '../../mcp/execution_cases.dart' show ExecutionConnection;
 
 class Host extends FakeAgentToolDispatcher implements McpRunCommandHost {
   Host()

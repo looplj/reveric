@@ -15,7 +15,7 @@ import 'package:reveric/shared/widgets/canvas/canvas_palette.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_flow_adapter.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_node_widget.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/canvas_auto_layout.dart';
 import 'package:reveric/shared/models/canvas_layout.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -183,7 +183,7 @@ void main() {
         EasyLocalization(
           supportedLocales: const [Locale('zh', 'CN')],
           path: 'assets/translations',
-          assetLoader: const MergingAssetLoader(),
+          assetLoader: const TestMergingAssetLoader(),
           fallbackLocale: const Locale('zh', 'CN'),
           startLocale: const Locale('zh', 'CN'),
           child: Builder(

@@ -13,7 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/ai/model/model_selector.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/settings/provider_logo.dart';
@@ -585,7 +585,7 @@ Widget _wrap(Widget child) {
 Widget _app({required Widget home}) => EasyLocalization(
   supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
   path: 'assets/translations',
-  assetLoader: const MergingAssetLoader(),
+  assetLoader: const TestMergingAssetLoader(),
   startLocale: const Locale('en'),
   fallbackLocale: const Locale('en'),
   saveLocale: false,

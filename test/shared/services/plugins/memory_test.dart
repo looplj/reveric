@@ -6,9 +6,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:drift/native.dart';
-import 'package:fjs/fjs.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
 import 'package:reveric/shared/models/plugin/manifest.dart';
 import 'package:reveric/shared/models/plugin/view.dart';
@@ -20,7 +19,7 @@ import 'package:reveric/shared/services/plugins/agent_dispatcher.dart';
 import 'package:reveric/shared/services/plugins/ui_session.dart';
 import 'package:reveric/shared/widgets/a2ui/components/display.dart'
     show a2uiIconAssets;
-import 'agent_dispatcher_test.dart' show RequestInner;
+import 'agent_dispatcher_cases.dart' show RequestInner;
 
 /// 新会话中本轮会追加的插件上下文消息正文。
 String pluginContext(PluginAgentToolDispatcher dispatcher) => dispatcher
@@ -41,11 +40,7 @@ Future<void> until(FutureOr<bool> Function() condition) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final path = Platform.environment['FJS_PROBE_LIBRARY'];
-    if (path == null) {
-      throw StateError('Set FJS_PROBE_LIBRARY');
-    }
-    await LibFjs.init(externalLibrary: ExternalLibrary.open(path));
+    await initFjsForTest();
   });
   test(
     'real memory package shares tool/prompt/page/task data and persists across restart',

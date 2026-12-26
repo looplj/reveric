@@ -19,8 +19,8 @@ import 'package:reveric/shared/models/plugin/manifest.dart';
 import 'package:reveric/shared/services/plugins/host.dart';
 import 'package:reveric/shared/services/plugins/registry.dart';
 import 'package:reveric/desktop/widgets/agent_management/plugins_page.dart';
-import '../../../services/plugins/host_test.dart' show FakeExecutor;
-import '../plugins_section_test.dart' show wrapPluginSettings;
+import '../../../services/plugins/host_cases.dart' show FakeExecutor;
+import '../plugins_section_cases.dart' show wrapPluginSettings;
 
 Future<(AppDatabase, PluginHostService)> _pumpDeepSeek(
   WidgetTester tester, {

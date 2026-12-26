@@ -26,7 +26,7 @@ import 'package:reveric/mobile/widgets/mobile_ai_session_app_bar.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/providers/production_media.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -193,121 +193,125 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('mobile novel home handoff opens a single chat page', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.reset);
-    const path = 'memory:novel-home-handoff';
-    final app = AppDatabase.forTest(NativeDatabase.memory());
-    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
-    addTearDown(app.close);
-    addTearDown(db.close);
-    await db.seedDefaultWorkspace();
-    await app.novelDao.create(
-      id: 'novel_home',
-      title: 'Untitled Novel',
-      description: '',
-      contentKind: contentKindNovel,
-      contentDatabasePath: path,
-      draft: true,
-    );
-    final work = (await app.novelDao.get('novel_home'))!;
-    const handoff = PendingChatHandoff(
-      label: 'Novel',
-      content: '写一个雨夜重逢的故事',
-      initialText: '写一个雨夜重逢的故事',
-      autoSend: true,
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(app),
-          appSettingsDatabaseProvider.overrideWithValue(app),
-          novelContentDatabaseProvider(path).overrideWithValue(db),
-          novelProvider(
-            localWorkRef(work.id),
-          ).overrideWith((ref) => Stream.value(work)),
-        ],
-        child: _wrap(
-          MobileWorkspaceEditorPage(
-            novel: work,
-            initialChatHandoff: handoff,
-            openChatOnEntry: true,
+  testWidgets(
+    'mobile novel home handoff opens a single chat page',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      const path = 'memory:novel-home-handoff';
+      final app = AppDatabase.forTest(NativeDatabase.memory());
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      addTearDown(app.close);
+      addTearDown(db.close);
+      await db.seedDefaultWorkspace();
+      await app.novelDao.create(
+        id: 'novel_home',
+        title: 'Untitled Novel',
+        description: '',
+        contentKind: contentKindNovel,
+        contentDatabasePath: path,
+        draft: true,
+      );
+      final work = (await app.novelDao.get('novel_home'))!;
+      const handoff = PendingChatHandoff(
+        label: 'Novel',
+        content: '写一个雨夜重逢的故事',
+        initialText: '写一个雨夜重逢的故事',
+        autoSend: true,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(app),
+            appSettingsDatabaseProvider.overrideWithValue(app),
+            novelContentDatabaseProvider(path).overrideWithValue(db),
+            novelProvider(
+              localWorkRef(work.id),
+            ).overrideWith((ref) => Stream.value(work)),
+          ],
+          child: _wrap(
+            MobileWorkspaceEditorPage(
+              novel: work,
+              initialChatHandoff: handoff,
+              openChatOnEntry: true,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-    final chats = tester
-        .widgetList<MobileNovelChatPage>(
-          find.byType(MobileNovelChatPage, skipOffstage: false),
-        )
-        .toList();
-    expect(chats, hasLength(1));
-    expect(chats.single.handoff, same(handoff));
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  }, timeout: const Timeout(Duration(minutes: 1)));
+      final chats = tester
+          .widgetList<MobileNovelChatPage>(
+            find.byType(MobileNovelChatPage, skipOffstage: false),
+          )
+          .toList();
+      expect(chats, hasLength(1));
+      expect(chats.single.handoff, same(handoff));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
 
-  testWidgets('mobile novel work handoff opens a single chat page', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.reset);
-    const path = 'memory:novel-work-handoff';
-    final app = AppDatabase.forTest(NativeDatabase.memory());
-    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
-    addTearDown(app.close);
-    addTearDown(db.close);
-    await db.seedDefaultWorkspace();
-    await app.novelDao.create(
-      id: 'novel_handoff',
-      title: 'Target Novel',
-      description: '',
-      contentKind: contentKindNovel,
-      contentDatabasePath: path,
-    );
-    final work = (await app.novelDao.get('novel_handoff'))!;
-    const handoff = PendingChatHandoff(
-      label: '原对话',
-      content: '<user-remind work-id="source"/>',
-      initialText: '根据原作继续写',
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(app),
-          appSettingsDatabaseProvider.overrideWithValue(app),
-          novelContentDatabaseProvider(path).overrideWithValue(db),
-          novelProvider(
-            localWorkRef(work.id),
-          ).overrideWith((ref) => Stream.value(work)),
-        ],
-        child: _wrap(
-          MobileWorkspaceEditorPage(novel: work, initialChatHandoff: handoff),
+  testWidgets(
+    'mobile novel work handoff opens a single chat page',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      const path = 'memory:novel-work-handoff';
+      final app = AppDatabase.forTest(NativeDatabase.memory());
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      addTearDown(app.close);
+      addTearDown(db.close);
+      await db.seedDefaultWorkspace();
+      await app.novelDao.create(
+        id: 'novel_handoff',
+        title: 'Target Novel',
+        description: '',
+        contentKind: contentKindNovel,
+        contentDatabasePath: path,
+      );
+      final work = (await app.novelDao.get('novel_handoff'))!;
+      const handoff = PendingChatHandoff(
+        label: '原对话',
+        content: '<user-remind work-id="source"/>',
+        initialText: '根据原作继续写',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(app),
+            appSettingsDatabaseProvider.overrideWithValue(app),
+            novelContentDatabaseProvider(path).overrideWithValue(db),
+            novelProvider(
+              localWorkRef(work.id),
+            ).overrideWith((ref) => Stream.value(work)),
+          ],
+          child: _wrap(
+            MobileWorkspaceEditorPage(novel: work, initialChatHandoff: handoff),
+          ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-    final chats = tester
-        .widgetList<MobileNovelChatPage>(
-          find.byType(MobileNovelChatPage, skipOffstage: false),
-        )
-        .toList();
-    expect(chats, hasLength(1));
-    expect(chats.single.handoff, same(handoff));
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  }, timeout: const Timeout(Duration(minutes: 1)));
+      final chats = tester
+          .widgetList<MobileNovelChatPage>(
+            find.byType(MobileNovelChatPage, skipOffstage: false),
+          )
+          .toList();
+      expect(chats, hasLength(1));
+      expect(chats.single.handoff, same(handoff));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
 }
 
 Novel _work({String kind = contentKindScreenplay, String? path}) {
@@ -335,7 +339,7 @@ Widget _wrap(Widget child) {
   return EasyLocalization(
     supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
     path: 'assets/translations',
-    assetLoader: const MergingAssetLoader(),
+    assetLoader: const TestMergingAssetLoader(),
     fallbackLocale: const Locale('en'),
     startLocale: const Locale('en'),
     child: Builder(

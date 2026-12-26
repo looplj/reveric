@@ -16,7 +16,7 @@ import 'package:reveric/shared/components/reveric_placeholder.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_text_field.dart';
 import 'package:reveric/shared/theme/theme.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../helpers/test_asset_loader.dart';
 import 'package:reveric/mobile/widgets/sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -199,7 +199,7 @@ Widget _wrap(
 ) => EasyLocalization(
   supportedLocales: const [Locale('en')],
   path: 'assets/translations',
-  assetLoader: const MergingAssetLoader(),
+  assetLoader: const TestMergingAssetLoader(),
   startLocale: const Locale('en'),
   fallbackLocale: const Locale('en'),
   child: Builder(

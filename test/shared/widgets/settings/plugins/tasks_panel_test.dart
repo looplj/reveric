@@ -16,8 +16,8 @@ import 'package:reveric/shared/models/plugin/manifest.dart';
 import 'package:reveric/shared/services/plugins/host.dart';
 import 'package:reveric/shared/services/plugins/registry.dart';
 import 'package:reveric/shared/services/plugins/runtime.dart';
-import '../../../services/plugins/host_test.dart' show FakeExecutor, package;
-import '../plugins_section_test.dart' show wrapPluginSettings;
+import '../../../services/plugins/host_cases.dart' show FakeExecutor, package;
+import '../plugins_section_cases.dart' show wrapPluginSettings;
 
 class _TaskExecutor extends FakeExecutor {
   @override

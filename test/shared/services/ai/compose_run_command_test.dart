@@ -8,10 +8,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fjs/fjs.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:image/image.dart' as img;
 import 'package:reveric/shared/agent/tool_approval.dart';
 import 'package:reveric/shared/models/tool_permission.dart';
@@ -55,17 +54,7 @@ compose({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    var path = Platform.environment['FJS_PROBE_LIBRARY'];
-    if (path == null && Platform.isMacOS) {
-      final arch = Platform.version.contains('arm64') ? 'aarch64' : 'x86_64';
-      path =
-          'third/fjs/build/darwin-xcframework/rust/$arch-apple-darwin/release/libfjs.dylib';
-    }
-    if (path != null) {
-      await LibFjs.init(
-        externalLibrary: ExternalLibrary.open(File(path).absolute.path),
-      );
-    }
+    await initFjsForTest();
   });
 
   late AiToolManager tools;

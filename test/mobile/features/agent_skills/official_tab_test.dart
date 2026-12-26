@@ -27,7 +27,7 @@ import 'package:reveric/mobile/features/agent_skills/installed_skill_detail_page
 import 'package:reveric/mobile/widgets/sheet.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/providers/agent_skill_catalog_providers.dart';
 import 'package:reveric/shared/providers/official_skill_sync_providers.dart';
 import 'package:reveric/shared/providers/novel_agent_skill_providers.dart';
@@ -234,7 +234,7 @@ Widget _wrap(Widget child) {
   return EasyLocalization(
     supportedLocales: const [Locale('en')],
     path: 'assets/translations',
-    assetLoader: const MergingAssetLoader(),
+    assetLoader: const TestMergingAssetLoader(),
     fallbackLocale: const Locale('en'),
     startLocale: const Locale('en'),
     child: Builder(

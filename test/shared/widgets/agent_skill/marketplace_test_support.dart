@@ -16,7 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/marketplace_agent_skill.dart';
 import 'package:reveric/shared/providers/agent_skill_catalog_providers.dart';
 import 'package:reveric/shared/services/agent_skill_catalog_service.dart';
@@ -61,7 +61,7 @@ Widget marketplaceTestHost(Widget child, TargetPlatform platform) =>
       startLocale: const Locale('en'),
       fallbackLocale: const Locale('en'),
       path: 'assets/translations',
-      assetLoader: const MergingAssetLoader(),
+      assetLoader: const TestMergingAssetLoader(),
       child: Builder(
         builder: (context) => MaterialApp(
           localizationsDelegates: context.revericLocalizationDelegates,
@@ -88,101 +88,100 @@ void marketplaceInteractionTests(
     await EasyLocalization.ensureInitialized();
   });
   for (final platform in platforms) {
-    testWidgets(
-      '$platform searches locally, opens source and delegates import',
-      (tester) async {
-        await tester.binding.setSurfaceSize(
-          platform == TargetPlatform.android
-              ? const Size(390, 800)
-              : const Size(1000, 800),
-        );
-        addTearDown(() => tester.binding.setSurfaceSize(null));
-        final service = TestMarketplaceService();
-        final isMacOS = platform == TargetPlatform.macOS;
-        String? imported;
-        Uri? opened;
-        final tab = build((url) => imported = url);
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              agentSkillCatalogServiceProvider.overrideWithValue(service),
-              guideTourAutoTriggerProvider.overrideWithValue(false),
-              marketplaceLinkLauncherProvider.overrideWithValue((uri) async {
-                opened = uri;
-                return true;
-              }),
-            ],
-            child: marketplaceTestHost(
-              isMacOS ? _SemanticsUpdateProbe(child: tab) : tab,
-              platform,
-            ),
+    testWidgets('$platform searches locally, opens source and delegates import', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(
+        platform == TargetPlatform.android
+            ? const Size(390, 800)
+            : const Size(1000, 800),
+      );
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final service = TestMarketplaceService();
+      final isMacOS = platform == TargetPlatform.macOS;
+      String? imported;
+      Uri? opened;
+      final tab = build((url) => imported = url);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            agentSkillCatalogServiceProvider.overrideWithValue(service),
+            guideTourAutoTriggerProvider.overrideWithValue(false),
+            marketplaceLinkLauncherProvider.overrideWithValue((uri) async {
+              opened = uri;
+              return true;
+            }),
+          ],
+          child: marketplaceTestHost(
+            isMacOS ? _SemanticsUpdateProbe(child: tab) : tab,
+            platform,
           ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Dialogue'), findsOneWidget);
+      expect(find.text('Import'), findsOneWidget);
+      await tester.tap(find.text('Open').first);
+      await tester.pumpAndSettle();
+      expect(opened.toString(), 'https://github.com/example/dialogue');
+      await tester.tap(find.text('Import'));
+      expect(imported, 'https://github.com/example/dialogue');
+      final input = find.byType(TextField);
+      if (isMacOS) {
+        final semantics = tester.ensureSemantics();
+        const edit = TextEditingValue(
+          text: 'after',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 0, end: 5),
         );
-        await tester.pumpAndSettle();
-        expect(find.text('Dialogue'), findsOneWidget);
-        expect(find.text('Import'), findsOneWidget);
-        await tester.tap(find.text('Open').first);
-        await tester.pumpAndSettle();
-        expect(opened.toString(), 'https://github.com/example/dialogue');
-        await tester.tap(find.text('Import'));
-        expect(imported, 'https://github.com/example/dialogue');
-        final input = find.byType(TextField);
-        if (isMacOS) {
-          final semantics = tester.ensureSemantics();
-          const edit = TextEditingValue(
-            text: 'after',
-            selection: TextSelection.collapsed(offset: 5),
-            composing: TextRange(start: 0, end: 5),
+        try {
+          await tester.showKeyboard(input);
+          await tester.pump();
+          final probe = tester.renderObject<_RenderSemanticsUpdateProbe>(
+            find.byType(_SemanticsUpdateProbe),
           );
-          try {
-            await tester.showKeyboard(input);
-            await tester.pump();
-            final probe = tester.renderObject<_RenderSemanticsUpdateProbe>(
-              find.byType(_SemanticsUpdateProbe),
-            );
-            // macOS can deliver an IME update synchronously while flushing semantics.
-            probe.onUpdate = () => tester.testTextInput.updateEditingValue(edit);
-            probe.markNeedsSemanticsUpdate();
-            await tester.pump();
-            expect(tester.widget<TextField>(input).controller!.value, edit);
-          } finally {
-            semantics.dispose();
-          }
-        } else {
-          await tester.enterText(input, 'after');
+          // macOS can deliver an IME update synchronously while flushing semantics.
+          probe.onUpdate = () => tester.testTextInput.updateEditingValue(edit);
+          probe.markNeedsSemanticsUpdate();
+          await tester.pump();
+          expect(tester.widget<TextField>(input).controller!.value, edit);
+        } finally {
+          semantics.dispose();
         }
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(find.text('Reference guide'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(find.text('Reference guide'), findsNothing);
-        expect(find.text('Dialogue'), findsOneWidget);
-        await tester.enterText(input, '');
-        await tester.pump();
-        expect(find.text('Reference guide'), findsOneWidget);
-        expect(service.calls, 1);
-        await tester.tap(find.text('Guide').first);
-        await tester.pumpAndSettle();
-        expect(find.text('Dialogue'), findsNothing);
-        expect(find.text('Import'), findsNothing);
-        await tester.tap(find.text('All'));
-        await tester.pumpAndSettle();
-        final location = tester.getTopLeft(find.text('Dialogue'));
-        service.fail = true;
-        await tester.tap(find.widgetWithText(RevericButton, 'Refresh'));
-        await tester.pumpAndSettle();
-        expect(find.text('Dialogue'), findsOneWidget);
-        expect(tester.getTopLeft(find.text('Dialogue')), location);
-        expect(
-          find.byTooltip('Refresh failed. Showing the saved directory.'),
-          findsOneWidget,
-        );
-        expect(find.textContaining('private server'), findsNothing);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-      },
-    );
+      } else {
+        await tester.enterText(input, 'after');
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Reference guide'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Reference guide'), findsNothing);
+      expect(find.text('Dialogue'), findsOneWidget);
+      await tester.enterText(input, '');
+      await tester.pump();
+      expect(find.text('Reference guide'), findsOneWidget);
+      expect(service.calls, 1);
+      await tester.tap(find.text('Guide').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Dialogue'), findsNothing);
+      expect(find.text('Import'), findsNothing);
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      final location = tester.getTopLeft(find.text('Dialogue'));
+      service.fail = true;
+      await tester.tap(find.widgetWithText(RevericButton, 'Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dialogue'), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Dialogue')), location);
+      expect(
+        find.byTooltip('Refresh failed. Showing the saved directory.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('private server'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
   }
   testWidgets('failed initial load can retry; browser failure is visible', (
     tester,

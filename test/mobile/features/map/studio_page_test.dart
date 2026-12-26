@@ -30,7 +30,7 @@ import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
 import 'package:reveric/shared/widgets/media_asset_image.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/map_agent.dart';
 import 'package:reveric/shared/providers/map_agent_providers.dart';
 import 'package:reveric/shared/providers/map_studio_controller.dart';
@@ -445,7 +445,7 @@ Widget _wrap({required ProviderContainer container, required Widget child}) {
       key: UniqueKey(),
       supportedLocales: const [Locale('en')],
       path: 'assets/translations',
-      assetLoader: const MergingAssetLoader(),
+      assetLoader: const TestMergingAssetLoader(),
       fallbackLocale: const Locale('en'),
       startLocale: const Locale('en'),
       child: Builder(

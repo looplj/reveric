@@ -425,7 +425,7 @@ void main() {
   );
 
   test(
-    'video clips reject image bindings with an actionable field error',
+    'video clips ignore image bindings and report adjusted fields',
     () async {
       for (final field in ['location_id', 'item_id', 'character_id']) {
         final result = await tools.executeTool(
@@ -435,13 +435,11 @@ void main() {
             'fields': {'scene_id': sceneId, 'kind': 'video', field: 'subject'},
           },
         );
-        expect(result['error_code'], 'invalid_argument', reason: '$result');
-        expect(result['validation_errors'], [
-          {'field': field, 'code': 'invalid_config'},
-        ], reason: '$result');
-        expect(result['error'], allOf(contains(field), contains('inputs')));
+        expect(result['ok'], isTrue, reason: '$result');
+        expect(result['error_code'], isNull, reason: '$result');
+        expect(result['adjusted'], {field: null}, reason: '$result');
       }
-      expect(await service.sceneShots(sceneId), isEmpty);
+      expect(await service.sceneShots(sceneId), hasLength(3));
     },
   );
 

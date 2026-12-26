@@ -24,7 +24,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, visibleForTesting;
 import 'package:http/http.dart' show ClientException;
 
 import '../logger/app_logger.dart';
@@ -397,6 +397,10 @@ bool isTransientNetworkError(Object error) {
       message.contains('TimeoutException');
 }
 
+/// 仅用于测试覆盖流式重试的等待时长，避免重试耗尽用例在真实时钟上空等数秒。
+@visibleForTesting
+Duration Function(int attempt)? debugStreamRetryDelayOverride;
+
 /// 流式重试的指数退避延迟：`baseDelay * 2^(attempt-1)`，上限 [maxDelay]。
 ///
 /// 与 RetryDecorator 的非流式重试共用同一退避曲线。[attempt] 从 1 开始。
@@ -405,6 +409,9 @@ Duration streamRetryDelay(
   Duration baseDelay = const Duration(milliseconds: 600),
   Duration maxDelay = const Duration(seconds: 5),
 }) {
+  if (debugStreamRetryDelayOverride case final override?) {
+    return override(attempt);
+  }
   final multiplier = pow(2, attempt - 1).toInt();
   final milliseconds = min(
     baseDelay.inMilliseconds * multiplier,

@@ -10,10 +10,10 @@
 
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
-import 'package:fjs/fjs.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/services/compose/audio_mixer.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/js_runtime.dart';
@@ -27,10 +27,10 @@ import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final fjsLibPath = _findNativeFjsLibrary();
+  final fjsLibPath = findNativeFjsLibrary();
   setUpAll(() async {
     if (fjsLibPath != null) {
-      await LibFjs.init(externalLibrary: ExternalLibrary.open(fjsLibPath));
+      await initFjsForTest();
     }
   });
 
@@ -751,30 +751,4 @@ void main() {
       expect(peaks.any((p) => ((p['at'] as int) - 1200).abs() <= 25), isTrue);
     });
   });
-}
-
-String? _findNativeFjsLibrary() {
-  final env = Platform.environment['FJS_PROBE_LIBRARY'];
-  if (env != null && env.isNotEmpty && File(env).existsSync()) {
-    return env;
-  }
-  if (!Platform.isMacOS) {
-    return null;
-  }
-  final isArm = Platform.version.toLowerCase().contains('arm64');
-  final candidates = isArm
-      ? const [
-          'third/fjs/build/darwin-xcframework/rust/aarch64-apple-darwin/release/libfjs.dylib',
-          'third/fjs/build/darwin-xcframework/rust/x86_64-apple-darwin/release/libfjs.dylib',
-        ]
-      : const [
-          'third/fjs/build/darwin-xcframework/rust/x86_64-apple-darwin/release/libfjs.dylib',
-          'third/fjs/build/darwin-xcframework/rust/aarch64-apple-darwin/release/libfjs.dylib',
-        ];
-  for (final candidate in candidates) {
-    if (File(candidate).existsSync()) {
-      return File(candidate).absolute.path;
-    }
-  }
-  return null;
 }

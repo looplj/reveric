@@ -23,12 +23,15 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/maps_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/remote_access_providers.dart';
 import 'package:reveric/shared/services/generate_map_orchestrator.dart';
 import 'package:reveric/shared/services/location_photo_import_orchestrator.dart';
 import 'package:reveric/shared/services/map_commands.dart';
 import 'package:reveric/shared/services/map_queries.dart';
+import 'package:reveric/shared/services/remote_access/reading.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
+import '../../helpers/fake_remote_client.dart';
 import '../../helpers/novel_write_fixture.dart';
 
 void main() {
@@ -63,6 +66,14 @@ void main() {
         mapQueriesProvider(
           remote,
         ).overrideWith((ref) async => _DelayedLocations(delayed.future)),
+        remoteClientProvider(remote.source).overrideWithValue(
+          FakeRemoteClient(
+            streams: {
+              remoteLocations.name: (_) =>
+                  Stream.fromFuture(delayed.future.then((row) => [row])),
+            },
+          ),
+        ),
       ],
     );
     commands = await container

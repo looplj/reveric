@@ -16,7 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reveric/mobile/features/remote_access/link_states.dart';
 import 'package:reveric/mobile/features/remote_access/pair_page.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/providers/remote_access_providers.dart';
 import 'package:reveric/shared/services/remote_access/client.dart';
 import 'package:reveric/shared/services/remote_access/pairing.dart';
@@ -49,7 +49,7 @@ Widget _wrap(Widget child) {
   return EasyLocalization(
     supportedLocales: const [Locale('en')],
     path: 'assets/translations',
-    assetLoader: const MergingAssetLoader(),
+    assetLoader: const TestMergingAssetLoader(),
     fallbackLocale: const Locale('en'),
     startLocale: const Locale('en'),
     child: Builder(

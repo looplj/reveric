@@ -23,7 +23,7 @@ import 'package:reveric/shared/components/reveric_search_field.dart';
 import 'package:reveric/shared/database/app_database.dart'
     show AppDatabase, AssetsCompanion;
 import 'package:reveric/shared/localization/app_localization.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
@@ -80,7 +80,7 @@ void main() {
       child: EasyLocalization(
         supportedLocales: const [Locale('en')],
         path: 'assets/translations',
-        assetLoader: const MergingAssetLoader(),
+        assetLoader: const TestMergingAssetLoader(),
         fallbackLocale: const Locale('en'),
         startLocale: const Locale('en'),
         child: Builder(

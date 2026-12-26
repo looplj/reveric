@@ -18,7 +18,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/components/reveric_select.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/database/app_database.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/system_font_providers.dart';
@@ -121,7 +121,7 @@ Future<void> _pump(WidgetTester tester, AppDatabase appDb, Widget child) async {
       child: EasyLocalization(
         supportedLocales: const [Locale('en')],
         path: 'assets/translations',
-        assetLoader: const MergingAssetLoader(),
+        assetLoader: const TestMergingAssetLoader(),
         fallbackLocale: const Locale('en'),
         startLocale: const Locale('en'),
         child: Builder(

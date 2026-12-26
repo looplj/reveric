@@ -13,7 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/heuristic/chat_next_action.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/feature_id.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/ai/chat/assistant_empty_state.dart';
@@ -86,7 +86,7 @@ Widget _wrap() {
     child: EasyLocalization(
       supportedLocales: const [Locale('zh', 'CN')],
       path: 'assets/translations',
-      assetLoader: const MergingAssetLoader(),
+      assetLoader: const TestMergingAssetLoader(),
       fallbackLocale: const Locale('zh', 'CN'),
       startLocale: const Locale('zh', 'CN'),
       child: Builder(

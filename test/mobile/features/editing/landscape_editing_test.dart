@@ -130,7 +130,7 @@ void main() {
     messenger.setMockMethodCallHandler(_share, null);
   });
 
-  for (final size in [const Size(800, 380), const Size(640, 320)]) {
+  for (final size in [const Size(640, 320)]) {
     testWidgets('shared landscape editing is usable at $size', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;

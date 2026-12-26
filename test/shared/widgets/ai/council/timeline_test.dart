@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/agent/agent_run_state.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/agent_council_models.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/ai/agent_message_card.dart';
@@ -80,7 +80,7 @@ void main() {
         child: EasyLocalization(
           supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
           path: 'assets/translations',
-          assetLoader: const MergingAssetLoader(),
+          assetLoader: const TestMergingAssetLoader(),
           fallbackLocale: const Locale('en'),
           startLocale: const Locale('en'),
           child: Builder(

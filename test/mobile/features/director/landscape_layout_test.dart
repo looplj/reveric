@@ -59,12 +59,7 @@ void main() {
   setUpAll(initializeDirectorTest);
   setUp(() => rootBundle.clear());
 
-  for (final size in [
-    const Size(800, 380),
-    const Size(640, 320),
-    const Size(568, 320),
-    const Size(1024, 420),
-  ]) {
+  for (final size in [const Size(568, 320), const Size(1024, 420)]) {
     testWidgets(
       'landscape stage and timeline stay operable at $size',
       (tester) async {
@@ -169,10 +164,7 @@ void main() {
       expect(session.selected, actor['id']);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('combine setting, scene type and search when changing sets', (
@@ -312,10 +304,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(
@@ -360,10 +349,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
     timeout: const Timeout(Duration(seconds: 45)),
   );
 

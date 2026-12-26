@@ -16,7 +16,7 @@ import 'package:reveric/mobile/widgets/editor_app_bar.dart';
 import 'package:reveric/shared/components/reveric_badge.dart';
 import 'package:reveric/shared/components/reveric_filter_chip.dart';
 import 'package:reveric/shared/components/reveric_icon_button.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import '../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -78,7 +78,7 @@ void main() {
           EasyLocalization(
             supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
             path: 'assets/translations',
-            assetLoader: const MergingAssetLoader(),
+            assetLoader: const TestMergingAssetLoader(),
             fallbackLocale: const Locale('en'),
             startLocale: dark ? const Locale('zh', 'CN') : const Locale('en'),
             saveLocale: false,

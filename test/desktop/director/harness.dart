@@ -5,9 +5,9 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+import '../../helpers/test_asset_loader.dart';
 
 Future<void> initializeDirectorTest() async {
   SharedPreferences.setMockInitialValues({});
@@ -21,7 +21,7 @@ Widget directorTestApp(
 }) => EasyLocalization(
   supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
   path: 'assets/translations',
-  assetLoader: const MergingAssetLoader(),
+  assetLoader: const TestMergingAssetLoader(),
   startLocale: locale,
   fallbackLocale: const Locale('en'),
   saveLocale: false,
@@ -30,7 +30,9 @@ Widget directorTestApp(
       localizationsDelegates: context.revericLocalizationDelegates,
       supportedLocales: context.supportedLocales,
       locale: context.locale,
-      theme: RevericThemeData.reveric.toThemeData().copyWith(platform: platform),
+      theme: RevericThemeData.reveric.toThemeData().copyWith(
+        platform: platform,
+      ),
       builder: (context, child) =>
           RevericTheme(data: RevericThemeData.reveric, child: child!),
       home: Scaffold(body: child),

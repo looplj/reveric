@@ -10,10 +10,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:reveric/shared/models/plugin/provider.dart';
 import 'package:reveric/shared/models/plugin/provider_registry.dart';
 import 'package:reveric/shared/models/video/task_result.dart';
-import 'package:fjs/fjs.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/database/app_database.dart' as db;
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/generation/task.dart';
@@ -55,11 +54,7 @@ class _ReceiptGate extends VideoTaskService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    await LibFjs.init(
-      externalLibrary: ExternalLibrary.open(
-        Platform.environment['FJS_PROBE_LIBRARY']!,
-      ),
-    );
+    await initFjsForTest();
   });
   for (final phase in [
     'receipt',

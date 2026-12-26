@@ -12,11 +12,10 @@ import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/providers/video_tasks.dart';
 import 'package:reveric/shared/services/ai/video/reference_storage_service.dart';
 import '../../../helpers/fake_object_storage.dart';
+import '../../../helpers/fjs_library.dart';
 import 'package:drift/native.dart';
-import 'package:fjs/fjs.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
 import 'package:reveric/shared/models/ai_provider.dart';
@@ -33,13 +32,7 @@ import 'package:reveric/shared/utils/storage_paths.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(
-    () async => LibFjs.init(
-      externalLibrary: ExternalLibrary.open(
-        Platform.environment['FJS_PROBE_LIBRARY']!,
-      ),
-    ),
-  );
+  setUpAll(initFjsForTest);
   test(
     'submit failure category survives facade and task storage without resubmit',
     () async {

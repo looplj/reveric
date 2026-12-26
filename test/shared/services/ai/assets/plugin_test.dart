@@ -5,9 +5,8 @@
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' show Value;
-import 'package:fjs/fjs.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/plugin/manifest.dart';
@@ -26,11 +25,7 @@ class _NoStorage implements ReferenceStorageService {
 
 void main() {
   setUpAll(() async {
-    await LibFjs.init(
-      externalLibrary: ExternalLibrary.open(
-        Platform.environment['FJS_PROBE_LIBRARY']!,
-      ),
-    );
+    await initFjsForTest();
   });
   test(
     'plugin certifies via scoped upload without S3 and polls into active',
