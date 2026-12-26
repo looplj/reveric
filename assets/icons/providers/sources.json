@@ -65,6 +65,11 @@
     "source": "https://openrouter.ai/apple-touch-icon.png",
     "file": "openrouter.png"
   },
+  "trustedrouter": {
+    "page": "https://trustedrouter.com",
+    "source": "https://trustedrouter.com/static/favicon.svg",
+    "file": "trustedrouter.svg"
+  },
   "xai": {
     "page": "https://x.ai",
     "source": "https://x.ai/favicon.ico",

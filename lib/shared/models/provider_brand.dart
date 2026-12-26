@@ -21,6 +21,8 @@ const providerChannelUrls = {
   'modelgo':
       'https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme',
   'openrouter': 'https://openrouter.ai/settings/keys',
+  'trustedrouter':
+      'https://trustedrouter.com/console/api-keys?utm_source=reveric',
   'xai': 'https://console.x.ai/',
   'anthropic': 'https://platform.claude.com/settings/keys',
   'qwen': 'https://platform.qianwenai.com/api-keys',
@@ -58,6 +60,7 @@ const providerLogoAssets = <String, String>{
   'mimo': 'assets/icons/providers/mimo.png',
   'modelgo': 'assets/icons/providers/modelgo.png',
   'openrouter': 'assets/icons/providers/openrouter.png',
+  'trustedrouter': 'assets/icons/providers/trustedrouter.svg',
   'xai': 'assets/icons/providers/xai.png',
   'agnes': 'assets/icons/providers/agnes.png',
   'bach': 'assets/icons/providers/bach.png',
