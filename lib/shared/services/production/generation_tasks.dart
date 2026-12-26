@@ -87,6 +87,7 @@ final class LocalProductionGenerationTasks
         novelId: _work.workId,
         sourceType: 'production_clip',
         sourceId: clipId,
+        skipInvalid: true,
       );
 }
 

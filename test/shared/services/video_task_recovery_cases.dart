@@ -3040,6 +3040,51 @@ void main() {
   );
 
   test(
+    'invalid stored requests do not block startup or video polling',
+    () async {
+      final results = ProductionResultService(db, (_) async => null);
+      final service = make(recoverSources: results.recover);
+      for (final id in ['bad-version', 'bad-slot', 'healthy']) {
+        await service.create(
+          id: id,
+          novelId: 'work',
+          sourceType: 'production_clip',
+          sourceId: id,
+          providerId: provider.id,
+          request: request,
+        );
+      }
+      await db.customStatement(r"""UPDATE generation_tasks SET request_json =
+            json_set(request_json, '$.request.version', 99),
+            error_code = 'source_state_pending' WHERE id = 'bad-version'""");
+      await db.customStatement(
+        r"""UPDATE generation_tasks SET request_json = json_set(request_json,
+            '$.request.reference_slots',
+            json('[{"asset_id":"a","role":"reference_image","slot":null}]'))
+          WHERE id = 'bad-slot'""",
+      );
+      await service.start();
+      expect(
+        (await service.getTask('healthy'))!.errorCode,
+        'awaiting_submission_confirmation',
+      );
+      await service.submit('healthy');
+      await db.generationTaskDao.transition('healthy', {
+        GenerationTaskStatus.running,
+      }, const GenerationTasksCompanion(nextPollAt: Value(null)));
+      await service.refreshDue();
+      expect(
+        (await service.getTask('healthy'))!.status,
+        GenerationTaskStatus.completed,
+      );
+      expect(posts, 1);
+      expect(queries, 1);
+      await expectLater(service.getTask('bad-version'), throwsFormatException);
+      await expectLater(service.getTask('bad-slot'), throwsA(isA<TypeError>()));
+    },
+  );
+
+  test(
     'startup skips a failed local result and recovers the next video',
     () async {
       final events = <MediaGenerationEvent>[];

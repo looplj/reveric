@@ -21,6 +21,57 @@ class GenerationTaskDao extends DatabaseAccessor<AppDatabase>
     with _$GenerationTaskDaoMixin {
   GenerationTaskDao(super.db);
 
+  // 每秒轮询同一批任务。连续解析失败只记一次，恢复可读后重新允许记录。
+  final _decodeFailures = <String>{};
+
+  // 先取原始列，再逐行调用 Drift 的映射器。查询本身的异常仍交给调用方。
+  JoinedSelectStatement<GenerationTasks, GenerationTask> _taskRows() =>
+      selectOnly(generationTasks)..addColumns(generationTasks.$columns);
+
+  GenerationTask? _decodeTask(TypedResult row) {
+    final id = row.read(generationTasks.id)!;
+    try {
+      final task = generationTasks.map(
+        row.rawData.data,
+        tablePrefix: generationTasks.aliasedName,
+      );
+      _decodeFailures.remove(id);
+      return task;
+    } catch (error, stack) {
+      if (error is! FormatException &&
+          error is! TypeError &&
+          error is! ArgumentError) {
+        rethrow;
+      }
+      if (_decodeFailures.add(id)) {
+        // FormatException.toString() 可能附带包含提示词的原始 JSON。
+        final reason = switch (error) {
+          FormatException() => error.message,
+          ArgumentError() => error.message,
+          _ => error,
+        };
+        _log.error(
+          '[DB] generation_tasks decode failed id=$id '
+          'type=${error.runtimeType} reason=$reason',
+          stackTrace: stack,
+        );
+      }
+      return null;
+    }
+  }
+
+  List<GenerationTask> _readTasks(List<TypedResult> rows) =>
+      rows.map(_decodeTask).nonNulls.toList();
+
+  Future<GenerationTask?> getForRecovery(String id) async {
+    final t = generationTasks;
+    final row =
+        await (_taskRows()
+              ..where(t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel)))
+            .getSingleOrNull();
+    return row == null ? null : _decodeTask(row);
+  }
+
   Future<GenerationTask?> getById(String id) =>
       (select(generationTasks)..where(
             (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),
@@ -40,19 +91,24 @@ class GenerationTaskDao extends DatabaseAccessor<AppDatabase>
             (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),
           ))
           .watchSingleOrNull();
-  Future<List<GenerationTask>> recoverable({required GenerationKind kind}) =>
-      (select(generationTasks)..where(
-            (t) =>
-                t.kind.equalsValue(kind) &
-                t.deletedAt.equals(notDeletedSentinel) &
-                t.status.isNotInValues({
-                  GenerationTaskStatus.completed,
-                  GenerationTaskStatus.failed,
-                  GenerationTaskStatus.cancelled,
-                  GenerationTaskStatus.expired,
-                }),
-          ))
-          .get();
+
+  Future<List<GenerationTask>> recoverable({
+    required GenerationKind kind,
+  }) async {
+    final t = generationTasks;
+    final query = _taskRows()
+      ..where(
+        t.kind.equalsValue(kind) &
+            t.deletedAt.equals(notDeletedSentinel) &
+            t.status.isNotInValues({
+              GenerationTaskStatus.completed,
+              GenerationTaskStatus.failed,
+              GenerationTaskStatus.cancelled,
+              GenerationTaskStatus.expired,
+            }),
+      );
+    return _readTasks(await query.get());
+  }
 
   /// 只有真正在执行中的任务才占用来源，防止误触重复提交；
   /// 已暂停、待取回结果或提交状态不明的历史任务不阻塞用户重新生成。
@@ -226,19 +282,27 @@ class GenerationTaskDao extends DatabaseAccessor<AppDatabase>
     required String novelId,
     required String sourceType,
     required String sourceId,
+    bool skipInvalid = false,
   }) {
     validateSource(novelId, sourceType, sourceId);
-    return (select(generationTasks)
-          ..where(
-            (t) =>
-                t.novelId.equals(novelId) &
-                t.sourceType.equals(sourceType) &
-                t.sourceId.equals(sourceId) &
-                t.deletedAt.equals(notDeletedSentinel),
-          )
-          ..orderBy([
-            (t) => OrderingTerm.desc(const CustomExpression<int>('rowid')),
-          ]))
+    final t = generationTasks;
+    final filter =
+        t.novelId.equals(novelId) &
+        t.sourceType.equals(sourceType) &
+        t.sourceId.equals(sourceId) &
+        t.deletedAt.equals(notDeletedSentinel);
+    final newest = OrderingTerm.desc(const CustomExpression<int>('rowid'));
+    // 只有展示列表跳过异常行。补全草稿等写入前检查必须看到全部任务。
+    if (skipInvalid) {
+      return (_taskRows()
+            ..where(filter)
+            ..orderBy([newest]))
+          .watch()
+          .map(_readTasks);
+    }
+    return (select(t)
+          ..where((_) => filter)
+          ..orderBy([(_) => newest]))
         .watch();
   }
 

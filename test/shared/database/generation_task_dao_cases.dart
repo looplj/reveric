@@ -75,6 +75,43 @@ void main() {
     },
   );
 
+  test(
+    'history skips invalid requests but write guards still see them',
+    () async {
+      final dao = db.generationTaskDao;
+      for (final id in ['first', 'second', 'broken']) {
+        await dao.create(
+          task(
+            id,
+            kind: GenerationKind.video,
+            status: id == 'broken'
+                ? GenerationTaskStatus.running
+                : GenerationTaskStatus.failed,
+          ),
+        );
+      }
+      await db.customStatement(
+        "UPDATE generation_tasks SET request_json = '{' WHERE id = 'broken'",
+      );
+      Stream<List<GenerationTask>> history({bool skipInvalid = false}) =>
+          dao.watchSource(
+            novelId: 'work',
+            sourceType: 'production_clip',
+            sourceId: 'same-id',
+            skipInvalid: skipInvalid,
+          );
+      expect((await history(skipInvalid: true).first).map((t) => t.id), [
+        'second',
+        'first',
+      ]);
+      await expectLater(history().first, throwsFormatException);
+      await expectLater(
+        dao.create(task('duplicate', kind: GenerationKind.video)),
+        throwsFormatException,
+      );
+    },
+  );
+
   for (final kind in GenerationKind.values) {
     for (final state in ['running', 'saving', 'output_retry']) {
       test('$kind cancellation respects the $state output boundary', () async {

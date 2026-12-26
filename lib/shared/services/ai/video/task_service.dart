@@ -197,6 +197,7 @@ class VideoTaskService {
     novelId: novelId,
     sourceType: sourceType,
     sourceId: sourceId,
+    skipInvalid: true,
   );
 
   Future<String> create({

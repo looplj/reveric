@@ -286,7 +286,7 @@ class ProductionResultService {
       if (_applied.contains(taskId)) {
         continue;
       }
-      final task = await database.generationTaskDao.getById(taskId);
+      final task = await database.generationTaskDao.getForRecovery(taskId);
       if (task == null) {
         continue;
       }
