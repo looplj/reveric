@@ -70,6 +70,7 @@ enum AiProviderType {
   sand_ai,
   bach,
   purefox,
+  llmbuzz,
   purefox_media,
   moss,
   mimo,
