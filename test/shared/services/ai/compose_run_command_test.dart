@@ -18,6 +18,7 @@ import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
+import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/tool_permission_gate.dart';
 import 'package:reveric/shared/services/tool_permissions.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
@@ -189,6 +190,72 @@ void main() {
     final unchanged = await run('read', {'id': id});
     expect(unchanged['revision'], 1);
     expect(unchanged['source'], _script);
+  });
+
+  test(
+    'patch counts UTF-8 bytes and reports the original edit index',
+    () async {
+      final id = await save();
+      final comment = '中' * (composeMaxSourceBytes ~/ 3);
+      final failed = await run('patch', {
+        'id': id,
+        'expected_revision': 1,
+        'edits': [
+          {'old_text': '中间', 'new_text': '片头'},
+          {'old_text': 'compose({', 'new_text': '/*$comment*/compose({'},
+        ],
+      });
+      expect(failed['error_code'], 'resource_exhausted');
+      expect(failed['details']['compose_code'], 'resource_limit');
+      expect(failed['details']['edit_index'], 1);
+      expect((await run('read', {'id': id}))['revision'], 1);
+    },
+  );
+
+  test('patch counts the unchanged tail and allows an exact fit', () async {
+    final id = await save();
+    final free = composeMaxSourceBytes - utf8.encode(_script).length;
+    const marker = 'compose({';
+    Future<Map<String, dynamic>> insert(int bytes, {bool shrink = false}) =>
+        run('patch', {
+          'id': id,
+          'expected_revision': 1,
+          'edits': [
+            {
+              'old_text': marker,
+              'new_text': marker.padLeft(bytes + marker.length),
+            },
+            if (shrink) {'old_text': '中间', 'new_text': ''},
+          ],
+        });
+    final failed = await insert(free + 1);
+    expect(failed['details']['compose_code'], 'resource_limit');
+    expect(failed['details']['edit_index'], 0);
+    final reclaimed = utf8.encode('中间').length;
+    final over = await insert(free + reclaimed + 1, shrink: true);
+    expect(over['details']['compose_code'], 'resource_limit');
+    expect(over['details']['edit_index'], 0);
+    final saved = await insert(free + reclaimed, shrink: true);
+    expect(saved['revision'], 2);
+  });
+
+  test('patch charges growth in request order after reductions', () async {
+    final id = await save();
+    final free = composeMaxSourceBytes - utf8.encode(_script).length;
+    final padding = ' ' * (free + 1);
+    const marker = 'compose({';
+    final failed = await run('patch', {
+      'id': id,
+      'expected_revision': 1,
+      'edits': [
+        {'old_text': '#000', 'new_text': '#000$padding'},
+        {'old_text': marker, 'new_text': '中文$marker'},
+        {'old_text': '中间', 'new_text': ''},
+      ],
+    });
+    expect(failed['details']['compose_code'], 'resource_limit');
+    expect(failed['details']['edit_index'], 1);
+    expect((await run('read', {'id': id}))['revision'], 1);
   });
 
   test(

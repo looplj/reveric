@@ -1,4 +1,4 @@
-// 职责: 验证合成视频的内存与分块编码路径均保留绝对帧、重复帧时长和音效位置。
+// 职责: 验证合成视频连续编码时保留绝对帧、重复帧时长和音效位置。
 // 关联文件:
 //   lib/shared/services/compose/render_orchestrator.dart
 //   lib/shared/services/compose/video_encoder.dart
@@ -12,50 +12,28 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/models/production/media.dart';
+import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/render_orchestrator.dart';
 import 'package:reveric/shared/services/compose/video_encoder.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/runtime.dart';
-
-class _CaptureRunner extends FfmpegRunner {
-  final rawBytes = <String, int>{};
-  bool concatenated = false;
-
-  @override
-  Future<String> execute(
-    List<String> arguments, {
-    required bool probe,
-    required MediaCancellation cancellation,
-  }) async {
-    if (arguments.contains('concat')) {
-      concatenated = true;
-    }
-    if (arguments.contains('-framerate')) {
-      final input = arguments[arguments.indexOf('-i') + 1];
-      rawBytes[input] = await File(input).length();
-    }
-    return super.execute(arguments, probe: probe, cancellation: cancellation);
-  }
-}
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
   tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
 
-  Future<void> checkPreview(WidgetTester tester, {required bool native}) async {
-    await tester.runAsync(() async {
-      final dir = await Directory.systemTemp.createTemp('compose_preview_');
-      final runner = _CaptureRunner();
-      final renderer = native
-          ? ComposeRenderOrchestrator(runner: runner)
-          : ComposeRenderOrchestrator(
-              runner: runner,
-              enableNativeEncoder: false,
-            );
-      try {
-        final result = await renderer.renderVideo(
-          source: r"""
+  testWidgets(
+    'preview preserves CFR holds and absolute tap time across batches',
+    (tester) async {
+      await tester.runAsync(() async {
+        final dir = await Directory.systemTemp.createTemp('compose_preview_');
+        final runner = FfmpegRunner();
+        final renderer = ComposeRenderOrchestrator(runner: runner);
+        final rendered = <int>[];
+        try {
+          final result = await renderer.renderVideo(
+            source: r"""
             compose({
               config: {width:160,height:160,fps:24,durationFrames:48},
               renderFrame(ctx, f) {
@@ -67,82 +45,77 @@ void main() {
               renderAudio(a) { a.addTap(1, {gain:0.6, pitchHz:640}); }
             });
           """,
-          startSec: 0.5,
-          endSec: 1.5,
-          chunkSize: 8,
-          resolveSources: (_) async => const {},
-          outputFile: File('${dir.path}/preview.mp4'),
-        );
-        expect(result.frameCount, 24);
-        expect(result.hasAudio, isTrue);
-        expect(result.durationSec, closeTo(1, 0.05));
-        expect(runner.concatenated, !native);
-        if (native) {
-          expect(runner.rawBytes, isEmpty);
-        } else {
-          // 三个分块分别有 3、1、2 幅不同画面，各附 1 帧固定尾部时间点。
-          expect(runner.rawBytes, hasLength(3));
-          expect(
-            runner.rawBytes.values.reduce((a, b) => a + b),
-            9 * 160 * 160 * 4,
+            startSec: 0.5,
+            endSec: 1.5,
+            chunkSize: 8,
+            onProgress: (stage, _, count, _) {
+              if (stage == 'render') {
+                rendered.add(count);
+              }
+            },
+            resolveSources: (_) async => const {},
+            outputFile: File('${dir.path}/preview.mp4'),
           );
-        }
-        final pixels = File('${dir.path}/pixels.rgb');
-        final samples = File('${dir.path}/audio.f32');
-        await runner.execute(
-          [
-            '-y',
-            '-i',
-            result.file.path,
-            '-map',
-            '0:v:0',
-            '-pix_fmt',
-            'rgb24',
-            '-fps_mode',
-            'passthrough',
-            '-f',
-            'rawvideo',
-            pixels.path,
-            '-map',
-            '0:a:0',
-            '-ac',
-            '1',
-            '-ar',
-            '48000',
-            '-f',
-            'f32le',
-            samples.path,
-          ],
-          probe: false,
-          cancellation: MediaCancellation(),
-        );
-        final frames = await pixels.readAsBytes();
-        expect(frames.length, 24 * 160 * 160 * 3);
-        for (var i = 0; i < 24; i++) {
-          final channel = i == 0 || (i >= 8 && i < 16)
-              ? 0
-              : i < 4 || i >= 20
-              ? 1
-              : 2;
-          expect(
-            frames[i * 160 * 160 * 3 + channel],
-            greaterThan(200),
-            reason: 'frame $i',
+          expect(result.frameCount, 24);
+          expect(rendered, [1, 4, 8, 16, 20, 24]);
+          expect(result.hasAudio, isTrue);
+          expect(result.durationSec, closeTo(1, 0.05));
+          final pixels = File('${dir.path}/pixels.rgb');
+          final samples = File('${dir.path}/audio.f32');
+          await runner.execute(
+            [
+              '-y',
+              '-i',
+              result.file.path,
+              '-map',
+              '0:v:0',
+              '-pix_fmt',
+              'rgb24',
+              '-fps_mode',
+              'passthrough',
+              '-f',
+              'rawvideo',
+              pixels.path,
+              '-map',
+              '0:a:0',
+              '-ac',
+              '1',
+              '-ar',
+              '48000',
+              '-f',
+              'f32le',
+              samples.path,
+            ],
+            probe: false,
+            cancellation: MediaCancellation(),
           );
-        }
-        final pcm = Float32List.sublistView(await samples.readAsBytes());
-        var peak = 0;
-        for (var i = 1; i < pcm.length; i++) {
-          if (pcm[i].abs() > pcm[peak].abs()) {
-            peak = i;
+          final frames = await pixels.readAsBytes();
+          expect(frames.length, 24 * 160 * 160 * 3);
+          for (var i = 0; i < 24; i++) {
+            final channel = i == 0 || (i >= 8 && i < 16)
+                ? 0
+                : i < 4 || i >= 20
+                ? 1
+                : 2;
+            expect(
+              frames[i * 160 * 160 * 3 + channel],
+              greaterThan(200),
+              reason: 'frame $i',
+            );
           }
-        }
-        expect(pcm[peak].abs(), greaterThan(0.01));
-        expect(peak / 48000, closeTo(.5, .045));
+          final pcm = Float32List.sublistView(await samples.readAsBytes());
+          var peak = 0;
+          for (var i = 1; i < pcm.length; i++) {
+            if (pcm[i].abs() > pcm[peak].abs()) {
+              peak = i;
+            }
+          }
+          expect(pcm[peak].abs(), greaterThan(0.01));
+          expect(peak / 48000, closeTo(.5, .045));
 
-        var resolved = 0;
-        final valid = await renderer.validate(
-          r"""
+          var resolved = 0;
+          final valid = await renderer.validate(
+            r"""
           compose({
             config: {width:160,height:160,fps:24,durationFrames:48,
                      sources:{v:{path:"preview.mp4"},unused:{path:"unused.mp4"}}},
@@ -159,30 +132,57 @@ void main() {
             renderAudio(a){ a.addTap(0, {pitchHz:528}); }
           });
         """,
-          allFrames: true,
-          resolveSources: (specs) async {
-            resolved++;
-            expect(specs.keys, ['v']);
-            return {'v': result.file};
-          },
-        );
-        expect(resolved, 1);
-        expect(valid.diagnostics['validated_frame_count'], 48);
-        expect(valid.diagnostics['audio_event_count'], 1);
-      } finally {
-        await dir.delete(recursive: true);
-      }
-    });
-  }
+            allFrames: true,
+            resolveSources: (specs) async {
+              resolved++;
+              expect(specs.keys, ['v']);
+              return {'v': result.file};
+            },
+          );
+          expect(resolved, 1);
+          expect(valid.diagnostics['validated_frame_count'], 48);
+          expect(valid.diagnostics['audio_event_count'], 1);
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      });
+    },
+    semanticsEnabled: false,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
 
-  for (final native in [true, false]) {
-    testWidgets(
-      '${native ? "Native" : "Chunked"} preview preserves CFR holds and absolute tap time',
-      (tester) => checkPreview(tester, native: native),
-      semanticsEnabled: false,
-      timeout: const Timeout(Duration(minutes: 2)),
-    );
-  }
+  test(
+    'a failed later batch aborts encoding without publishing',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_abort_');
+      addTearDown(() => dir.delete(recursive: true));
+      final output = File('${dir.path}/output.mp4');
+      await expectLater(
+        ComposeRenderOrchestrator().renderVideo(
+          source: r"""
+          compose({
+            config:{width:160,height:160,fps:24,durationFrames:3},
+            renderFrame(ctx, f) {
+              if (f === 2) { throw Error('frame failed'); }
+              ctx.clear('#fff');
+            }
+          });
+        """,
+          chunkSize: 2,
+          resolveSources: (_) async => const {},
+          outputFile: output,
+        ),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.code, 'code', 'invalid_script')
+              .having((e) => e.details?['frame'], 'frame', 2),
+        ),
+      );
+      expect(await output.exists(), isFalse);
+      expect(await File('${output.path}.part.mp4').exists(), isFalse);
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
 
   test(
     'native encoding recovers from a failed open and flushes the final silent hold',
@@ -206,22 +206,27 @@ void main() {
         ),
       );
 
-      final runner = _CaptureRunner();
+      final runner = FfmpegRunner();
+      final rendered = <int>[];
       final result = await ComposeRenderOrchestrator(runner: runner)
           .renderVideo(
             source: r"""
           compose({
-            config: {width:160,height:160,fps:24,durationFrames:13},
+            config: {width:3840,height:2160,fps:24,durationFrames:13},
             renderFrame(ctx, f) { ctx.clear(f < 2 ? '#fff' : '#000'); }
           });
         """,
-            chunkSize: 8,
+            onProgress: (stage, _, count, _) {
+              if (stage == 'render') {
+                rendered.add(count);
+              }
+            },
             resolveSources: (_) async => const {},
             outputFile: File('${dir.path}/静音片段.mp4'),
           );
+      // 4K 输出的 13 帧仍在同一规划批次内，静止画面只需绘制一次。
+      expect(rendered, [2, 13]);
       expect(result.hasAudio, isFalse);
-      expect(runner.rawBytes, isEmpty);
-      expect(runner.concatenated, isFalse);
       final output = await runner.execute(
         [
           '-v',

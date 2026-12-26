@@ -90,14 +90,18 @@ class ComposeJsSession {
     }
   }
 
-  /// 批量求值一组帧号对应的 DrawList，避免逐帧 FFI 开销。
-  Future<List<ComposeFramePlan>> evaluateFrames(List<int> frames) async {
+  void _checkOpen() {
     if (_closed) {
       throw const ComposeException(
         'cancelled',
         'Compose JS session is closed.',
       );
     }
+  }
+
+  /// 批量求值一组帧号对应的 DrawList，避免逐帧 FFI 开销。
+  Future<List<ComposeFramePlan>> evaluateFrames(List<int> frames) async {
+    _checkOpen();
     if (frames.isEmpty) {
       return const [];
     }
@@ -111,13 +115,11 @@ class ComposeJsSession {
     }
     var command = 'globalThis.__compose_render_frames(${jsonEncode(frames)})';
     final watch = Stopwatch()..start();
-    for (var attempt = 0; attempt <= 64 * frames.length; attempt++) {
-      if (_closed) {
-        throw const ComposeException(
-          'cancelled',
-          'Compose JS session is closed.',
-        );
-      }
+    // 分别限制两种宿主调用，素材探测不占用排版额度。
+    var remainingProbes = 64 * frames.length;
+    var remainingLayouts = 64 * frames.length;
+    while (true) {
+      _checkOpen();
       final remaining = _limits.batchTimeout - watch.elapsed;
       if (remaining <= Duration.zero) {
         throw const ComposeException(
@@ -131,6 +133,7 @@ class ComposeJsSession {
         remaining,
         stage: 'renderFrame',
       );
+      _checkOpen();
       final values = raw is JsValue_Array ? raw.field0 : [raw];
       if (values.isEmpty || values.first is! JsValue_String) {
         throw const ComposeException(
@@ -151,7 +154,9 @@ class ComposeJsSession {
         final frame = decoded['frame'];
         if (decoded.containsKey('error')) {
           throw ComposeException(
-            'invalid_script',
+            decoded['code'] == 'resource_limit'
+                ? 'resource_limit'
+                : 'invalid_script',
             'Frame $frame: ${decoded['error']}',
             details: {'stage': 'renderFrame', ...decoded},
           );
@@ -162,6 +167,12 @@ class ComposeJsSession {
           if (decoded['request'] == 'source' &&
               args is String &&
               config.sources.containsKey(args)) {
+            if (--remainingProbes < 0) {
+              throw const ComposeException(
+                'resource_limit',
+                'Too many source requests in one batch.',
+              );
+            }
             final load = sourceMetadataLoader;
             if (load == null) {
               throw ComposeException(
@@ -178,6 +189,12 @@ class ComposeJsSession {
               args.length == 2 &&
               args[0] is String &&
               args[1] is Map<String, dynamic>) {
+            if (--remainingLayouts < 0) {
+              throw const ComposeException(
+                'resource_limit',
+                'Too many layout requests in one batch.',
+              );
+            }
             answer = measureComposeText(
               args[0] as String,
               args[1] as Map<String, dynamic>,
@@ -246,10 +263,6 @@ class ComposeJsSession {
       }
       return plans;
     }
-    throw const ComposeException(
-      'resource_limit',
-      'Too many distinct layouts or sources in one batch.',
-    );
   }
 
   static List<num> _typedView(Uint8List bytes, Object? type) {
@@ -281,12 +294,7 @@ class ComposeJsSession {
 
   /// 求值音频编排计划。
   Future<ComposeAudioPlan> evaluateAudio() async {
-    if (_closed) {
-      throw const ComposeException(
-        'cancelled',
-        'Compose JS session is closed.',
-      );
-    }
+    _checkOpen();
     final raw = await _evalWithTimeout(
       _engine,
       'globalThis.__compose_render_audio()',

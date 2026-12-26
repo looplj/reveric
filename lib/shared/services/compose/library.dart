@@ -184,6 +184,8 @@ class ComposeLibrary {
       composeMaxSourceBytes,
     );
     final changes = <({int index, int start, int end, String text})>[];
+    final growth = <({int index, int bytes})>[];
+    var remaining = composeMaxSourceBytes - utf8.encode(base).length;
     for (var i = 0; i < edits.length; i++) {
       final edit = edits[i];
       if (edit is! Map ||
@@ -224,7 +226,29 @@ class ComposeLibrary {
         end: start + old.length,
         text: text,
       ));
+      // 单个替换串的码元数已超限时，无需再分配 UTF-8 缓冲区。
+      final newBytes = text.length > composeMaxSourceBytes
+          ? text.length
+          : utf8.encode(text).length;
+      final delta = newBytes - utf8.encode(old).length;
+      if (delta > 0) {
+        growth.add((index: i, bytes: delta));
+      } else {
+        remaining -= delta;
+      }
     }
+    // 所有缩容已计入可用空间，扩容按请求顺序归因，与源码位置无关。
+    for (final change in growth) {
+      remaining -= change.bytes;
+      if (remaining < 0) {
+        throw ComposeException(
+          'resource_limit',
+          'The patched source exceeds $composeMaxSourceBytes bytes.',
+          details: {'edit_index': change.index},
+        );
+      }
+    }
+
     changes.sort((a, b) => a.start.compareTo(b.start));
     final result = StringBuffer();
     var cursor = 0;
@@ -234,14 +258,6 @@ class ComposeLibrary {
           'invalid_argument',
           'edits[${change.index}] overlaps another edit.',
           details: {'edit_index': change.index, 'reason': 'overlap'},
-        );
-      }
-      if (result.length + change.start - cursor + change.text.length >
-          composeMaxSourceBytes) {
-        throw ComposeException(
-          'resource_limit',
-          'The patched source exceeds $composeMaxSourceBytes bytes.',
-          details: {'edit_index': change.index},
         );
       }
       result

@@ -8,6 +8,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart' show visibleForTesting;
+
 const composeMaxSourceBytes = 256 * 1024;
 const composeMaxDurationFrames = 3600;
 const composeMinFps = 12;
@@ -161,9 +163,13 @@ class ComposeConfig {
 }
 
 class ComposeFramePlan {
+  /// 仅供测试构造可信指令。脚本输入必须经 [ComposeFramePlan.fromJson] 校验。
+  @visibleForTesting
   const ComposeFramePlan({required this.frame, required this.ops});
 
   final int frame;
+
+  /// 计划生成后，调用方须将指令及其数值缓冲区视为只读。
   final List<Map<String, dynamic>> ops;
 
   factory ComposeFramePlan.fromJson(int frame, Object? raw) {
@@ -341,6 +347,10 @@ double _optDouble(Object? value, double fallback) {
 String? _invalidPath(Object? value) {
   if (value is num) {
     return value.isFinite ? null : '';
+  }
+  if (value is List<int>) {
+    // 整数天然有限，颜色数量与顶点索引范围由各绘制指令校验。
+    return null;
   }
   if (value is List) {
     for (var i = 0; i < value.length; i++) {

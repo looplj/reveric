@@ -87,7 +87,7 @@ class ComposeCanvasRenderer {
     _shadersLoaded = true;
   }
 
-  /// 渲染一帧并输出原始 RGBA 字节（视频分块流式编码）或 PNG 字节（抽帧拼图）。
+  /// 渲染一帧并输出原始 RGBA 字节（视频流式编码）或 PNG 字节（抽帧拼图）。
   Future<Uint8List> renderFrame(
     ComposeFramePlan plan, {
     required int width,
@@ -142,7 +142,12 @@ class ComposeCanvasRenderer {
   }) async {
     final sx = outW / width;
     final sy = outH / height;
-    final logicalBounds = ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+    final logicalBounds = ui.Rect.fromLTWH(
+      0,
+      0,
+      width.toDouble(),
+      height.toDouble(),
+    );
 
     final tempImages = <ui.Image>[];
     final rootRecorder = ui.PictureRecorder();
@@ -543,12 +548,14 @@ class ComposeCanvasRenderer {
     if (shaderName == 'proceduralBg') {
       final shader = _proceduralBg!.fragmentShader();
       try {
-        final base = _parseColorRgb(
-          params['base'],
-          const [8 / 255, 9 / 255, 12 / 255],
-        );
-        final rawGlows =
-            params['glows'] is List ? (params['glows'] as List) : const [];
+        final base = _parseColorRgb(params['base'], const [
+          8 / 255,
+          9 / 255,
+          12 / 255,
+        ]);
+        final rawGlows = params['glows'] is List
+            ? (params['glows'] as List)
+            : const [];
         List<double> glowParams(int index, List<double> fallback) {
           if (index >= rawGlows.length || rawGlows[index] is! Map) {
             return fallback;
@@ -605,18 +612,21 @@ class ComposeCanvasRenderer {
       if (strength <= 0.001 && cut <= 0.001) {
         return;
       }
-      final haloColor = _parseColorRgb(
-        params['haloColor'],
-        const [65 / 255, 151 / 255, 255 / 255],
-      );
-      final coreColor = _parseColorRgb(
-        params['coreColor'],
-        const [250 / 255, 245 / 255, 234 / 255],
-      );
-      final flashColor = _parseColorRgb(
-        params['flashColor'],
-        const [213 / 255, 227 / 255, 245 / 255],
-      );
+      final haloColor = _parseColorRgb(params['haloColor'], const [
+        65 / 255,
+        151 / 255,
+        255 / 255,
+      ]);
+      final coreColor = _parseColorRgb(params['coreColor'], const [
+        250 / 255,
+        245 / 255,
+        234 / 255,
+      ]);
+      final flashColor = _parseColorRgb(params['flashColor'], const [
+        213 / 255,
+        227 / 255,
+        245 / 255,
+      ]);
       final shader = _beamGlint!.fragmentShader();
       try {
         shader.getUniformVec2('uSize').set(drawRect.width, drawRect.height);
@@ -625,21 +635,15 @@ class ComposeCanvasRenderer {
         shader.getUniformFloat('uCenterY').set(_num(params['centerY'], 0.492));
         shader.getUniformFloat('uStrength').set(strength);
         shader.getUniformFloat('uCut').set(cut);
-        shader.getUniformVec3('uHaloColor').set(
-          haloColor[0],
-          haloColor[1],
-          haloColor[2],
-        );
-        shader.getUniformVec3('uCoreColor').set(
-          coreColor[0],
-          coreColor[1],
-          coreColor[2],
-        );
-        shader.getUniformVec3('uFlashColor').set(
-          flashColor[0],
-          flashColor[1],
-          flashColor[2],
-        );
+        shader
+            .getUniformVec3('uHaloColor')
+            .set(haloColor[0], haloColor[1], haloColor[2]);
+        shader
+            .getUniformVec3('uCoreColor')
+            .set(coreColor[0], coreColor[1], coreColor[2]);
+        shader
+            .getUniformVec3('uFlashColor')
+            .set(flashColor[0], flashColor[1], flashColor[2]);
         canvas.drawRect(
           drawRect,
           ui.Paint()
@@ -688,7 +692,8 @@ class ComposeCanvasRenderer {
     if (dst == null || dst.width <= 0.5 || dst.height <= 0.5) {
       return;
     }
-    final rawSrc = _readRect(op['srcRect']) ??
+    final rawSrc =
+        _readRect(op['srcRect']) ??
         ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
     final src = ui.Rect.fromLTWH(
       rawSrc.left.clamp(0.0, image.width.toDouble()),
@@ -732,7 +737,8 @@ class ComposeCanvasRenderer {
       final bw = _num(border['width'], 1);
       if (bw > 0) {
         final borderColor = _parseColor(border['color'], 0xFFFFFFFF);
-        final effAlpha = ((borderColor.a * opacity).clamp(0.0, 1.0) * 255).round();
+        final effAlpha = ((borderColor.a * opacity).clamp(0.0, 1.0) * 255)
+            .round();
         final paint = ui.Paint()
           ..style = ui.PaintingStyle.stroke
           ..strokeWidth = bw
@@ -768,7 +774,8 @@ class ComposeCanvasRenderer {
     if (needsLayerForBlur) {
       canvas.saveLayer(
         dst.inflate(blur * 3),
-        ui.Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        ui.Paint()
+          ..imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
       );
     }
 
@@ -984,18 +991,17 @@ class ComposeCanvasRenderer {
     ui.Rect drawRect,
   ) {
     // FlutterFragCoord 使用画布局部坐标。源纹理按像素归一化，目标矩形随画布变换。
-    shader.getUniformVec4('uDstRect').set(
-      drawRect.left,
-      drawRect.top,
-      drawRect.width,
-      drawRect.height,
-    );
-    shader.getUniformVec4('uSrcRect').set(
-      src.left / image.width,
-      src.top / image.height,
-      src.width / image.width,
-      src.height / image.height,
-    );
+    shader
+        .getUniformVec4('uDstRect')
+        .set(drawRect.left, drawRect.top, drawRect.width, drawRect.height);
+    shader
+        .getUniformVec4('uSrcRect')
+        .set(
+          src.left / image.width,
+          src.top / image.height,
+          src.width / image.width,
+          src.height / image.height,
+        );
   }
 
   // 两种渲染后端共用参数解析，保持颜色与默认值一致。
@@ -1102,11 +1108,9 @@ class ComposeCanvasRenderer {
       shader.getUniformFloat('uFlashBeta').set(values.flashBeta);
       shader.getUniformFloat('uStreakStrength').set(values.streakStrength);
       shader.getUniformFloat('uStreakOffset').set(values.streakOffset);
-      shader.getUniformVec3('uStreakColor').set(
-        streakCol[0],
-        streakCol[1],
-        streakCol[2],
-      );
+      shader
+          .getUniformVec3('uStreakColor')
+          .set(streakCol[0], streakCol[1], streakCol[2]);
       shader.getUniformFloat('uOpacity').set(opacity);
       shader.setImageSampler(0, image);
       canvas.drawRect(
@@ -1167,9 +1171,9 @@ class ComposeCanvasRenderer {
       shader.getUniformVec2('uCenter').set(center[0], center[1]);
       shader.getUniformFloat('uMode').set(isWave ? 1.0 : 0.0);
       shader.getUniformFloat('uRadius').set(_num(dp['radius'], 0.25));
-      shader.getUniformFloat('uWidth').set(
-        _num(dp['width'], isWave ? 16.0 : 0.08),
-      );
+      shader
+          .getUniformFloat('uWidth')
+          .set(_num(dp['width'], isWave ? 16.0 : 0.08));
       shader.getUniformFloat('uStrength').set(_num(dp['strength'], 0.04));
       shader.getUniformFloat('uPhase').set(_num(dp['phase'], 0.0));
       shader.getUniformFloat('uOpacity').set(opacity);
@@ -1256,11 +1260,9 @@ class ComposeCanvasRenderer {
     try {
       final keyColor = _parseColorRgb(ck['keyColor'], const [0.0, 1.0, 0.0]);
       _setCommonRectUniforms(shader, image, src, drawRect);
-      shader.getUniformVec3('uKeyColor').set(
-        keyColor[0],
-        keyColor[1],
-        keyColor[2],
-      );
+      shader
+          .getUniformVec3('uKeyColor')
+          .set(keyColor[0], keyColor[1], keyColor[2]);
       shader.getUniformFloat('uSimilarity').set(_num(ck['similarity'], 0.25));
       shader.getUniformFloat('uSmoothness').set(_num(ck['smoothness'], 0.1));
       shader.getUniformFloat('uSpill').set(_num(ck['spill'], 0.4));
@@ -1374,7 +1376,11 @@ class ComposeCanvasRenderer {
     if (paint == null) {
       return;
     }
-    final shadow = _buildShadow(op, stroke: true, strokeWidth: paint.strokeWidth);
+    final shadow = _buildShadow(
+      op,
+      stroke: true,
+      strokeWidth: paint.strokeWidth,
+    );
     if (shadow != null) {
       canvas.drawLine(p1 + shadow.offset, p2 + shadow.offset, shadow.paint);
     }
@@ -1603,25 +1609,12 @@ class ComposeCanvasRenderer {
     final colors = _batchColors(op['colors'], vertexCount, opacity: opacity);
     Uint16List? indices;
     final rawIndices = op['indices'];
-    if (rawIndices is List && rawIndices.isNotEmpty) {
-      indices = rawIndices is Uint16List
-          ? rawIndices
-          : Uint16List(rawIndices.length);
+    if (rawIndices is Uint16List) {
+      indices = rawIndices.isEmpty ? null : rawIndices;
+    } else if (rawIndices is List && rawIndices.isNotEmpty) {
+      indices = Uint16List(rawIndices.length);
       for (var i = 0; i < rawIndices.length; i++) {
-        final index = rawIndices[i];
-        if (index is! num ||
-            index < 0 ||
-            index >= vertexCount ||
-            index != index.truncate()) {
-          throw ComposeException(
-            'invalid_script',
-            'Invalid vertex index at indices[$i].',
-            details: {'field': 'indices[$i]'},
-          );
-        }
-        if (rawIndices is! Uint16List) {
-          indices[i] = index.toInt();
-        }
+        indices[i] = (rawIndices[i] as num).toInt();
       }
     }
     final mode = switch (op['mode']) {
@@ -1884,8 +1877,8 @@ class ComposeCanvasRenderer {
     if (opacity <= 0.0005) {
       return null;
     }
-    final isStroke = op['style'] == 'stroke' ||
-        (op['style'] == null && defaultStroke);
+    final isStroke =
+        op['style'] == 'stroke' || (op['style'] == null && defaultStroke);
     final color = _parseColor(op['color'], 0xFFFFFFFF);
     final paint = ui.Paint()
       ..isAntiAlias = true

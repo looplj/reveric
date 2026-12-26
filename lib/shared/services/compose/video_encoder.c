@@ -113,7 +113,6 @@ static int setup_video(VideoEncoder *video, const char *path, int width,
     CHECK(av_opt_set_int(codec->priv_data, "allow_sw", 1, 0));
     CHECK(av_opt_set_int(codec->priv_data, "realtime", 0, 0));
   } else {
-    // 沿用分块路径的 preset 和 CRF，按源帧时间戳排空延迟包。
     CHECK(av_opt_set(codec->priv_data, "preset", "veryfast", 0));
     CHECK(av_opt_set_double(codec->priv_data, "crf", crf, 0));
   }

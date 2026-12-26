@@ -538,6 +538,7 @@ const String composeJsPrelude = r'''
 
   // Layout and metadata requests suspend the current frame only. The host
   // answers from the declared sources or Flutter's paragraph engine.
+  var maxTextLayouts = 64;
   var sourceInfo = new Map(), textLayouts = new Map();
   var pause = {}, pending = null;
   var staticGroups = new Map();
@@ -550,8 +551,13 @@ const String composeJsPrelude = r'''
     if (typeof text !== 'string') { invalid('layoutText.text', 'expected a string'); }
     var args = [text, opts || {}];
     var key = safeStringify(args);
-    if (!textLayouts.has(key)) { request('layout', key, args); }
+    // Keep this frame's working set across retries, even for cached groups.
+    batch.layoutKeys.add(key);
+    if (batch.layoutKeys.size > maxTextLayouts) { throw pause; }
     var layout = textLayouts.get(key);
+    if (!layout) { request('layout', key, args); }
+    textLayouts.delete(key);
+    textLayouts.set(key, layout);
     return Object.assign({}, layout, {
       caretAt: function (i) {
         if (!Number.isInteger(i) || i < 0 || i > text.length) {
@@ -1454,13 +1460,13 @@ const String composeJsPrelude = r'''
   global.__compose_render_frames = function (frames, answer) {
     if (!registered) { throw new Error('Script did not call compose().'); }
     if (frames) {
-      batch = { frames: frames, out: [], buffers: [] };
+      batch = { frames: frames, out: [], buffers: [], layoutKeys: new Set() };
     } else {
       if (!batch || !pending) { throw new Error('No pending frame'); }
       if (pending.kind === 'source') {
         sourceInfo.set(pending.key, answer);
       } else {
-        if (textLayouts.size >= 64) { textLayouts.delete(textLayouts.keys().next().value); }
+        if (textLayouts.size >= maxTextLayouts) { textLayouts.delete(textLayouts.keys().next().value); }
         textLayouts.set(pending.key, answer);
       }
     }
@@ -1474,10 +1480,16 @@ const String composeJsPrelude = r'''
         if (result && typeof result.then === 'function') {
           invalid('renderFrame', 'expected a synchronous frame callback');
         }
-        if (pending) { throw pause; }
+        if (pending || batch.layoutKeys.size > maxTextLayouts) { throw pause; }
         packOps(ctx._ops, batch.buffers);
         batch.out.push({ frame: f, ops: ctx._ops });
+        batch.layoutKeys.clear();
       } catch (e) {
+        if (batch.layoutKeys.size > maxTextLayouts) {
+          batch = null;
+          return safeStringify({ code: 'resource_limit', frame: f, field: 'layoutText',
+            error: 'Expected at most ' + maxTextLayouts + ' distinct text layouts per frame.' });
+        }
         if (e === pause && pending) {
           return safeStringify({ request: pending.kind, args: pending.args, frame: f });
         }

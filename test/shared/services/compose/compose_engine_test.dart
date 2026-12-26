@@ -35,54 +35,62 @@ void main() {
   });
 
   group('composeSpec', () {
-    test('returns core and topic documentation including stdlib and rejects unknown topic', () {
-      final core = composeSpec(null);
-      expect(core['ok'], isTrue);
-      expect(core['topic'], 'core');
-      expect((core['spec'] as String), contains('compose({'));
+    test(
+      'returns core and topic documentation including stdlib and rejects unknown topic',
+      () {
+        final core = composeSpec(null);
+        expect(core['ok'], isTrue);
+        expect(core['topic'], 'core');
+        expect((core['spec'] as String), contains('compose({'));
 
-      for (final topic in const [
-        'drawing',
-        'stdlib',
-        'motion',
-        'shaders',
-        'audio',
-        'examples',
-      ]) {
-        final doc = composeSpec(topic);
-        expect(doc['ok'], isTrue);
-        expect((doc['spec'] as String).isNotEmpty, isTrue);
-      }
+        for (final topic in const [
+          'drawing',
+          'stdlib',
+          'motion',
+          'shaders',
+          'audio',
+          'examples',
+        ]) {
+          final doc = composeSpec(topic);
+          expect(doc['ok'], isTrue);
+          expect((doc['spec'] as String).isNotEmpty, isTrue);
+        }
 
-      expect(() => composeSpec('nonexistent'), throwsFormatException);
-    });
+        expect(() => composeSpec('nonexistent'), throwsFormatException);
+      },
+    );
   });
 
   group('SVG path parser & trimComposePath', () {
     test('parses SVG path commands and trims path length proportionally', () {
       final linePath = parseComposePath('M 0 0 L 100 0 l 0 100 H 0 Z');
-      final fullLen = linePath
-          .computeMetrics()
-          .fold<double>(0, (sum, m) => sum + m.length);
+      final fullLen = linePath.computeMetrics().fold<double>(
+        0,
+        (sum, m) => sum + m.length,
+      );
       expect(fullLen, closeTo(400.0, 0.5));
 
       final halfPath = trimComposePath(linePath, 0.0, 0.5);
-      final halfLen = halfPath
-          .computeMetrics()
-          .fold<double>(0, (sum, m) => sum + m.length);
+      final halfLen = halfPath.computeMetrics().fold<double>(
+        0,
+        (sum, m) => sum + m.length,
+      );
       expect(halfLen, closeTo(200.0, 1.0));
 
       final arcPath = parseComposePath('M 100,0 A 100,100 0 1 1 100,200');
-      final arcLen = arcPath
-          .computeMetrics()
-          .fold<double>(0, (sum, m) => sum + m.length);
+      final arcLen = arcPath.computeMetrics().fold<double>(
+        0,
+        (sum, m) => sum + m.length,
+      );
       expect(arcLen, closeTo(math.pi * 100, 2.0));
     });
   });
 
   group('ComposeJsSession — Layer 1 primitives & Layer 2 stdlib', () {
-    test('evaluates splines, Layer 1 ops, std.* components, Sequence, spring and audio', () async {
-      const script = r'''
+    test(
+      'evaluates splines, Layer 1 ops, std.* components, Sequence, spring and audio',
+      () async {
+        const script = r'''
         const cam = pchip([[0, 100], [10, 200], [20, 200], [30, 50]]);
         const speed = hermiteSpline([[0, 0, 1], [10, 15, 2]]);
         const smooth = cubicSpline([[0, 10], [5, 20], [10, 15]]);
@@ -153,74 +161,80 @@ void main() {
         });
       ''';
 
-      final session = await ComposeJsSession.open(script);
-      try {
-        expect(session.config.width, 1080);
-        expect(session.config.height, 1920);
-        expect(session.config.fps, 48);
-        expect(session.config.durationFrames, 48);
-        expect(session.config.sources['film']?.path, 'film.mp4');
+        final session = await ComposeJsSession.open(script);
+        try {
+          expect(session.config.width, 1080);
+          expect(session.config.height, 1920);
+          expect(session.config.fps, 48);
+          expect(session.config.durationFrames, 48);
+          expect(session.config.sources['film']?.path, 'film.mp4');
 
-        final plans = await session.evaluateFrames([0, 5, 10]);
-        expect(plans.length, 3);
+          final plans = await session.evaluateFrames([0, 5, 10]);
+          expect(plans.length, 3);
 
-        // Frame 0 is outside Sequence(5, 20): only ambientBg (drawShader), drawVideo, rich drawText, saveLayer/drawVertices/restore
-        expect(plans[0].ops.map((o) => o['op']), [
-          'drawShader',
-          'drawVideo',
-          'drawText',
-          'saveLayer',
-          'drawVertices',
-          'restore',
-        ]);
+          // Frame 0 is outside Sequence(5, 20): only ambientBg (drawShader), drawVideo, rich drawText, saveLayer/drawVertices/restore
+          expect(plans[0].ops.map((o) => o['op']), [
+            'drawShader',
+            'drawVideo',
+            'drawText',
+            'saveLayer',
+            'drawVertices',
+            'restore',
+          ]);
 
-        // Frame 10 is inside Sequence(5, 20): std.* expands purely to Layer 1 ops (clipPath, drawText, drawShader, drawParticles, drawPath, transform, etc.)
-        final ops10 = plans[2].ops.map((o) => o['op']).toSet();
-        expect(ops10, containsAll([
-          'drawShader',
-          'drawVideo',
-          'scale',
-          'translate',
-          'clipPath',
-          'drawText',
-          'drawParticles',
-          'drawPath',
-          'transform',
-          'drawRRect',
-          'clipRect',
-          'saveLayer',
-          'drawVertices',
-        ]));
-        final sparks = plans[2].ops.singleWhere(
-          (o) => o['op'] == 'drawParticles',
-        );
-        expect(sparks['kind'], 'line');
-        expect(sparks['stride'], 8);
-        expect(sparks['items'], isA<Float32List>());
-        expect(plans[0].ops.first['shader'], 'proceduralBg');
-        expect(plans[2].ops.map((o) => o['shader']), contains('beamGlint'));
+          // Frame 10 is inside Sequence(5, 20): std.* expands purely to Layer 1 ops (clipPath, drawText, drawShader, drawParticles, drawPath, transform, etc.)
+          final ops10 = plans[2].ops.map((o) => o['op']).toSet();
+          expect(
+            ops10,
+            containsAll([
+              'drawShader',
+              'drawVideo',
+              'scale',
+              'translate',
+              'clipPath',
+              'drawText',
+              'drawParticles',
+              'drawPath',
+              'transform',
+              'drawRRect',
+              'clipRect',
+              'saveLayer',
+              'drawVertices',
+            ]),
+          );
+          final sparks = plans[2].ops.singleWhere(
+            (o) => o['op'] == 'drawParticles',
+          );
+          expect(sparks['kind'], 'line');
+          expect(sparks['stride'], 8);
+          expect(sparks['items'], isA<Float32List>());
+          expect(plans[0].ops.first['shader'], 'proceduralBg');
+          expect(plans[2].ops.map((o) => o['shader']), contains('beamGlint'));
 
-        // Monotone PCHIP flat plateau stays bounded
-        final src0 = plans[0].ops[1]['srcRect'] as List;
-        final src10 = plans[2].ops[1]['srcRect'] as List;
-        expect((src0[0] as num).toDouble(), closeTo(100, 1e-6));
-        expect((src10[0] as num).toDouble(), closeTo(200, 1e-6));
+          // Monotone PCHIP flat plateau stays bounded
+          final src0 = plans[0].ops[1]['srcRect'] as List;
+          final src10 = plans[2].ops[1]['srcRect'] as List;
+          expect((src0[0] as num).toDouble(), closeTo(100, 1e-6));
+          expect((src10[0] as num).toDouble(), closeTo(200, 1e-6));
 
-        final requests = collectFrameMediaRequests(plans);
-        expect(requests.keys, ['film']);
-        expect(requests['film']!.length, 3);
+          final requests = collectFrameMediaRequests(plans);
+          expect(requests.keys, ['film']);
+          expect(requests['film']!.length, 3);
 
-        final audio = await session.evaluateAudio();
-        expect(audio.events.length, 2);
-        expect(audio.limiterDrive, closeTo(1.2, 1e-6));
-        expect(audio.limiterCeiling, closeTo(0.95, 1e-6));
-      } finally {
-        await session.close();
-      }
-    });
+          final audio = await session.evaluateAudio();
+          expect(audio.events.length, 2);
+          expect(audio.limiterDrive, closeTo(1.2, 1e-6));
+          expect(audio.limiterCeiling, closeTo(0.95, 1e-6));
+        } finally {
+          await session.close();
+        }
+      },
+    );
 
-    test('spring physics and interpolate helpers behave deterministically across damping regimes', () async {
-      const script = r'''
+    test(
+      'spring physics and interpolate helpers behave deterministically across damping regimes',
+      () async {
+        const script = r'''
         compose({
           config: { width: 320, height: 320, fps: 48, durationFrames: 96 },
           renderFrame(ctx, frame) {
@@ -232,23 +246,27 @@ void main() {
           },
         });
       ''';
-      final session = await ComposeJsSession.open(script);
-      try {
-        final plans = await session.evaluateFrames([0, 15, 95]);
-        final r0 = plans[0].ops.first['rect'] as List;
-        final r15 = plans[1].ops.first['rect'] as List;
-        final r95 = plans[2].ops.first['rect'] as List;
-        expect((r0[0] as num).toDouble(), closeTo(0, 1e-6));
-        expect((r95[0] as num).toDouble(), closeTo(100, 1.0));
-        expect((r95[1] as num).toDouble(), closeTo(100, 1.0));
-        expect((r95[2] as num).toDouble(), closeTo(100, 5.0));
-        expect((r0[3] as num).toDouble(), closeTo(1, 1e-6)); // clamped at 0 -> max(1, 0)
-        expect((r15[3] as num).toDouble(), greaterThan(50));
-        expect((r95[3] as num).toDouble(), closeTo(200, 1e-6));
-      } finally {
-        await session.close();
-      }
-    });
+        final session = await ComposeJsSession.open(script);
+        try {
+          final plans = await session.evaluateFrames([0, 15, 95]);
+          final r0 = plans[0].ops.first['rect'] as List;
+          final r15 = plans[1].ops.first['rect'] as List;
+          final r95 = plans[2].ops.first['rect'] as List;
+          expect((r0[0] as num).toDouble(), closeTo(0, 1e-6));
+          expect((r95[0] as num).toDouble(), closeTo(100, 1.0));
+          expect((r95[1] as num).toDouble(), closeTo(100, 1.0));
+          expect((r95[2] as num).toDouble(), closeTo(100, 5.0));
+          expect(
+            (r0[3] as num).toDouble(),
+            closeTo(1, 1e-6),
+          ); // clamped at 0 -> max(1, 0)
+          expect((r15[3] as num).toDouble(), greaterThan(50));
+          expect((r95[3] as num).toDouble(), closeTo(200, 1e-6));
+        } finally {
+          await session.close();
+        }
+      },
+    );
 
     test(
       'measures once per style and uses declared source geometry with group transforms',
@@ -323,6 +341,62 @@ void main() {
       },
     );
 
+    test('64 layouts leave room for metadata and retain a hot title', () async {
+      final session = await ComposeJsSession.open(r"""
+        let attempts = 0;
+        compose({
+          config:{width:320,height:320,fps:24,durationFrames:2,
+            sources:{img:{path:'still.png'}}},
+          renderFrame(c,f){
+            if (f === 1) { attempts++; }
+            const title = c.layoutText('title');
+            if (f === 0) {
+              for (let i = 1; i < 64; i++) { c.layoutText(String(i)); }
+              c.translate(c.source('img').width, c.layoutText('title').width);
+            } else {
+              c.layoutText('new');
+              c.translate(attempts, title.width);
+            }
+          }
+        });
+      """);
+      addTearDown(session.close);
+      session.sourceMetadataLoader = (_) async => {'width': 160, 'height': 80};
+      final first = (await session.evaluateFrames([0])).single.ops.single;
+      expect(first['dx'], 160);
+      final second = (await session.evaluateFrames([1])).single.ops.single;
+      // 新排版触发一次重启。标题虽最早加入缓存，但命中后应保留。
+      expect(second['dx'], 2);
+      expect(second['dy'], first['dy']);
+    });
+
+    test('layout limit spans frame restarts and reports the frame', () async {
+      final session = await ComposeJsSession.open(r"""
+        compose({
+          config:{width:320,height:320,fps:24,durationFrames:3},
+          renderFrame(c,f){
+            if (f === 1) {
+              c.cached('title', () => c.drawText('title', {x:c.layoutText('title').width}));
+              for (let i = 0; i < 64; i++) { c.layoutText(String(i)); }
+            }
+            c.translate(f, c.layoutText('0').width);
+          }
+        });
+      """);
+      addTearDown(session.close);
+      await expectLater(
+        session.evaluateFrames([0, 1, 2]),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.code, 'code', 'resource_limit')
+              .having((e) => e.details?['frame'], 'frame', 1)
+              .having((e) => e.details?['field'], 'field', 'layoutText'),
+        ),
+      );
+      final last = (await session.evaluateFrames([2])).single.ops.single;
+      expect(last['dx'], 2);
+    });
+
     test('text cursor and karaoke clip follow native layout', () async {
       final session = await ComposeJsSession.open(r"""
         compose({
@@ -364,7 +438,8 @@ void main() {
             c.drawParticles({items:points,stride:3});
             c.drawAtlas('icon',{rects:new Float32Array([0,0,10,10]),
               transforms:new Float64Array([1,0,10,20]),colors:new Uint32Array([0xff00aa00])});
-            c.drawVertices({positions:points,indices:new Uint16Array([0,1,2])});
+            c.drawVertices({positions:points,indices:new Uint16Array([0,1,2]),
+              colors:new Uint32Array([0xff0000ff,0xff00ff00,0xffff0000])});
             c.drawParticles({items:new Float32Array(4096*3),stride:3});
           }
         });
@@ -380,6 +455,8 @@ void main() {
           expect(p.ops[1]['colors'], [0xff00aa00]);
           expect(p.ops[1]['transforms'], isA<Float64List>());
           expect(p.ops[2]['indices'], isA<Uint16List>());
+          expect(p.ops[2]['colors'], isA<Uint32List>());
+          expect(p.ops[2]['colors'][2], 0xffff0000);
           expect(p.ops.last['stride'], 3);
           expect(p.ops.last['items'].length, 4096 * 3);
         }
@@ -400,6 +477,7 @@ void main() {
             if(f===885){c.drawParticles({items:new Float32Array(5),stride:3});}
             if(f===886){c.drawParticles({items:new Float32Array(3),stride:0});}
             if(f===887){c.drawParticles({items:new Float32Array(4097*3),stride:3});}
+            if(f===888){c.drawVertices({positions:[0,0,2,0,0,2],colors:new Uint32Array(2)});}
             std.splitTitle(c,'Title',{shadowStrength:.75,shadowColor:'#04060b'});
           }});
       """);
@@ -413,6 +491,7 @@ void main() {
           (885, 'items'),
           (886, 'stride'),
           (887, 'items'),
+          (888, 'colors'),
         ]) {
           await expectLater(
             session.evaluateFrames([1, frame, 899]),
@@ -456,8 +535,10 @@ void main() {
       });
     }
 
-    test('source cover follows normalized focus; contain keeps the whole image', () async {
-      final session = await ComposeJsSession.open(r"""
+    test(
+      'source cover follows normalized focus; contain keeps the whole image',
+      () async {
+        final session = await ComposeJsSession.open(r"""
         compose({
           config:{width:320,height:320,fps:24,durationFrames:2,
             sources:{img:{path:"still.png"}}},
@@ -470,29 +551,42 @@ void main() {
           }
         });
       """);
-      addTearDown(session.close);
-      session.sourceMetadataLoader = (_) async => {
-        'width': 320, 'height': 160, 'duration': 0, 'isImage': true, 'fps': 1,
-      };
-      final ops = (await session.evaluateFrames([0])).single.ops;
-      final images = ops.where((op) => op['op'] == 'drawImage');
-      expect(images.first['srcRect'], [160, 0, 160, 160]);
-      expect(images.last['dstRect'], [0, 25, 100, 50]);
-      expect(ops.last['op'], 'restore');
-    });
+        addTearDown(session.close);
+        session.sourceMetadataLoader = (_) async => {
+          'width': 320,
+          'height': 160,
+          'duration': 0,
+          'isImage': true,
+          'fps': 1,
+        };
+        final ops = (await session.evaluateFrames([0])).single.ops;
+        final images = ops.where((op) => op['op'] == 'drawImage');
+        expect(images.first['srcRect'], [160, 0, 160, 160]);
+        expect(images.last['dstRect'], [0, 25, 100, 50]);
+        expect(ops.last['op'], 'restore');
+      },
+    );
 
-    test('rejects invalid dimensions, non-finite numbers and unknown ops', () async {
-      await expectLater(
-        ComposeJsSession.open('''
+    test(
+      'rejects invalid dimensions, non-finite numbers and unknown ops',
+      () async {
+        await expectLater(
+          ComposeJsSession.open('''
           compose({
             config: { width: 1081, height: 1920, fps: 48, durationFrames: 10 },
             renderFrame(ctx) {},
           });
         '''),
-        throwsA(isA<ComposeException>().having((e) => e.code, 'code', 'invalid_script')),
-      );
+          throwsA(
+            isA<ComposeException>().having(
+              (e) => e.code,
+              'code',
+              'invalid_script',
+            ),
+          ),
+        );
 
-      final nanSession = await ComposeJsSession.open('''
+        final nanSession = await ComposeJsSession.open('''
         compose({
           config: { width: 320, height: 320, fps: 24, durationFrames: 10 },
           renderFrame(ctx) {
@@ -500,15 +594,16 @@ void main() {
           },
         });
       ''');
-      try {
-        await expectLater(
-          nanSession.evaluateFrames([0]),
-          throwsA(isA<ComposeException>()),
-        );
-      } finally {
-        await nanSession.close();
-      }
-    });
+        try {
+          await expectLater(
+            nanSession.evaluateFrames([0]),
+            throwsA(isA<ComposeException>()),
+          );
+        } finally {
+          await nanSession.close();
+        }
+      },
+    );
   });
 
   group('ComposeLibrary', () {
@@ -527,7 +622,8 @@ void main() {
           composeId: null,
           expectedRevision: null,
           name: 'Intro Edit',
-          source: 'compose({config:{width:1080,height:1920,fps:48,durationFrames:120},renderFrame(){}});',
+          source:
+              'compose({config:{width:1080,height:1920,fps:48,durationFrames:120},renderFrame(){}});',
           config: cfg,
           diagnostics: const {'first_frame_ops': 0},
         );
@@ -538,7 +634,8 @@ void main() {
           composeId: id,
           expectedRevision: 1,
           name: 'Intro Edit v2',
-          source: 'compose({config:{width:1080,height:1920,fps:48,durationFrames:120},renderFrame(c){c.clear("#000");}});',
+          source:
+              'compose({config:{width:1080,height:1920,fps:48,durationFrames:120},renderFrame(c){c.clear("#000");}});',
           config: cfg,
           diagnostics: const {'first_frame_ops': 1},
         );
@@ -553,7 +650,9 @@ void main() {
             config: cfg,
             diagnostics: const {},
           ),
-          throwsA(isA<ComposeException>().having((e) => e.code, 'code', 'conflict')),
+          throwsA(
+            isA<ComposeException>().having((e) => e.code, 'code', 'conflict'),
+          ),
         );
 
         final listed = await lib.list();
@@ -570,47 +669,62 @@ void main() {
   });
 
   group('ComposeAudioMixer (pure Dart SFX & crossfade)', () {
-    test('synthesizes tap, sweep, subImpact, sparkle with limiter and cut', () async {
-      final tempDir = await Directory.systemTemp.createTemp('compose_audio_test_');
-      try {
-        final mixer = ComposeAudioMixer(
-          runner: FfmpegRunner(),
-          sources: const {},
-          tempDir: tempDir,
+    test(
+      'synthesizes tap, sweep, subImpact, sparkle with limiter and cut',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'compose_audio_test_',
         );
-        const plan = ComposeAudioPlan(
-          events: [
-            {'kind': 'tap', 'atSec': 0.05, 'gain': 0.25, 'pitchHz': 500},
-            {'kind': 'sweep', 'atSec': 0.15, 'durationSec': 0.25, 'gain': 0.12},
-            {'kind': 'subImpact', 'atSec': 0.4, 'gain': 0.4, 'freqHz': 54},
-            {'kind': 'sparkle', 'atSec': 0.55, 'durationSec': 0.05, 'gain': 0.1},
-          ],
-          limiterDrive: 1.23,
-          limiterCeiling: 0.948,
-        );
-        final out = await mixer.render(
-          plan,
-          durationSec: 1.0,
-          cancellation: MediaCancellation(),
-        );
-        expect(out, isNotNull);
-        final bytes = await out!.readAsBytes();
-        expect(bytes.length, composeAudioSampleRate * 2 * 4);
-        final view = ByteData.sublistView(bytes);
-        var maxAbs = 0.0;
-        for (var i = 0; i < composeAudioSampleRate * 2; i++) {
-          final v = view.getFloat32(i * 4, Endian.little);
-          expect(v.isFinite, isTrue);
-          if (v.abs() > maxAbs) {
-            maxAbs = v.abs();
+        try {
+          final mixer = ComposeAudioMixer(
+            runner: FfmpegRunner(),
+            sources: const {},
+            tempDir: tempDir,
+          );
+          const plan = ComposeAudioPlan(
+            events: [
+              {'kind': 'tap', 'atSec': 0.05, 'gain': 0.25, 'pitchHz': 500},
+              {
+                'kind': 'sweep',
+                'atSec': 0.15,
+                'durationSec': 0.25,
+                'gain': 0.12,
+              },
+              {'kind': 'subImpact', 'atSec': 0.4, 'gain': 0.4, 'freqHz': 54},
+              {
+                'kind': 'sparkle',
+                'atSec': 0.55,
+                'durationSec': 0.05,
+                'gain': 0.1,
+              },
+            ],
+            limiterDrive: 1.23,
+            limiterCeiling: 0.948,
+          );
+          final out = await mixer.render(
+            plan,
+            durationSec: 1.0,
+            cancellation: MediaCancellation(),
+          );
+          expect(out, isNotNull);
+          final bytes = await out!.readAsBytes();
+          expect(bytes.length, composeAudioSampleRate * 2 * 4);
+          final view = ByteData.sublistView(bytes);
+          var maxAbs = 0.0;
+          for (var i = 0; i < composeAudioSampleRate * 2; i++) {
+            final v = view.getFloat32(i * 4, Endian.little);
+            expect(v.isFinite, isTrue);
+            if (v.abs() > maxAbs) {
+              maxAbs = v.abs();
+            }
           }
+          expect(maxAbs, greaterThan(0.15));
+          expect(maxAbs, lessThanOrEqualTo(0.95));
+        } finally {
+          await tempDir.delete(recursive: true);
         }
-        expect(maxAbs, greaterThan(0.15));
-        expect(maxAbs, lessThanOrEqualTo(0.95));
-      } finally {
-        await tempDir.delete(recursive: true);
-      }
-    });
+      },
+    );
   });
 
   group('InspectionAudio beat peak detection', () {
@@ -627,13 +741,11 @@ void main() {
           pcm.setFloat32((start + i) * 8 + 4, v, Endian.little);
         }
       }
-      final result = InspectionAudio(pcm.buffer.asUint8List()).levels(
-        origin: 0,
-        samplesPerUnit: 48,
-        window: 100,
-        unit: 'ms',
-      );
-      final peaks = (result['beat_peaks_ms'] as List).cast<Map<String, dynamic>>();
+      final result = InspectionAudio(
+        pcm.buffer.asUint8List(),
+      ).levels(origin: 0, samplesPerUnit: 48, window: 100, unit: 'ms');
+      final peaks = (result['beat_peaks_ms'] as List)
+          .cast<Map<String, dynamic>>();
       expect(peaks.length, greaterThanOrEqualTo(2));
       expect(peaks.any((p) => ((p['at'] as int) - 400).abs() <= 25), isTrue);
       expect(peaks.any((p) => ((p['at'] as int) - 1200).abs() <= 25), isTrue);

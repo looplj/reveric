@@ -117,6 +117,7 @@ All coordinates are in logical output canvas pixels (origin top-left).
   - Use `gradient: { ..., units: 'bounds' }` to align gradients directly to the measured text box!
 
 - `const box = ctx.layoutText(text, opts)` uses drawText font, alignment and wrapping options on a plain string (up to 4096 UTF-16 units). Returns width, height, lines, truncated, glyphs, `caretAt(i)` → [x,y,height], `boundsOf(start,end)` → [x,y,w,h]. Coordinates relative to paragraph top left; UTF-16 indices, end exclusive. Reuse a style and measure whole lines together.
+  - Each frame can use up to 64 distinct text and options combinations, including measurements made by `std.*` components. Repeated measurements of the same combination count once.
 
 ## Media & Procedural Shaders
 - `const src = ctx.source('phone')` exposes width, height, fps, duration (seconds), isImage. `src.at(sec)` or `src.freeze(sec)` samples a fixed frame. `.crop(x,y,w,h)` uses absolute source pixels.

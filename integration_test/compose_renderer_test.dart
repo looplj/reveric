@@ -35,6 +35,36 @@ void main() {
   setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
   tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
 
+  test('frame planning validates vertex indices before rendering', () {
+    ComposeFramePlan plan(List<num> indices) => ComposeFramePlan.fromJson(42, [
+      {'op': 'clear', 'color': '#000'},
+      {
+        'op': 'drawVertices',
+        'positions': [0, 0, 80, 0, 0, 80],
+        'indices': indices,
+      },
+    ]);
+
+    final packed = Uint16List.fromList([0, 1, 2]);
+    expect(plan(packed).ops.last['indices'], same(packed));
+    for (final invalid in <List<num>>[
+      Uint16List.fromList([0, 1, 3]),
+      [0, 1, -1],
+      [0, 1, 1.5],
+      [0, 1, 65536],
+    ]) {
+      expect(
+        () => plan(invalid),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.details?['frame'], 'frame', 42)
+              .having((e) => e.details?['op_index'], 'op', 1)
+              .having((e) => e.details?['field'], 'field', 'indices[2]'),
+        ),
+      );
+    }
+  });
+
   testWidgets(
     'Compose renderer maintains preview framing and draws packed data',
     (tester) async {
@@ -145,8 +175,22 @@ void main() {
               'kind': 'rect',
               'stride': 8,
               'items': Float32List.fromList([
-                10, 80, 20, 20, 1, 0, 0, 1,
-                50, 80, 20, 20, 0, 1, 0, 1,
+                10,
+                80,
+                20,
+                20,
+                1,
+                0,
+                0,
+                1,
+                50,
+                80,
+                20,
+                20,
+                0,
+                1,
+                0,
+                1,
               ]),
             },
             {
@@ -166,6 +210,12 @@ void main() {
                 0xff0000ff,
               ]),
             },
+            {
+              'op': 'drawVertices',
+              'positions': [110, 5, 150, 5, 110, 55, 150, 55],
+              'indices': [0, 1, 3.0],
+              'color': '#ff0000',
+            },
           ]);
           int pixel(int x, int y, int c) => packed[4 * (160 * y + x) + c];
           expect(pixel(20, 20, 0), greaterThan(225));
@@ -176,6 +226,8 @@ void main() {
           expect(pixel(60, 90, 1), greaterThan(225));
           expect(pixel(40, 115, 2), greaterThan(225));
           expect(pixel(120, 100, 2), greaterThan(225));
+          expect(pixel(140, 30, 0), greaterThan(225));
+          expect(pixel(120, 30, 0), lessThan(10));
           await expectLater(
             draw([
               {
