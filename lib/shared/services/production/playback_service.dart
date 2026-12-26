@@ -83,6 +83,8 @@ class PlaybackService {
       PlatformException(code: 'media open error') => 'media_open',
       PlatformException(code: 'video size error') => 'size_or_texture',
       PlatformException(code: 'media timeout') => 'metadata_timeout',
+      PlatformException(code: 'VideoError', details: {'errorCode': int code}) =>
+        'media3_$code',
       FileSystemException() => 'file_unavailable',
       _ => phase.name,
     };

@@ -145,6 +145,7 @@ class _Movie extends ConsumerWidget {
         source: (
           path: uri.toString(),
           type: 'video',
+          origin: PreviewOrigin.proxy,
           startAt: Duration(microseconds: editingMicroseconds(start)),
         ),
       );

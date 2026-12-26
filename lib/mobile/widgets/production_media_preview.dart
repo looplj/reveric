@@ -20,6 +20,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:video_player/video_player.dart';
 
 import '../../shared/components/reveric_icon_button.dart';
@@ -31,13 +32,41 @@ import '../../shared/models/work_ref.dart';
 import '../../shared/providers/asset_resources.dart';
 import '../../shared/providers/production_media.dart';
 import '../../shared/providers/workspace_capabilities.dart';
+import '../../shared/services/production/media_file.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/production/asset_thumbnail.dart';
 import '../services/share_production_media.dart';
 
 final _log = AppLogger.forModule('MobileProductionPreview');
 
-typedef MobileMediaSource = ({String path, String type, Duration startAt});
+enum PreviewOrigin { asset, file, temporary, proxy }
+
+typedef MobileMediaSource = ({
+  String path,
+  String type,
+  Duration startAt,
+  PreviewOrigin origin,
+});
+
+extension MobilePreviewDiagnostics on MobileMediaSource {
+  Future<String> failureContext() async {
+    final kind = type == 'video' || type == 'audio' ? type : 'unknown';
+    final context =
+        'platform=${Platform.operatingSystem} type=$kind source=${origin.name}';
+    if (origin == PreviewOrigin.proxy) {
+      return context;
+    }
+    final ext = p.extension(path).toLowerCase();
+    final suffix = productionMediaFormats.containsKey(ext) ? ext : 'unknown';
+    try {
+      final bytes = await File(path).length();
+      return '$context ext=$suffix bytes=$bytes';
+    } on FileSystemException catch (error) {
+      return '$context ext=$suffix bytes=unknown '
+          'length_error=${error.runtimeType} os_code=${error.osError?.errorCode}';
+    }
+  }
+}
 
 class MobileAssetPreviewPage extends ConsumerWidget {
   const MobileAssetPreviewPage({
@@ -80,7 +109,14 @@ class MobileAssetPreviewPage extends ConsumerWidget {
         return MobileProductionMediaPage(
           key: ValueKey(value.media?.handle ?? asset.resource),
           media: value.media,
-          source: (path: value.path, type: asset.type, startAt: startAt),
+          source: (
+            path: value.path,
+            type: asset.type,
+            startAt: startAt,
+            origin: value.media == null
+                ? PreviewOrigin.proxy
+                : PreviewOrigin.asset,
+          ),
           shareFile: !canExport || asset.mimeType == null
               ? null
               : (name: asset.name, mimeType: asset.mimeType!),
@@ -226,7 +262,11 @@ class MobileProductionPlayer extends HookConsumerWidget {
             await player.play();
           }
         } catch (error, stack) {
-          _log.error('Open preview failed', error: error, stackTrace: stack);
+          _log.error(
+            'Open preview failed ${await source.failureContext()}',
+            error: error,
+            stackTrace: stack,
+          );
           rethrow;
         }
       }, [playback, owner]),

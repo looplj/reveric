@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reveric/mobile/features/production/platform.dart';
+import 'package:reveric/mobile/widgets/production_media_preview.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
@@ -603,6 +604,42 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
+    },
+  );
+
+  test(
+    'mobile preview failure context excludes file names and proxy URLs',
+    () async {
+      const audio = (
+        path: 'assets/audio/voices/warm-male.wav',
+        type: 'audio',
+        startAt: Duration.zero,
+        origin: PreviewOrigin.asset,
+      );
+      final local = await audio.failureContext();
+      expect(
+        local,
+        contains(
+          'type=audio source=asset ext=.wav bytes=${await File(audio.path).length()}',
+        ),
+      );
+      expect(local, isNot(contains('warm-male')));
+      final missing = await (
+        path: 'missing/private.MP4',
+        type: 'video',
+        startAt: Duration.zero,
+        origin: PreviewOrigin.temporary,
+      ).failureContext();
+      expect(missing, contains('source=temporary ext=.mp4 bytes=unknown'));
+      expect(missing, isNot(contains('private')));
+      final remote = await (
+        path: 'http://127.0.0.1:9123/private?token=secret',
+        type: 'video',
+        startAt: Duration.zero,
+        origin: PreviewOrigin.proxy,
+      ).failureContext();
+      expect(remote, endsWith('type=video source=proxy'));
+      expect(remote, isNot(contains('secret')));
     },
   );
 

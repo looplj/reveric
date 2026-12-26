@@ -65,7 +65,12 @@ class MobileDirectorExport implements DirectorExportPresentation {
   @override
   Widget videoPreview(AssetFile media) => MobileProductionPlayer(
     media: media,
-    source: (path: media.file.path, type: 'video', startAt: Duration.zero),
+    source: (
+      path: media.file.path,
+      type: 'video',
+      startAt: Duration.zero,
+      origin: PreviewOrigin.asset,
+    ),
   );
 
   @override

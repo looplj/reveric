@@ -130,7 +130,12 @@ class MobileProductionPlatformAdapter extends ProductionPlatformAdapter {
     final format = productionMediaFormat(path);
     final route = MaterialPageRoute<void>(
       builder: (_) => MobileProductionMediaPage(
-        source: (path: absolute, type: type, startAt: Duration.zero),
+        source: (
+          path: absolute,
+          type: type,
+          startAt: Duration.zero,
+          origin: temporary ? PreviewOrigin.temporary : PreviewOrigin.file,
+        ),
         autoplay: autoplay,
         shareFile: format == null || temporary
             ? null

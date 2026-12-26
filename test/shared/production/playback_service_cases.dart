@@ -177,6 +177,30 @@ void main() {
     });
   }
 
+  test(
+    'Media3 details reach the preview but only the code is reported',
+    () async {
+      final error = PlatformException(
+        code: 'VideoError',
+        message: 'secret video',
+        details: {
+          'errorCode': 2005,
+          'errorCodeName': 'ERROR_CODE_IO_FILE_NOT_FOUND',
+          'causeTypes': ['java.io.FileNotFoundException'],
+        },
+      );
+      platform.eventError = error;
+      await expectLater(
+        service.open(owner: 'A', path: path),
+        throwsA(same(error)),
+      );
+      await service.dispose();
+      expect(errors.single, contains('reason=media3_2005'));
+      expect(errors.single, isNot(contains('secret')));
+      expect(errors.single, isNot(contains('FileNotFoundException')));
+    },
+  );
+
   test('opening a missing file releases the active player', () async {
     await service.open(owner: 'A', path: path);
     await expectLater(

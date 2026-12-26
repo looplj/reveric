@@ -159,6 +159,9 @@ dependency_overrides:
   # a2ui_flutter 也依赖 video_player，统一使用项目的本地实现。
   video_player:
     path: third/video_player
+  # 将 Media3 错误码和异常类型传给预览诊断日志。
+  video_player_android:
+    path: third/video_player_android
   mcp_dart:
     path: third/mcp_dart
   super_native_extensions:
