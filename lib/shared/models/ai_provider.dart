@@ -51,6 +51,7 @@ enum AiProviderType {
   modelgo,
   openrouter,
   trustedrouter,
+  martllm,
   xai,
   anthropic,
   qwen,
@@ -285,6 +286,12 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     textModelKinds: _chatOnlyKinds,
     fixedBaseUrl: true,
   ),
+  'martllm': AiProviderTypeConfig(
+    displayName: 'MartLLM',
+    modelIdSource: ModelIdSource.open,
+    textModelKinds: _chatOnlyKinds,
+    fixedBaseUrl: true,
+  ),
   'xai': AiProviderTypeConfig(
     displayName: 'xAI',
     modelIdSource: ModelIdSource.open,
@@ -448,6 +455,7 @@ String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   AiProviderType.modelgo => 'https://api.modelgo.ai/v1',
   AiProviderType.openrouter => 'https://openrouter.ai/api/v1',
   AiProviderType.trustedrouter => 'https://api.trustedrouter.com/v1',
+  AiProviderType.martllm => 'https://api.martllm.com/v1',
   AiProviderType.volcengine => 'https://ark.cn-beijing.volces.com/api/v3',
   AiProviderType.doubao_audio => 'https://openspeech.bytedance.com/api/v3',
   AiProviderType.purefox => 'https://vip.purefox.org/v1',

@@ -23,6 +23,7 @@ const providerChannelUrls = {
   'openrouter': 'https://openrouter.ai/settings/keys',
   'trustedrouter':
       'https://trustedrouter.com/console/api-keys?utm_source=reveric',
+  'martllm': 'https://martllm.com/dashboard/keys',
   'xai': 'https://console.x.ai/',
   'anthropic': 'https://platform.claude.com/settings/keys',
   'qwen': 'https://platform.qianwenai.com/api-keys',
@@ -61,6 +62,7 @@ const providerLogoAssets = <String, String>{
   'modelgo': 'assets/icons/providers/modelgo.png',
   'openrouter': 'assets/icons/providers/openrouter.png',
   'trustedrouter': 'assets/icons/providers/trustedrouter.svg',
+  'martllm': 'assets/icons/providers/martllm.svg',
   'xai': 'assets/icons/providers/xai.png',
   'agnes': 'assets/icons/providers/agnes.png',
   'bach': 'assets/icons/providers/bach.png',

@@ -187,6 +187,7 @@
   "provider.description_modelgo": "Use one ModelGo API key for chat, image and video generation, and text to speech.",
   "provider.description_openrouter": "Access models from multiple providers through OpenRouter with one API key and account balance.",
   "provider.description_trustedrouter": "Access chat models from multiple providers through TrustedRouter with one API key.",
+  "provider.description_martllm": "Access chat models from multiple model sellers through MartLLM with one API key and prepaid balance.",
   "provider.description_xai": "Access xAI Grok models for chat and image generation.",
   "provider.description_anthropic": "Access the Claude family of chat models from Anthropic.",
   "provider.description_qwen": "Access the Qwen platform for chat, image, video, and speech generation.",

@@ -75,6 +75,7 @@ String localizedProviderTypeDescription(
     AiProviderType.modelgo => LocaleKeys.providerDescriptionModelgo,
     AiProviderType.openrouter => LocaleKeys.providerDescriptionOpenrouter,
     AiProviderType.trustedrouter => LocaleKeys.providerDescriptionTrustedrouter,
+    AiProviderType.martllm => LocaleKeys.providerDescriptionMartllm,
     AiProviderType.xai => LocaleKeys.providerDescriptionXai,
     AiProviderType.anthropic => LocaleKeys.providerDescriptionAnthropic,
     AiProviderType.qwen => LocaleKeys.providerDescriptionQwen,

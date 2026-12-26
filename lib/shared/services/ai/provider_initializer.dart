@@ -210,6 +210,16 @@ class AiProviderInitializer {
           traceHeadersProvider: _traceHeadersProvider,
           defaultHeaders: trustedRouterHeaders,
         );
+      case AiProviderType.martllm:
+        // 聚合平台统一走 reasoning_effort，不发送各厂商私有的 thinking 等开关字段。
+        return OpenAiClient(
+          apiKey: _config.effectiveApiKey,
+          baseUrl: _config.effectiveBaseUrl,
+          model: _chatModel,
+          httpClient: transport,
+          streamClientFactory: _createStreamHttpClient,
+          traceHeadersProvider: _traceHeadersProvider,
+        );
       case AiProviderType.minimax:
         return AnthropicClient(
           apiKey: _config.effectiveApiKey,
