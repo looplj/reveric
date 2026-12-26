@@ -1111,6 +1111,15 @@ Future<List<String>> fetchProviderModels(
           if (config.hasApiKey)
             'Authorization': 'Bearer ${config.effectiveApiKey}',
         };
+      case AiProviderType.martllm:
+        url = baseUri.replace(
+          path: '$basePath/models',
+          queryParameters: {'type': 'chat'},
+        );
+        headers = {
+          if (config.hasApiKey)
+            'Authorization': 'Bearer ${config.effectiveApiKey}',
+        };
       case AiProviderType.atlascloud when kind == AiModelKind.image:
         final rootPath = basePath.replaceFirst(RegExp(r'/v1/?$'), '');
         url = baseUri.replace(

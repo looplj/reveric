@@ -70,6 +70,11 @@
     "source": "https://trustedrouter.com/static/favicon.svg",
     "file": "trustedrouter.svg"
   },
+  "martllm": {
+    "page": "https://martllm.com",
+    "source": "https://martllm.com/favicon.svg",
+    "file": "martllm.svg"
+  },
   "xai": {
     "page": "https://x.ai",
     "source": "https://x.ai/favicon.ico",

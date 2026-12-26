@@ -66,6 +66,7 @@ List<String> providerTypePickerTypes() {
     'agnes',
     'openrouter',
     'trustedrouter',
+    'martllm',
   ];
   const firstTrailingRank = 2;
   final compatibleRank = firstTrailingRank + trailingPlatforms.length;

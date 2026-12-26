@@ -4260,6 +4260,7 @@ abstract final class LocaleKeys {
       'provider.description_openrouter';
   static const providerDescriptionTrustedrouter =
       'provider.description_trustedrouter';
+  static const providerDescriptionMartllm = 'provider.description_martllm';
   static const providerDescriptionXai = 'provider.description_xai';
   static const providerDescriptionAnthropic = 'provider.description_anthropic';
   static const providerDescriptionQwen = 'provider.description_qwen';
