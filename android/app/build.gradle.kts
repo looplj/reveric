@@ -15,7 +15,30 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// FFmpegKit 打包运行库。这里只解出链接所需的文件，不向 APK 重复添加 jniLibs。
+val ffmpegKit = configurations.create("ffmpegKitLink") {
+    isTransitive = false
+}
+val ffmpegLibs = layout.buildDirectory.dir("ffmpeg-kit-link")
+val extractFfmpegKit = tasks.register<Sync>("extractFfmpegKit") {
+    from(ffmpegKit.elements.map { zipTree(it.single().asFile) })
+    include("jni/*/libavcodec.so", "jni/*/libavformat.so", "jni/*/libavutil.so", "jni/*/libswscale.so")
+    into(ffmpegLibs)
+}
+tasks.configureEach {
+    if (name.startsWith("configureCMake")) {
+        dependsOn(extractFfmpegKit)
+    }
+}
+
 android {
+    externalNativeBuild {
+        cmake {
+            path = file("CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     namespace = "ai.reveric"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -45,6 +68,11 @@ android {
         versionName = flutter.versionName
         // 开启脱糖后方法数会增长，flutter_local_notifications 文档要求一并开启。
         multiDexEnabled = true
+        externalNativeBuild {
+            cmake {
+                arguments += "-DFFMPEG_KIT_LIBS=${ffmpegLibs.get().asFile.invariantSeparatorsPath}/jni"
+            }
+        }
     }
 
     signingConfigs {
@@ -79,6 +107,7 @@ kotlin {
 }
 
 dependencies {
+    add(ffmpegKit.name, "com.antonkarpenko:ffmpeg-kit-full-gpl:2.2.3@aar")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.multidex:multidex:2.0.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")

@@ -1,6 +1,6 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.13)
-project(runner LANGUAGES CXX)
+project(runner LANGUAGES C CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
@@ -87,6 +87,14 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Resolve the encoder against FFmpegKit, independently of the MDK playback libraries.
+add_library(reveric_video SHARED "../lib/shared/services/compose/video_encoder.c")
+target_include_directories(reveric_video PRIVATE "${FFMPEG_KIT_BUNDLE}/include")
+set_target_properties(reveric_video PROPERTIES INSTALL_RPATH "$ORIGIN")
+foreach(lib avformat avcodec avutil swscale)
+  target_link_libraries(reveric_video PRIVATE "${FFMPEG_KIT_BUNDLE}/lib/lib${lib}.so")
+endforeach()
+
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build
@@ -104,6 +112,7 @@ install(CODE "
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 
+install(TARGETS reveric_video LIBRARY DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 

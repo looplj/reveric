@@ -1,6 +1,6 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
-project(reveric LANGUAGES CXX)
+project(reveric LANGUAGES C CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
@@ -67,6 +67,17 @@ add_subdirectory("runner")
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
+
+# Link to the import libraries from the same FFmpegKit bundle as the runner.
+get_target_property(FFMPEG_PLUGIN_BUILD ffmpeg_kit_flutter_new_plugin BINARY_DIR)
+set(FFMPEG_ENCODER_SDK "${FFMPEG_PLUGIN_BUILD}/ffmpeg-kit")
+add_library(reveric_video SHARED "../lib/shared/services/compose/video_encoder.c")
+set_target_properties(reveric_video PROPERTIES PREFIX "" C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_include_directories(reveric_video PRIVATE "${FFMPEG_ENCODER_SDK}/include")
+foreach(lib avformat avcodec avutil swscale)
+  target_link_libraries(reveric_video PRIVATE "${FFMPEG_ENCODER_SDK}/bin/${lib}.lib")
+endforeach()
+list(APPEND PLUGIN_BUNDLED_LIBRARIES "$<TARGET_FILE:reveric_video>")
 
 
 # === Installation ===

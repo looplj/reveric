@@ -34,7 +34,7 @@ ARCHIVE_URL = (
 ARCHIVE_SHA256 = (
     "1e64357ee5effd3a69334acdd7655fb648607898f65ac6b851ee8acb46f5815d"
 )
-SCRIPT_REVISION = "4"
+SCRIPT_REVISION = "5"
 UBUNTU = "https://archive.ubuntu.com/ubuntu"
 DIST_ORDER = ("jammy", "jammy-updates", "jammy-security")
 PACKAGE_COMPONENTS = ("main", "universe", "multiverse")
@@ -83,7 +83,10 @@ def main() -> None:
     stamp = output / ".complete_kit_stamp"
     want = f"{SCRIPT_REVISION} {ARCHIVE_SHA256}"
     if stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == want:
-        if (output / "lib" / "libffmpegkit.so").exists():
+        if (
+            (output / "lib/libffmpegkit.so").exists()
+            and (output / "include/libavcodec/avcodec.h").exists()
+        ):
             print(f"FFmpegKit Linux bundle is ready at {output}")
             return
     cache.mkdir(parents=True, exist_ok=True)
@@ -138,6 +141,22 @@ def _cached_archive(cache: Path) -> Path:
 def _extract_ffmpeg(archive: Path, lib_dir: Path) -> dict[str, bytes]:
     notices: dict[str, bytes] = {}
     with tarfile.open(archive, "r:gz") as bundle:
+        # Compile the FFI bridge with headers from this exact archive.
+        for item in bundle.getmembers():
+            parts = Path(item.name).parts
+            if (
+                len(parts) == 4
+                and parts[:2] == ("ffmpeg-kit", "include")
+                and parts[2] in {"libavcodec", "libavformat", "libavutil", "libswscale"}
+                and item.isfile()
+                and item.name.endswith(".h")
+            ):
+                source = bundle.extractfile(item)
+                if source is None:
+                    raise SystemExit(f"{archive} missing {item.name}")
+                target = lib_dir.parent.joinpath(*parts[1:])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(source.read())
         members = [item for item in bundle.getmembers() if "/lib/" in f"/{item.name}"]
         if not members:
             raise SystemExit(f"{archive} has no lib/ directory")

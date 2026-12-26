@@ -354,8 +354,8 @@ class ComposeRenderOrchestrator {
       final audioPlan = await session.evaluateAudio();
 
       final video = File(p.join(tempDir.path, 'video.mp4'));
-      final quality = (108 - crf * 2.1).round().clamp(45, 88);
-      if (enableNativeEncoder && Platform.isMacOS) {
+      final apple = Platform.isMacOS || Platform.isIOS;
+      if (enableNativeEncoder) {
         await initializeMediaRuntime();
         try {
           encoder = await ComposeVideoEncoder.open(
@@ -363,7 +363,7 @@ class ComposeRenderOrchestrator {
             width: outW,
             height: outH,
             fps: config.fps,
-            quality: quality,
+            crf: crf,
             cancellation: token,
           );
         } on MediaException catch (error, stack) {
@@ -372,7 +372,7 @@ class ComposeRenderOrchestrator {
             rethrow;
           }
           _log.error(
-            'VideoToolbox unavailable, using chunked software encoding.',
+            'Native H.264 encoder unavailable, using chunked software encoding.',
             error: error,
             stackTrace: stack,
           );
@@ -382,8 +382,7 @@ class ComposeRenderOrchestrator {
       var rendered = 0;
       // 在 Apple 平台上优先尝试 h264_videotoolbox 硬件编码；若首块失败则整片统一回退到 libx264，
       // 确保所有分块 SPS/PPS 一致以支持无损 concat copy。
-      var useVideoToolbox =
-          Platform.isIOS || (Platform.isMacOS && !enableNativeEncoder);
+      var useVideoToolbox = apple && !enableNativeEncoder;
       Future<List<ComposeFramePlan>> planChunk(int start) {
         final end = math.min(range.end, start + framesPerChunk);
         return session.evaluateFrames([for (var i = start; i < end; i++) i]);
@@ -486,7 +485,6 @@ class ComposeRenderOrchestrator {
                 fps: config.fps,
                 offsets: offsets,
                 crf: crf,
-                vtQuality: quality,
                 allowVideoToolbox: useVideoToolbox && partFiles.isEmpty,
                 forceVideoToolbox: useVideoToolbox && partFiles.isNotEmpty,
                 cancellation: encodeToken,
@@ -682,7 +680,6 @@ class ComposeRenderOrchestrator {
     required int fps,
     required List<int> offsets,
     required int crf,
-    required int vtQuality,
     required bool allowVideoToolbox,
     required bool forceVideoToolbox,
     required MediaCancellation cancellation,
@@ -729,8 +726,13 @@ class ComposeRenderOrchestrator {
             ...commonInput,
             '-c:v',
             'h264_videotoolbox',
-            '-q:v',
-            '$vtQuality',
+            if (Platform.isIOS) ...[
+              '-b:v',
+              '${ComposeVideoEncoder.iosBitRate(outW, outH, fps, crf)}',
+            ] else ...[
+              '-q:v',
+              '${ComposeVideoEncoder.videoToolboxQuality(crf)}',
+            ],
             '-allow_sw',
             '1',
             '-realtime',

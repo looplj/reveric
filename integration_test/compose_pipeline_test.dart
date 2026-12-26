@@ -47,7 +47,7 @@ void main() {
     await tester.runAsync(() async {
       final dir = await Directory.systemTemp.createTemp('compose_preview_');
       final runner = _CaptureRunner();
-      final renderer = native || !Platform.isMacOS
+      final renderer = native
           ? ComposeRenderOrchestrator(runner: runner)
           : ComposeRenderOrchestrator(
               runner: runner,
@@ -175,7 +175,7 @@ void main() {
     });
   }
 
-  for (final native in [if (Platform.isMacOS) true, false]) {
+  for (final native in [true, false]) {
     testWidgets(
       '${native ? "Native" : "Chunked"} preview preserves CFR holds and absolute tap time',
       (tester) => checkPreview(tester, native: native),
@@ -196,7 +196,7 @@ void main() {
           width: 160,
           height: 160,
           fps: 24,
-          quality: 75,
+          crf: 15,
           cancellation: MediaCancellation(),
         ),
         throwsA(
@@ -251,7 +251,6 @@ void main() {
         );
       }
     },
-    skip: !Platform.isMacOS,
     timeout: const Timeout(Duration(minutes: 1)),
   );
 }

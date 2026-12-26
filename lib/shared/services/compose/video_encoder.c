@@ -1,21 +1,35 @@
-// 职责: 为单次合成导出保持一个 VideoToolbox 编码会话，将 RGBA 帧写成无声 MP4。
+// 职责: 为单次合成导出保持一个 H.264 编码会话，将 RGBA 帧写成无声 MP4。
 // 关联文件:
-//   lib/shared/services/compose/render_orchestrator.dart
+//   lib/shared/services/compose/video_encoder.dart
 //   lib/shared/services/production/runtime.dart
 
 // FFmpeg 头文件含有 Clang 无法解析的 Doxygen 标签。
+#ifdef __clang__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdocumentation"
+#endif
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/opt.h>
 #include <libswscale/swscale.h>
+#ifdef __clang__
 #pragma clang diagnostic pop
+#endif
 
 #include <stdlib.h>
 
-// 入口仅由 Dart FFI 通过进程符号表调用，链接器无法从本地调用图判断其存活。
+#if LIBAVCODEC_VERSION_MAJOR != 62 || LIBAVFORMAT_VERSION_MAJOR != 62 || \
+    LIBAVUTIL_VERSION_MAJOR != 60 || LIBSWSCALE_VERSION_MAJOR != 9
+#error "Expected FFmpeg 8.x headers matching the bundled FFmpegKit libraries"
+#endif
+
+// 入口由 Dart FFI 动态查找，链接器无法从本地调用图判断其存活。
+#ifdef _WIN32
+#define VIDEO_API __declspec(dllexport)
+#else
 #define VIDEO_API __attribute__((visibility("default"), used))
+#endif
+
 #define CHECK(call)                           \
   do {                                        \
     int result = (call);                      \
@@ -58,8 +72,11 @@ VIDEO_API void reveric_video_dispose(VideoEncoder *video) {
 }
 
 static int setup_video(VideoEncoder *video, const char *path, int width,
-                       int height, int fps, int quality) {
-  const AVCodec *encoder = avcodec_find_encoder_by_name("h264_videotoolbox");
+                       int height, int fps, int crf, int vt_quality,
+                       int vt_bitrate) {
+  const int use_vt = vt_quality || vt_bitrate;
+  const AVCodec *encoder = avcodec_find_encoder_by_name(
+      use_vt ? "h264_videotoolbox" : "libx264");
   if (!encoder) {
     return AVERROR_ENCODER_NOT_FOUND;
   }
@@ -75,28 +92,39 @@ static int setup_video(VideoEncoder *video, const char *path, int width,
   AVCodecContext *codec = video->codec;
   codec->width = width;
   codec->height = height;
-  codec->time_base = (AVRational){1, fps};
-  codec->framerate = (AVRational){fps, 1};
+  codec->time_base = av_make_q(1, fps);
+  codec->framerate = av_make_q(fps, 1);
   codec->pix_fmt = AV_PIX_FMT_YUV420P;
   codec->colorspace = AVCOL_SPC_BT709;
   codec->color_primaries = AVCOL_PRI_BT709;
   codec->color_trc = AVCOL_TRC_BT709;
   codec->color_range = AVCOL_RANGE_MPEG;
-  codec->flags |= AV_CODEC_FLAG_GLOBAL_HEADER | AV_CODEC_FLAG_QSCALE;
-  codec->global_quality = quality * FF_QP2LAMBDA;
-  codec->max_b_frames = 0;
+  codec->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
   codec->gop_size = fps;
-  CHECK(av_opt_set_int(codec->priv_data, "allow_sw", 1, 0));
-  CHECK(av_opt_set_int(codec->priv_data, "realtime", 0, 0));
-  // 只有编码器不可用时，调用方才可在尚未写帧前改走分块编码。
+  if (use_vt) {
+    // iOS 不支持 FFmpeg 的 VideoToolbox qscale，以目标码率控制质量。
+    if (vt_bitrate) {
+      codec->bit_rate = vt_bitrate;
+    } else {
+      codec->flags |= AV_CODEC_FLAG_QSCALE;
+      codec->global_quality = vt_quality * FF_QP2LAMBDA;
+    }
+    codec->max_b_frames = 0;
+    CHECK(av_opt_set_int(codec->priv_data, "allow_sw", 1, 0));
+    CHECK(av_opt_set_int(codec->priv_data, "realtime", 0, 0));
+  } else {
+    // 沿用分块路径的 preset 和 CRF，按源帧时间戳排空延迟包。
+    CHECK(av_opt_set(codec->priv_data, "preset", "veryfast", 0));
+    CHECK(av_opt_set_double(codec->priv_data, "crf", crf, 0));
+  }
+  // 打开编码器失败可以换编码器重试，后续 IO 和送帧错误必须原样传播。
   int status = avcodec_open2(codec, encoder, NULL);
   if (status < 0) {
-    av_log(codec, AV_LOG_ERROR, "Cannot open h264_videotoolbox: %s (%d)\n",
-           av_err2str(status), status);
+    av_log(codec, AV_LOG_ERROR, "Cannot open %s (%d)\n", encoder->name, status);
     return AVERROR_ENCODER_NOT_FOUND;
   }
   CHECK(avcodec_parameters_from_context(video->stream->codecpar, codec));
-  video->stream->time_base = (AVRational){1, fps * 1000};
+  video->stream->time_base = av_make_q(1, fps * 1000);
   video->stream->avg_frame_rate = codec->framerate;
 
   video->scale = sws_getContext(width, height, AV_PIX_FMT_RGBA, width, height,
@@ -124,22 +152,39 @@ static int setup_video(VideoEncoder *video, const char *path, int width,
 }
 
 VIDEO_API int reveric_video_open(VideoEncoder **out, const char *path, int width,
-                                 int height, int fps, int quality) {
+                                 int height, int fps, int crf, int vt_quality,
+                                 int vt_bitrate) {
   if (!out) {
     return AVERROR(EINVAL);
   }
   *out = NULL;
   // 仅接收导出目录下的绝对路径，避免 libav 将字符串解释为协议地址。
-  if (!path || path[0] != '/' || width < 2 || height < 2 || width > 3840 ||
-      height > 3840 || (width & 1) || (height & 1) || fps < 1 || fps > 60 ||
-      quality < 45 || quality > 88) {
+  if (!path || !*path || width < 2 || height < 2 || width > 3840 ||
+      height > 3840 || (width & 1) || (height & 1) || fps < 1 || fps > 60) {
+    return AVERROR(EINVAL);
+  }
+#ifdef _WIN32
+  int drive = (path[0] >= 'A' && path[0] <= 'Z') ||
+              (path[0] >= 'a' && path[0] <= 'z');
+  if (!(drive && path[1] == ':' && (path[2] == '\\' || path[2] == '/')) &&
+      !(path[0] == '\\' && path[1] == '\\')) {
+    return AVERROR(EINVAL);
+  }
+#else
+  if (path[0] != '/') {
+    return AVERROR(EINVAL);
+  }
+#endif
+  if (crf < 0 || crf > 51 || vt_bitrate < 0 || (vt_bitrate && vt_quality) ||
+      (vt_quality && (vt_quality < 45 || vt_quality > 88))) {
     return AVERROR(EINVAL);
   }
   VideoEncoder *video = calloc(1, sizeof(*video));
   if (!video) {
     return AVERROR(ENOMEM);
   }
-  int status = setup_video(video, path, width, height, fps, quality);
+  int status = setup_video(video, path, width, height, fps, crf, vt_quality,
+                           vt_bitrate);
   if (status < 0) {
     reveric_video_dispose(video);
     return status;
