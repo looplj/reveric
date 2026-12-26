@@ -387,6 +387,7 @@ class AgentCouncilOrchestrator {
       final enrichedPrompt = mode.councilSystem(
         basePrompt: basePrompt,
         context: context,
+        availableSkills: svc.availableSkills,
       );
       // 每个成员一条子会话：请求带 x-session-id=成员子会话、
       // x-session-parent-id=本次议事。派生不出来就退回该成员的共享 client。

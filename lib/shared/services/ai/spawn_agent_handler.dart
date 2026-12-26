@@ -13,7 +13,7 @@
 //   lib/shared/models/agent_skill.dart
 
 import 'dart:async';
-import '../bundled_control_skills.dart' show workDisplaySkillCallName;
+import '../bundled_control_skills.dart' show participantHiddenSkillNames;
 import '../plugins/agent_dispatcher.dart';
 import '../plugins/host.dart';
 import '../mcp/settings_service.dart';
@@ -866,9 +866,8 @@ class SpawnAgentHandler {
     if (rulesSection.isNotEmpty) {
       sections.add(rulesSection);
     }
-    // 子代理输出作为工具结果返回主代理，不直接渲染主对话 A2UI，过滤掉主对话展示技能。
     final subAgentSkills = availableSkills
-        .where((skill) => skill.name != workDisplaySkillCallName)
+        .where((skill) => !participantHiddenSkillNames.contains(skill.name))
         .toList();
     final skillSection = PromptFragments.availableSkills(subAgentSkills);
     if (skillSection.isNotEmpty) {

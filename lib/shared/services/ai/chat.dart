@@ -26,6 +26,7 @@ import '../../agent/client.dart';
 import '../../agent/client/trace_headers_http_client.dart'
     show TraceHeadersProvider, SubSessionTraceHeadersProvider;
 import '../../logger/app_logger.dart';
+import '../bundled_control_skills.dart' show participantHiddenSkillNames;
 import '../novel_content.dart';
 import '../working_overlay.dart';
 import 'ai_chat_service.dart';
@@ -123,6 +124,7 @@ class AiClient {
     this._currentSeasonId,
     this._currentEpisodeId,
     this._skillLoader,
+    this.availableSkills = const [],
     this._agentSkillsCommandCallback,
     this._themesCommandCallback,
     this._subagentsCommandCallback,
@@ -164,6 +166,7 @@ class AiClient {
   final String? _currentSeasonId;
   final String? _currentEpisodeId;
   final Future<AgentSkillLoadResult?> Function(String slug)? _skillLoader;
+  final List<AgentSkillSummary> availableSkills;
   final AiAgentSkillsCommandCallback? _agentSkillsCommandCallback;
   final AiThemesCommandCallback? _themesCommandCallback;
   final AiSubagentsCommandCallback? _subagentsCommandCallback;
@@ -276,6 +279,9 @@ class AiClient {
       suggestNextActionCallback: _suggestNextActionCallback,
 
       skillLoader: _skillLoader,
+      skillNamesProvider: availableSkills.isEmpty
+          ? null
+          : () => availableSkills.map((skill) => skill.name).toList(),
       agentSkillsCommandCallback: _agentSkillsCommandCallback,
       themesCommandCallback: _themesCommandCallback,
       subagentsCommandCallback: _subagentsCommandCallback,
@@ -329,7 +335,13 @@ class AiClient {
       manager.productionStyleServiceBuilder =
           _toolManager!.productionStyleServiceBuilder;
       manager.skillLoader = _toolManager!.skillLoader;
-      manager.skillNamesProvider = _toolManager!.skillNamesProvider;
+      final parentSkillNames = _toolManager!.skillNamesProvider;
+      if (parentSkillNames != null) {
+        manager.skillNamesProvider = () => [
+          for (final name in parentSkillNames())
+            if (!participantHiddenSkillNames.contains(name)) name,
+        ];
+      }
       manager.todoWriteCallback = _toolManager!.todoWriteCallback;
       manager.mapDraftCommandCallback = _toolManager!.mapDraftCommandCallback;
       final client = await initializer.initialize();

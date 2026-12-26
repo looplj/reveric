@@ -10,13 +10,14 @@ import 'package:reveric/shared/models/ai_session_mode.dart';
 
 void main() {
   final hostNames = {...aiToolCatalog.map((tool) => tool.name), 'Codemode'};
-  test('special modes retain exactly the old Host read set', () {
+  test('only council adds AgentSkill to the special-mode read tools', () {
     for (final mode in AiSessionMode.values.where((m) => m.isSpecialMode)) {
       expect(hostNames.where(mode.canUseTool).toSet(), {
         'Read',
         'Glob',
         'Grep',
         'GraphSearch',
+        if (mode == AiSessionMode.council) 'AgentSkill',
       });
       expect(mode.canUseTool('PluginSearch'), true);
     }

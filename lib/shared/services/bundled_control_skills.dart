@@ -16,6 +16,7 @@
 import 'package:flutter/services.dart' show AssetBundle;
 
 import '../app_config.dart';
+import '../models/agent_skill.dart';
 import '../models/agent_skill_reference.dart';
 import '../models/content_kind.dart';
 import 'agent_skill_import_parser.dart';
@@ -69,6 +70,9 @@ class BundledControlSkill {
 
 /// 主对话专属的「可视化展示」Bundled Control Skill callName。
 const String workDisplaySkillCallName = '可视化展示';
+
+/// 子 Agent 和圆桌成员不直接渲染主对话卡片。仅过滤目录，不限制按名称加载。
+const participantHiddenSkillNames = {workDisplaySkillCallName};
 
 /// Bundled Control Skill 的固定 callName 集合。
 const Set<String> bundledControlCallNames = {
@@ -253,6 +257,30 @@ const List<_BundledControlSkillSpec> _bundledControlSkillSpecs = [
 class BundledControlSkillsLoader {
   const BundledControlSkillsLoader();
 
+  /// 主对话和圆桌构建目录时仅读取技能入口，调用技能时再加载附件。
+  Future<List<AgentSkillSummary>> loadSummaries(
+    AssetBundle bundle, {
+    required String contentKind,
+    required Set<String> excludedNames,
+  }) async {
+    final result = <AgentSkillSummary>[];
+    for (final spec in _bundledControlSkillSpecs) {
+      if (!spec.availableFor(contentKind) ||
+          excludedNames.contains(spec.callName)) {
+        continue;
+      }
+      final parsed = await _readEntry(bundle, spec);
+      result.add(
+        AgentSkillSummary(
+          name: spec.callName,
+          whenToUse: parsed.whenToUse,
+          description: parsed.description,
+        ),
+      );
+    }
+    return result;
+  }
+
   /// 加载全部 Bundled Control Skill。
   ///
   /// 按 [_bundledControlSkillSpecs] 顺序返回。任意一个 asset 缺失或 frontmatter
@@ -307,7 +335,7 @@ class BundledControlSkillsLoader {
     return findByCallName(bundle, callName, contentKind: contentKind);
   }
 
-  Future<BundledControlSkill> _loadOne(
+  Future<AgentSkillImportParseResult> _readEntry(
     AssetBundle bundle,
     _BundledControlSkillSpec spec,
   ) async {
@@ -319,6 +347,14 @@ class BundledControlSkillsLoader {
         '(name/description required)',
       );
     }
+    return parsed;
+  }
+
+  Future<BundledControlSkill> _loadOne(
+    AssetBundle bundle,
+    _BundledControlSkillSpec spec,
+  ) async {
+    final parsed = await _readEntry(bundle, spec);
     return BundledControlSkill(
       callName: spec.callName,
       contentKinds: spec.contentKinds,

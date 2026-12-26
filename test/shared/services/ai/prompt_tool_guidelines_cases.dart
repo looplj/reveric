@@ -28,12 +28,10 @@ const _contentKinds = [
   contentKindCanvas,
 ];
 
-// 经 AgentPromptUseCase.renderPromptTemplate 渲染的 Agent 模板。
-const _agentTemplates = [
+const _branchedAgentTemplates = [
   'writer',
   'review',
   'production_review',
-  'explorer',
   'style_polish',
   'plot_architect',
   'character_analyst',
@@ -142,7 +140,7 @@ void main() {
       }
     });
 
-    for (final slug in _agentTemplates) {
+    for (final slug in [..._branchedAgentTemplates, 'explorer']) {
       test('$slug leaves no unrendered variables for each content kind', () {
         for (final kind in _contentKinds) {
           expect(_renderAgent(slug, kind), isNot(contains('{{')), reason: kind);
@@ -300,7 +298,14 @@ void main() {
       );
     });
 
-    for (final slug in _agentTemplates) {
+    test('explorer uses the same retrieval guidance across all work kinds', () {
+      final canvas = _renderAgent('explorer', contentKindCanvas);
+      expect(canvas, isNotEmpty);
+      expect(_renderAgent('explorer', contentKindNovel), canvas);
+      expect(_renderAgent('explorer', contentKindScreenplay), canvas);
+    });
+
+    for (final slug in _branchedAgentTemplates) {
       test('$slug renders differently for novel and screenplay', () {
         // 模板若有内容类型分支，两种渲染结果必须不同；无分支的模板不在此列表。
         expect(

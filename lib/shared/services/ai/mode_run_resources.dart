@@ -20,6 +20,7 @@ import '../../providers/ai_providers.dart' show aiHttpClientRegistryProvider;
 import '../../providers/novel_providers.dart';
 import '../../providers/settings_providers.dart';
 import 'chat.dart';
+import 'skill_context.dart';
 import 'tools.dart';
 
 /// UI 提交的模型选择快照，不含页面状态或延迟读取 UI 的函数。
@@ -45,12 +46,14 @@ class AiModeClientRequest {
     required this.sessionId,
     required this.mode,
     this.reasoningEffort,
+    this.loadSkills,
   });
   final AiModelOption model;
   final AiSessionContext context;
   final String sessionId;
   final AiSessionMode mode;
   final String? reasoningEffort;
+  final Future<AgentSkillContext> Function(ProviderContainer)? loadSkills;
 }
 
 class AiModeRunCancelled implements Exception {
@@ -107,6 +110,14 @@ final aiModeClientFactoryProvider = Provider<AiModeClientFactory>((ref) {
     if (config == null || !config.isValid) {
       throw const AiModeClientUnavailable();
     }
+    final loadSkills = request.loadSkills;
+    AgentSkillContext? skills;
+    if (loadSkills != null) {
+      skills = await loadSkills(container);
+      if (disposed) {
+        throw const AiModeRunCancelled();
+      }
+    }
     final context = request.context;
     final path = context.databasePath;
     final workId = context.workId;
@@ -136,6 +147,8 @@ final aiModeClientFactoryProvider = Provider<AiModeClientFactory>((ref) {
       sessionId: request.sessionId,
       workId: workId,
       contentKind: context.contentKind,
+      skillLoader: skills?.loader,
+      availableSkills: skills?.summaries ?? const [],
 
       httpClient: lease.client,
       traceHeadersProvider: () => buildTraceSessionHeaders(
@@ -226,6 +239,15 @@ class AiModeRunResources {
   bool _cancelled = false;
   final Set<AiModeOwnedClient> _detached = {};
 
+  // 主模型和自选模型共用本轮技能目录。追加讨论时重新读取，独立标题不需要技能。
+  Future<AgentSkillContext>? _skills;
+  Future<AgentSkillContext> _loadCouncilSkills(ProviderContainer container) =>
+      _skills ??= AgentSkillContext.load(
+        container,
+        context.contentKind,
+        forParticipant: true,
+      );
+
   /// 标题旁路拥有独立租约；主操作正常结束不会提前关闭它。
   Future<String> withDetachedClient(
     Future<String> Function(AiClient) action,
@@ -298,6 +320,7 @@ class AiModeRunResources {
           sessionId: sessionId,
           mode: mode,
           reasoningEffort: effort,
+          loadSkills: mode.isCouncil ? _loadCouncilSkills : null,
         ),
       ),
     );

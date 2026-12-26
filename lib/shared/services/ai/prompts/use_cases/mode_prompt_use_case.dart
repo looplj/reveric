@@ -6,6 +6,7 @@
 //   lib/shared/services/ai/theater_orchestrator.dart
 //   lib/shared/services/ai/agent_council_orchestrator.dart
 
+import '../../../../models/agent_skill.dart';
 import '../../../../models/ai_chat_models.dart';
 import '../../../../models/content_kind.dart';
 import '../../../ai/prompt_template.dart';
@@ -121,6 +122,7 @@ class ModePromptUseCase {
   String councilSystem({
     required String basePrompt,
     required AiSessionContext context,
+    List<AgentSkillSummary> availableSkills = const [],
   }) {
     final buffer = StringBuffer(
       AgentPromptUseCase(
@@ -133,6 +135,10 @@ class ModePromptUseCase {
     buffer.writeln(PromptFragments.toolUseGuidelines());
     buffer.writeln();
     buffer.writeln(PromptFragments.pathSchemaBlock(kind: context.contentKind));
+    if (availableSkills.isNotEmpty) {
+      buffer.writeln();
+      buffer.writeln(PromptFragments.availableSkills(availableSkills));
+    }
     return buffer.toString().trim();
   }
 

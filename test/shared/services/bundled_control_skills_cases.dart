@@ -136,6 +136,21 @@ void main() {
     bundle = _FileAssetBundle();
   });
 
+  test(
+    'skill summaries skip hidden and overridden entries and all attachments',
+    () async {
+      final catalog = _FileAssetBundle();
+      final summaries = await loader.loadSummaries(
+        catalog,
+        contentKind: contentKindCanvas,
+        excludedNames: {'系统管理', ...participantHiddenSkillNames},
+      );
+      expect(summaries.map((s) => s.name), ['画布作品工具', '导演台', '媒体处理与剪辑']);
+      expect(catalog.loadedPaths, hasLength(summaries.length));
+      expect(catalog.loadedPaths, everyElement(endsWith('/SKILL.md')));
+    },
+  );
+
   test('director routes by task in screenplay and canvas works', () async {
     expect(
       await loader.findByRunCommand(

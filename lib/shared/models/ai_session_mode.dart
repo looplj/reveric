@@ -41,6 +41,7 @@ enum AiSessionMode {
 
   bool canUseTool(String toolName) => switch (this) {
     chat => true,
+    council when toolName == 'AgentSkill' => true,
     council ||
     monologue ||
     theater ||

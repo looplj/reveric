@@ -283,13 +283,16 @@ void main() {
 
   test('production keeps its name and neutral tool-skill routing', () async {
     final skill = await loader.get(bundle, '剧本制片');
-    expect(skill.version, 13);
+    expect(skill.version, 14);
     expect(skill.name, '剧本制片');
     expect(skill.prompt, contains('画布作品工具'));
     expect(skill.whenToUse, contains('适用于剧本和画布作品'));
     expect(skill.whenToUse, isNot(contains('音频')));
+    final delegation = RegExp('委派|子代理|SpawnAgent');
+    expect(skill.prompt, isNot(matches(delegation)));
     for (final ref in skill.references) {
       expect(ref.content, isNot(contains('剧本工具使用规范')), reason: ref.path);
+      expect(ref.content, isNot(matches(delegation)), reason: ref.path);
     }
     expect(
       skill.references

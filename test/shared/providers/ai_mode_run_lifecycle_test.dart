@@ -1,4 +1,4 @@
-// 职责: 验证圆桌离页后按需创建成员客户端、执行 Read、落库并归还租约。
+// 职责: 验证圆桌离页后按需创建成员客户端、读取作品与技能、落库并归还租约。
 // 关联文件:
 //   lib/shared/services/ai/mode_run_resources.dart
 //   lib/shared/services/ai/tools_read.dart
@@ -14,6 +14,9 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/providers/agent_council_providers.dart';
 import 'package:reveric/shared/providers/trace_providers.dart';
 import 'package:reveric/shared/models/agent_council_models.dart';
+import 'package:reveric/shared/models/agent_skill_reference.dart';
+import 'package:reveric/shared/models/novel_agent_skill.dart';
+import 'package:reveric/shared/providers/novel_agent_skill_providers.dart';
 import 'package:reveric/shared/services/ai/agent_council_orchestrator.dart';
 import 'package:reveric/shared/services/ai/mode_run_resources.dart';
 import 'package:reveric/shared/services/ai/chat.dart';
@@ -91,6 +94,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          installedAgentSkillsProvider.overrideWith(_CouncilSkills.new),
           traceReporterServiceProvider.overrideWith((ref) => _Trace()),
           usageServiceProvider.overrideWith((ref) => _Usage()),
           currentAiConfigProvider(
@@ -183,6 +187,8 @@ void main() {
       final result = await tester.runAsync(() => pending);
       expect(result?.phase, CouncilPhase.completed);
       expect(round.readTitle, 'Updated');
+      expect(round.skillInstructions, contains('Check continuity'));
+      expect(round.skillReference, 'Scene checklist');
       expect(registry.debugRefCountFor(config), 0);
       final rows = await tester.runAsync(
         () => contentDb.aiChatMessageDao.getBySession('session'),
@@ -229,6 +235,25 @@ void main() {
   );
 }
 
+class _CouncilSkills extends InstalledAgentSkillsNotifier {
+  @override
+  Future<List<NovelAgentSkillModel>> build() async => const [
+    NovelAgentSkillModel(
+      id: 'local',
+      sourceKind: AgentSkillSourceKind.novelLocal,
+      name: '场景核对',
+      description: 'Check scenes',
+      prompt: 'Check continuity',
+      references: [
+        AgentSkillReferenceFile(
+          path: 'references/scenes.md',
+          content: 'Scene checklist',
+        ),
+      ],
+    ),
+  ];
+}
+
 class _Trace implements TraceReporterService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -240,6 +265,8 @@ class _DelayedReadRound extends AgentCouncilOrchestrator {
   final started = Completer<void>();
   final resume = Completer<void>();
   String? readTitle;
+  String? skillInstructions;
+  String? skillReference;
 
   @override
   Future<AgentCouncilSession> runRound({
@@ -261,7 +288,25 @@ class _DelayedReadRound extends AgentCouncilOrchestrator {
     started.complete();
     await resume.future;
     final second = await aiServiceResolver!(memberModel);
-    final read = await second!.toolManager!.executeTool(
+    final tools = second!.toolManager!;
+    expect(second.availableSkills, same(aiService.availableSkills));
+    final names = second.availableSkills.map((skill) => skill.name);
+    expect(names, containsAll(['场景核对', '故事连续性维护']));
+    expect(names, isNot(contains('可视化展示')));
+    expect(tools.skillNamesProvider!(), orderedEquals(names));
+    final skill = await aiService.toolManager!.executeTool(
+      name: 'AgentSkill',
+      input: {'name': '场景核对'},
+      callId: 'main-skill',
+    );
+    skillInstructions = skill['content'] as String?;
+    final reference = await tools.executeTool(
+      name: 'AgentSkill',
+      input: {'name': '场景核对', 'path': 'references/scenes.md'},
+      callId: 'member-reference',
+    );
+    skillReference = reference['content'] as String?;
+    final read = await tools.executeTool(
       name: 'Read',
       input: {'path': '/works/${session.novelId}/title'},
       callId: 'after-unmount',

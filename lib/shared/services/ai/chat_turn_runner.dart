@@ -9,7 +9,7 @@
 //   lib/shared/services/ai/context_message_matcher.dart
 //   lib/shared/services/ai/context_summarizer.dart
 //   lib/shared/services/ai/usage_hook.dart
-//   lib/shared/services/bundled_control_skills.dart
+//   lib/shared/services/ai/skill_context.dart
 //   lib/shared/providers/ai_providers.dart
 //   lib/shared/providers/spawn_agent_run_providers.dart
 //   lib/shared/providers/subagent_providers.dart
@@ -31,7 +31,6 @@ import '../plugins/agent_dispatcher.dart';
 import 'dart:math';
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -55,7 +54,6 @@ import '../../logger/app_logger.dart';
 import '../../models/agent_skill.dart';
 import '../../models/ai_chat_models.dart';
 import '../../models/ai_run_failure.dart';
-import '../../models/novel_agent_skill.dart';
 import '../../models/ai_provider.dart';
 import '../../models/ai_session_mode.dart';
 import '../../models/models_catalog.dart';
@@ -72,14 +70,12 @@ import '../system_notification_service.dart';
 import '../../providers/settings_navigation.dart';
 import 'pending_ask_user.dart';
 import '../../providers/canvas_providers.dart' show canvasAiActivityProvider;
-import '../../providers/novel_agent_skill_providers.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/subagent_providers.dart';
 import '../../providers/todo_providers.dart';
 import '../../providers/trace_providers.dart';
 import '../../providers/usage_query_providers.dart';
-import '../../services/bundled_control_skills.dart';
 import 'media/production.dart';
 import '../production/canvas_service.dart';
 import '../storyboard/service.dart';
@@ -99,6 +95,7 @@ import 'usage_hook.dart';
 import 'prompts/ai_prompt_service.dart';
 import 'prompts/use_cases/chat_prompt_use_case.dart';
 import 'run_command_parser.dart';
+import 'skill_context.dart';
 import 'spawn_agent_handler.dart';
 import 'tool_result_payloads.dart';
 import 'sessions/run_command_handler.dart';
@@ -473,24 +470,6 @@ String _userFriendlyError(
   return fallback;
 }
 
-class _ChatSkillContext {
-  const _ChatSkillContext({
-    required this.summaries,
-    required this.content,
-    required this.loader,
-  });
-
-  static const empty = _ChatSkillContext(
-    summaries: <AgentSkillSummary>[],
-    content: <String, String>{},
-    loader: null,
-  );
-
-  final List<AgentSkillSummary> summaries;
-  final Map<String, String> content;
-  final Future<AgentSkillLoadResult?> Function(String name)? loader;
-}
-
 /// 复用 chat 编排跑一轮 turn。面板与后台会话 共用同一份执行逻辑。
 ///
 /// 把面板特有的交互行为以可注入 hook 暴露：
@@ -708,105 +687,13 @@ class ChatTurnRunner {
     ({List<String> names, Future<AgentSkillLoadResult?> Function(String)? load})
   >
   skillContextForTest() async {
-    final context = await _loadCurrentSkillContext(promptContext.contentKind);
+    final context = await AgentSkillContext.load(
+      container,
+      promptContext.contentKind,
+    );
     return (
       names: context.summaries.map((skill) => skill.name).toList(),
       load: context.loader,
-    );
-  }
-
-  Future<_ChatSkillContext> _loadCurrentSkillContext(String contentKind) async {
-    // 技能应用全局：读取全局可执行 NovelAgentSkill；未命中 name 且该 name ∈
-    // bundledControlCallNames 时回落到 Bundled Control Skills。同名
-    // NovelAgentSkill（含 disabled/blocked）视为命中，跳过 bundled fallback
-    // （方案 §3 决策 D：用户可显式安装同名 NovelAgentSkill 覆盖 bundled 默认行为）。
-    final List<NovelAgentSkillModel> skills;
-    try {
-      skills = await container.read(installedAgentSkillsProvider.future);
-    } catch (e) {
-      _log.error('Failed to load skills', error: e);
-      return _ChatSkillContext.empty;
-    }
-    final executable = skills.where((skill) => skill.isExecutable).toList();
-    final installedNames = <String>{for (final skill in skills) skill.name};
-
-    // 加载未被 NovelAgentSkill 覆盖的 Bundled Control Skills 作为默认 fallback。
-    // Fail loud: BundledControlSkillsLoader 在 asset/frontmatter 异常时抛 StateError，
-    // 不在此处捕获（遵循 .agents/rules/error-handling.md 不静默降级）。
-    final bundledFallback = <BundledControlSkill>[];
-    for (final callName in bundledControlCallNames) {
-      if (installedNames.contains(callName)) {
-        continue;
-      }
-      final bundled = await const BundledControlSkillsLoader().findByCallName(
-        rootBundle,
-        callName,
-        contentKind: contentKind,
-      );
-      if (bundled != null) {
-        bundledFallback.add(bundled);
-      }
-    }
-
-    final content = <String, String>{
-      for (final skill in executable) skill.name: skill.prompt,
-      for (final skill in bundledFallback) skill.callName: skill.prompt,
-    };
-
-    Future<AgentSkillLoadResult?> loader(String name) async {
-      // NovelAgentSkill 命中（含 disabled/blocked）优先级高于 bundled。
-      final skill = await container
-          .read(installedAgentSkillsProvider.notifier)
-          .readPackageByName(name, forExecution: true);
-      if (skill != null) {
-        if (!skill.isExecutable) {
-          return null;
-        }
-        return AgentSkillLoadResult(
-          instructions: skill.prompt,
-          skillRoot: skill.skillRoot,
-          references: skill.references,
-        );
-      }
-      // Bundled Control Skills fallback：仅对 bundledControlCallNames 中的固定
-      // call_name 生效。
-      // Fail loud: StateError 由 BundledControlSkillsLoader 抛出，不在此处捕获。
-      if (bundledControlCallNames.contains(name)) {
-        final bundled = await const BundledControlSkillsLoader().findByCallName(
-          rootBundle,
-          name,
-          contentKind: contentKind,
-        );
-        if (bundled == null) {
-          return null;
-        }
-        return AgentSkillLoadResult(
-          instructions: bundled.prompt,
-          references: bundled.references,
-        );
-      }
-      return null;
-    }
-
-    return _ChatSkillContext(
-      summaries: <AgentSkillSummary>[
-        ...executable.map(
-          (skill) => AgentSkillSummary(
-            name: skill.name,
-            whenToUse: skill.whenToUse,
-            description: skill.description,
-          ),
-        ),
-        ...bundledFallback.map(
-          (skill) => AgentSkillSummary(
-            name: skill.callName,
-            whenToUse: skill.whenToUse,
-            description: skill.description,
-          ),
-        ),
-      ],
-      content: Map<String, String>.unmodifiable(content),
-      loader: loader,
     );
   }
 
@@ -1445,7 +1332,8 @@ class ChatTurnRunner {
 
     // Load agent skills: progressive disclosure — only summaries in prompt,
     // full instructions loaded via Skill tool.
-    final skillContext = await _loadCurrentSkillContext(
+    final skillContext = await AgentSkillContext.load(
+      container,
       promptContext.contentKind,
     );
     tm.skillLoader = skillContext.loader;
@@ -1472,7 +1360,6 @@ class ChatTurnRunner {
         systemInstruction: aiPromptService.chatPanel.orchestratorInstruction(),
         availableSubAgents: availableSubAgents,
         availableSkills: skillContext.summaries,
-        skillContent: skillContext.content,
         novel: novel,
         identityPrompt: appSettings.aiAgentIdentity,
         soulPrompt: appSettings.aiAgentSoul,

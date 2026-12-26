@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/agent_skill.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/services/ai/ai_http_client_lease.dart';
 import 'package:reveric/shared/services/ai/ai_service_config.dart';
@@ -82,6 +83,7 @@ void main() {
   });
 
   Future<AiClient> parent({
+    SkillLoaderCallback? skillLoader,
     AiNovelReader? reader,
     CrossWorkAccess? access,
     AiToolEventCallback? started,
@@ -101,6 +103,7 @@ void main() {
         sourceSessionId: 'parent',
         crossWorkAccess: access,
         providerReader: appDb.aiProviderDao.getAll,
+        skillLoader: skillLoader,
         onToolStarted: started,
         onToolFinished: finished,
       ),
@@ -126,6 +129,33 @@ void main() {
     resources.add(resource);
     return resource;
   }
+
+  test(
+    'child hides display skill in lookup hints but can load it by name',
+    () async {
+      final client = await parent(
+        skillLoader: (name) async => name == '可视化展示'
+            ? const AgentSkillLoadResult(instructions: 'Display instructions')
+            : null,
+      );
+      final parentTools = client.toolManager!;
+      parentTools.skillNamesProvider = () => const ['我的写法', '可视化展示'];
+      final childTools = (await child(client)).toolManager;
+      final missing = await childTools.executeTool(
+        name: 'AgentSkill',
+        input: {'name': 'unknown'},
+        callId: 'child-missing',
+      );
+      expect(missing['available_agent_skill_names'], ['我的写法']);
+      expect(parentTools.skillNamesProvider!(), ['我的写法', '可视化展示']);
+      final display = await childTools.executeTool(
+        name: 'AgentSkill',
+        input: {'name': '可视化展示'},
+        callId: 'child-display',
+      );
+      expect(display['content'], contains('Display instructions'));
+    },
+  );
 
   test('child requires media capability for inherited style queries', () async {
     final client = await parent();

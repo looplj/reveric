@@ -295,6 +295,36 @@ void main() {
       expect(prompt, isNot(contains('chapters/{chapter_id}')));
     });
 
+    test('制片审查优先在后台执行，依赖结论的生成和交付仍需等审查通过', () {
+      for (final mobile in [false, true]) {
+        final prompt = const ChatPromptUseCase().system(
+          ChatPanelPromptInput(
+            context: const AiSessionContext(contentKind: contentKindCanvas),
+            systemInstruction: PromptTemplateService.instance.rawAsset(
+              'assets/prompts/agent/orchestrator',
+            ),
+            isMobile: mobile,
+            availableSubAgents: const [
+              SubAgent(
+                id: 'review',
+                slug: 'production_review',
+                name: '制片审查',
+                description: '视频出片后盲审画面连续性',
+                prompt: '',
+                scope: SubAgentScope.global,
+                sortOrder: 0,
+              ),
+            ],
+          ),
+        );
+
+        expect(prompt, contains('优先后台执行审查'));
+        expect(prompt, contains('继续推进不依赖审查结论的任务'));
+        expect(prompt, contains('审查通过后才能执行依赖该结论的生成或交付'));
+        expect(prompt, isNot(contains('同步等待结论')));
+      }
+    });
+
     test('剧本工作区展示正文类内置与自定义 SubAgent', () {
       final prompt = const ChatPromptUseCase().system(
         ChatPanelPromptInput(

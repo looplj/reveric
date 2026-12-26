@@ -15,6 +15,7 @@ import 'package:reveric/shared/agent/fake_agent.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/agent_council_models.dart';
+import 'package:reveric/shared/models/agent_skill.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/monologue_models.dart';
@@ -42,8 +43,11 @@ const _context = AiSessionContext(
 );
 
 class _PromptCaptureAiClient extends AiClient {
-  _PromptCaptureAiClient(this.fakeClient, this.fakeToolManager)
-    : super(aiProviderBuiltinDefaults.first, chatModel: 'test-model');
+  _PromptCaptureAiClient(
+    this.fakeClient,
+    this.fakeToolManager, {
+    super.availableSkills,
+  }) : super(aiProviderBuiltinDefaults.first, chatModel: 'test-model');
 
   final FakeProviderClient fakeClient;
   final AiToolManager fakeToolManager;
@@ -110,6 +114,8 @@ void main() {
       workingOverlayService: toolManager.workingOverlayService,
       workId: context.workId,
       contentKind: context.contentKind,
+      skillLoader: (_) async =>
+          const AgentSkillLoadResult(instructions: 'Full instructions'),
     )..registerAllTools();
     addTearDown(canvasTools.dispose);
     final fake = FakeProviderClient(
@@ -127,11 +133,21 @@ void main() {
               prompt: 'Review this work.',
             ),
           ],
-          aiService: _PromptCaptureAiClient(fake, canvasTools),
+          aiService: _PromptCaptureAiClient(
+            fake,
+            canvasTools,
+            availableSkills: const [
+              AgentSkillSummary(name: '画布作品工具', description: '操作画布时使用'),
+            ],
+          ),
           context: context,
           config: const AgentCouncilConfig(maxRounds: 1, autoSummarize: false),
         );
-    final system = fake.capturedStreamRequests.single.messages.first.content;
+    final request = fake.capturedStreamRequests.single;
+    final system = request.messages.first.content;
+    expect(system, contains('<name>画布作品工具</name>'));
+    expect(system, isNot(contains('Full instructions')));
+    expect(request.tools!.map((tool) => tool.name), contains('AgentSkill'));
     expect(system, contains('当前作品类型：画布'));
     expect(system, contains('production/clips/{clip_id}'));
     expect(system, isNot(contains('chapters/{chapter_id}')));
