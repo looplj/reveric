@@ -35,7 +35,8 @@ String codemodePrelude(
   let sequence = 0;
   let terminal = null;
   const failure = (code, details) => {
-    const error = new Error(code);
+    const reason = details && descriptor(details, 'error')?.value;
+    const error = new Error(typeof reason === 'string' && reason.trim() ? reason : code);
     error.error_code = code;
     if (details) {
       for (const key of ['error', 'hint', 'recovery', 'result']) {

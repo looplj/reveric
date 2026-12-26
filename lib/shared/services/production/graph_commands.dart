@@ -112,32 +112,28 @@ final class LocalProductionGraphCommands implements ProductionGraphCommands {
     Optional<String> title = const Optional.absent(),
   }) => _write(target, () async {
     final node = await _node(target, id);
-    if (title case Present(
-      :final value,
-    ) when node.clipId == null || value != node.title) {
-      if (node.clipId != null) {
-        throw const StoryboardException.field(
-          'invalid_config',
-          'title',
-          'To move a clip node, send x and y without title. '
-              'To rename the clip, use Write on its clips resource with ref_id as the clip ID.',
-        );
-      }
-      if (node.editingId case final editingId?) {
-        final project = await _db.editingDao.get(editingId);
-        if (project == null) {
-          throw const StoryboardException('source_missing');
+    if (title case Present(:final value)) {
+      if (node.clipId case final clipId?) {
+        if (value != node.title) {
+          await _shots.renameClipFromNode(clipId, value);
         }
-        await _db.editingDao.save(
-          editingId,
-          expectedRevision: project.revision,
-          title: value,
+      } else {
+        if (node.editingId case final editingId?) {
+          final project = await _db.editingDao.get(editingId);
+          if (project == null) {
+            throw const StoryboardException('source_missing');
+          }
+          await _db.editingDao.save(
+            editingId,
+            expectedRevision: project.revision,
+            title: value,
+          );
+        }
+        await _db.canvasDao.updateActiveNodeFields(
+          id,
+          CanvasNodesCompanion(title: Value(value)),
         );
       }
-      await _db.canvasDao.updateActiveNodeFields(
-        id,
-        CanvasNodesCompanion(title: Value(value)),
-      );
     }
     if (x.isPresent || y.isPresent) {
       await _groups.move(node, x.orElse(node.x), y.orElse(node.y));

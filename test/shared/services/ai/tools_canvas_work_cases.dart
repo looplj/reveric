@@ -1114,7 +1114,7 @@ void main() {
     },
   );
 
-  test('renaming a clip also updates the stored canvas node title', () async {
+  test('clip and canvas node titles stay in sync in both directions', () async {
     final clip = await call('Create', 'production/clips', {
       'kind': 'image',
       'title': 'Old',
@@ -1132,9 +1132,23 @@ void main() {
       'y': 110,
     });
     expect(moved['ok'], true, reason: '$moved');
-    final rejected = await call('Write', path, {'title': 'other', 'x': 650});
-    expect(rejected['error'], contains('clips'));
-    expect((await call('Read', path))['x'], 345);
+    final marked = await call('Write', path, {'title': '【废弃】Old'});
+    expect(marked['ok'], true, reason: '$marked');
+    expect(marked['title'], '【废弃】Old');
+    expect((marked['x'], marked['y']), (345, 110));
+    expect(
+      (await call('Read', 'production/clips/${clip['id']}'))['title'],
+      '【废弃】Old',
+    );
+    final updated = await call('Write', path, {
+      'title': 'Moved',
+      'x': 650,
+      'y': 220,
+    });
+    expect(updated['ok'], true, reason: '$updated');
+    final stored = (await db.canvasDao.getNodeById(node['id'] as String))!;
+    expect((stored.title, stored.x, stored.y), ('Moved', 650, 220));
+    expect((await canvas.shots.getShot(stored.clipId!))!.title, 'Moved');
     final renamed = await call('Write', 'production/clips/${clip['id']}', {
       'title': 'New',
     });

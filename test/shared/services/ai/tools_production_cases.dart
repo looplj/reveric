@@ -1157,6 +1157,34 @@ void main() {
     );
   }
 
+  test('subject image nodes reject renaming without moving', () async {
+    final content = NovelContentService(db);
+    final subjects = {
+      'character_id': await content.createCharacterProfile(name: 'Actor'),
+      'location_id': await content.locationsService.createLocation(name: 'Set'),
+      'item_id': await content.createItem(type: 'item', title: 'Prop'),
+    };
+    final shots = StoryboardService(db);
+    for (final subject in subjects.entries) {
+      final clip = await call('Create', 'clips', {
+        'episode_id': episode,
+        'kind': 'image',
+        'title': 'Reference',
+        subject.key: subject.value,
+      });
+      ok(clip);
+      final node = await shots.ensureClipNode(clip['id'] as String);
+      final result = await call('Write', '$canvasPath/nodes/${node.id}', {
+        'title': 'Changed',
+        'x': node.x + 100,
+      });
+      expect(result['error_code'], 'invalid_argument', reason: '$result');
+      final stored = (await db.canvasDao.getNodeById(node.id))!;
+      expect((stored.title, stored.x), (node.title, node.x));
+      expect((await shots.getShot(node.clipId!))!.title, 'Reference');
+    }
+  });
+
   test('image Create still validates the subject', () async {
     final image = await call('Create', 'clips', {
       'episode_id': episode,
@@ -1290,10 +1318,17 @@ void main() {
     ok(member);
     expect(member['parent_id'], group.id);
     final stuck = await call('Write', '$canvasPath/nodes/${cells.last['id']}', {
+      'title': 'Rejected move',
       'x': 999,
     });
     expect(stuck['error_code'], isNotNull);
     expect(stuck.toString(), contains('invalid_config'));
+    final unchanged = (await db.canvasDao.getNodeById(member['id'] as String))!;
+    expect((unchanged.title, unchanged.x), (member['title'], member['x']));
+    expect(
+      (await StoryboardService(db).getShot(unchanged.clipId!))!.title,
+      member['title'],
+    );
     ok(
       await call('Write', '$canvasPath/nodes/${group.id}', {'x': 110, 'y': 20}),
     );

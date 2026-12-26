@@ -688,25 +688,11 @@ class ProductionCanvasService {
     if (node.canvasId != canvasId) {
       throw const StoryboardException('invalid_reference');
     }
-    final now = DateTime.now();
     if (node.clipId case final clipId?) {
-      final clip = await shots.getShot(clipId);
-      if (clip == null) {
-        throw StoryboardException(
-          'source_missing',
-          'Clip $clipId of canvas node ${node.id} was not found.',
-        );
-      }
-      if (clip.hasSubject) {
-        throw const StoryboardException('invalid_config');
-      }
-      await (db.update(
-        db.productionClips,
-      )..where((t) => t.id.equals(clipId))).write(
-        ProductionClipsCompanion(title: Value(title), updatedAt: Value(now)),
-      );
+      return shots.renameClipFromNode(clipId, title);
     }
     if (node.stagingId case final id?) {
+      final now = DateTime.now();
       await db.screenplayDao.serializeStaging(id, () async {
         final row = await db.screenplayDao.getStaging(id);
         if (row == null) {

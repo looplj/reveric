@@ -177,7 +177,7 @@ try {
       expect(result.errorCode, isNull);
       expect(result.failedCount, 1);
       expect(result.returnValue, {
-        'message': 'old_text_not_found',
+        'message': 'The original text does not match.',
         'error_code': 'old_text_not_found',
         'error': 'The original text does not match.',
         'hint': 'Read the field and copy the original text exactly.',
@@ -186,6 +186,20 @@ try {
         'hasHostDetails': false,
       });
       await runtime.settled;
+
+      final hidden = await FjsRuntime().run(
+        code: '''
+try { await tools.Read({}); }
+catch (error) { return [error.message, error.error_code, error.error]; }
+''',
+        tools: [_read],
+        executeTool: (_, _) async => {
+          'ok': false,
+          'error_code': 'exception',
+          'error': 'PRIVATE HOST PATH',
+        },
+      );
+      expect(hidden.returnValue, ['exception', 'exception', null]);
 
       Future<Map<String, dynamic>> fail(
         String name,

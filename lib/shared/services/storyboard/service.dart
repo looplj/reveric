@@ -14,6 +14,7 @@ import '../../logger/app_logger.dart';
 import '../../models/screenplay.dart';
 import '../../models/content_kind.dart';
 import '../../models/production/settings.dart';
+import '../../models/production/subject.dart';
 import '../../models/storyboard/prompt.dart';
 import '../../models/video/request.dart';
 import '../../models/production/input.dart';
@@ -477,6 +478,38 @@ class StoryboardService {
     );
     return (await database.canvasDao.getCanvasById(id))!;
   }
+
+  /// 画布卡片与 AI 节点写入共用。主体图片展示主体名称，不能在画布改名。
+  Future<void> renameClipFromNode(String clipId, String title) =>
+      write('UPDATE production_clips,canvas_nodes', clipId, () async {
+        final clip = await getShot(clipId);
+        if (clip == null) {
+          throw StoryboardException(
+            'source_missing',
+            'Clip $clipId was not found.',
+          );
+        }
+        if (clip.hasSubject) {
+          throw const StoryboardException.field(
+            'invalid_config',
+            'title',
+            'Subject image nodes cannot be renamed on the canvas.',
+          );
+        }
+        await (database.update(
+          database.productionClips,
+        )..where((t) => t.id.equals(clipId))).write(
+          ProductionClipsCompanion(
+            title: Value(title),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+        await database.canvasDao.updateReferenceTitles(
+          refType: canvasNodeRefTypeProductionClip,
+          refId: clipId,
+          title: title,
+        );
+      });
 
   Future<CanvasNode> ensureClipNode(String clipId) =>
       write('ENSURE_NODE', clipId, () async {
