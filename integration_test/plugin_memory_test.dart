@@ -14,7 +14,7 @@ import 'package:reveric/shared/agent/agent_config.dart';
 import 'package:reveric/shared/agent/agent_event.dart';
 import 'package:reveric/shared/agent/client/openai_responses_client.dart';
 import 'package:reveric/shared/services/plugins/agent_dispatcher.dart';
-import '../test/shared/services/plugins/agent_dispatcher_test.dart'
+import '../test/shared/services/plugins/agent_dispatcher_cases.dart'
     show RequestInner;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -32,7 +32,7 @@ import 'package:reveric/shared/widgets/plugin_view/surface.dart';
 import 'package:reveric/shared/widgets/a2ui/components/display.dart'
     show a2uiIconAssets;
 
-import '../test/shared/widgets/plugin_view/input_test.dart' show wrap;
+import '../test/shared/widgets/plugin_view/input_cases.dart' show wrap;
 
 Future<void> waitFor(PluginUiSession page, bool Function() ready) async {
   final end = DateTime.now().add(const Duration(seconds: 10));

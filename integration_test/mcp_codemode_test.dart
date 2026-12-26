@@ -6,7 +6,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:drift/native.dart';
-import '../test/shared/services/mcp/adapter_test.dart' show reply;
+import '../test/shared/services/mcp/adapter_cases.dart' show reply;
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -28,7 +28,7 @@ import 'package:reveric/shared/services/mcp/settings_orchestrator.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import '../test/helpers/novel_write_fixture.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
-import '../test/shared/services/mcp/execution_test.dart'
+import '../test/shared/services/mcp/execution_cases.dart'
     show ExecutionConnection;
 import '../test/shared/services/ai/mcp/agent_scope_test.dart' show CountHook;
 

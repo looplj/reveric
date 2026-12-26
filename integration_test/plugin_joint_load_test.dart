@@ -24,7 +24,7 @@ import 'package:reveric/shared/services/plugins/ui_session.dart';
 import 'package:reveric/shared/widgets/a2ui/components/display.dart'
     show a2uiIconAssets;
 import 'package:reveric/shared/widgets/plugin_view/surface.dart';
-import '../test/shared/widgets/plugin_view/input_test.dart' show wrap;
+import '../test/shared/widgets/plugin_view/input_cases.dart' show wrap;
 
 Future<void> until(FutureOr<bool> Function() ready) async {
   final end = DateTime.now().add(const Duration(seconds: 10));

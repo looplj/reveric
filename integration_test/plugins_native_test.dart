@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/plugins/host.dart
 //   lib/shared/widgets/settings/plugins/section.dart
-//   test/shared/widgets/settings/plugins_section_test.dart
+//   test/shared/widgets/settings/plugins_section_cases.dart
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -14,7 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
 import 'package:reveric/shared/services/plugins/host.dart';
 import 'package:reveric/shared/services/plugins/registry.dart';
-import '../test/shared/widgets/settings/plugins_section_test.dart'
+import '../test/shared/widgets/settings/plugins_section_cases.dart'
     show wrapPluginSettings;
 
 void main() {

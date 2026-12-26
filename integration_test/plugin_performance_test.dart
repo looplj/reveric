@@ -22,7 +22,7 @@ import 'package:reveric/shared/models/plugin/manifest.dart';
 import 'package:reveric/shared/services/plugins/runtime.dart';
 import 'package:reveric/shared/services/plugins/ui_session.dart';
 import 'package:reveric/shared/widgets/plugin_view/surface.dart';
-import '../test/shared/widgets/plugin_view/input_test.dart' show wrap;
+import '../test/shared/widgets/plugin_view/input_cases.dart' show wrap;
 
 Future<void> ready(PluginUiSession page, bool Function() predicate) async {
   final end = DateTime.now().add(const Duration(seconds: 10));

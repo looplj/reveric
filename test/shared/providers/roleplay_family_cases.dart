@@ -20,6 +20,7 @@ import 'package:reveric/shared/models/roleplay_models.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/providers/agent_profile_providers.dart';
 import 'package:reveric/shared/providers/ai_mode_processing.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/roleplay_providers.dart';
 import 'package:reveric/shared/providers/trace_providers.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
@@ -73,6 +74,7 @@ void main() {
         final titleResult = Completer<String>();
         final container = ProviderContainer(
           overrides: [
+            appDatabaseProvider.overrideWithValue(database),
             aiModeClientFactoryProvider.overrideWithValue(
               (_) async =>
                   AiModeOwnedClient(_TitleAiClient(titleResult.future), () {}),

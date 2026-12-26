@@ -230,7 +230,7 @@ void main() {
       await lease.release();
     }
     final sessions = await run('sessions', 'list', workId: workId);
-    expect(sessions['data'], containsPair('work_id', workId));
+    expect(sessions, containsPair('work_id', workId));
     final map = await run(
       'maps',
       'draft',

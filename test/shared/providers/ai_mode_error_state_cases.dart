@@ -9,9 +9,11 @@
 //   .agents/rules/state-management.md
 import 'dart:convert';
 
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/agent/agent_hook.dart';
+import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/agent_profile.dart';
 import 'package:reveric/shared/models/agent_council_models.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
@@ -23,7 +25,9 @@ import 'package:reveric/shared/models/theater_models.dart';
 import 'package:reveric/shared/providers/agent_profile_providers.dart';
 import 'package:reveric/shared/providers/agent_council_providers.dart';
 import 'package:reveric/shared/providers/monologue_providers.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/roleplay_providers.dart';
+import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/theater_providers.dart';
 import 'package:reveric/shared/providers/trace_providers.dart';
 import 'package:reveric/shared/services/ai/agent_council_orchestrator.dart';
@@ -307,8 +311,12 @@ void main() {
   });
 
   test('cross-family start failures update only the target session', () async {
+    final database = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(database.close);
     final container = ProviderContainer(
       overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        appSettingsDatabaseProvider.overrideWithValue(database),
         aiModeClientFactoryProvider.overrideWithValue(
           (_) async => AiModeOwnedClient(_MissingToolManagerAiClient(), () {}),
         ),
