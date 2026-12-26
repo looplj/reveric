@@ -244,9 +244,13 @@ void main() {
           expect(text, contains('简单确认或进度汇报用文字即可'), reason: kind);
           expect(text, isNot(contains('交付刚创建或生成的资源')), reason: kind);
         }
-        expect(desktop, contains("view='production_canvas'"), reason: kind);
-        expect(desktop, contains('避免逐个重复展示节点'), reason: kind);
-        expect(desktop, contains('并排比较'), reason: kind);
+        if (kind == contentKindNovel) {
+          expect(desktop, isNot(contains('production_canvas')), reason: kind);
+        } else {
+          expect(desktop, contains("view='production_canvas'"), reason: kind);
+          expect(desktop, contains('避免逐个重复展示节点'), reason: kind);
+          expect(desktop, contains('并排比较'), reason: kind);
+        }
         expect(desktop, isNot(contains('移动端来回切换页面')), reason: kind);
         expect(mobile, contains('主动在对话里展示'), reason: kind);
         expect(mobile, isNot(contains('默认加载「可视化展示」')), reason: kind);

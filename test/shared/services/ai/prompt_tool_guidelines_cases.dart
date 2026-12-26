@@ -154,15 +154,122 @@ void main() {
       final baseline = File(
         'assets/prompts/fragments/prose_quality_baseline.md',
       ).readAsStringSync().trim();
+      final canvasBaseline = File(
+        'assets/prompts/fragments/prose_quality_canvas.md',
+      ).readAsStringSync().trim();
       final orchestrator = PromptTemplateService.instance.renderAsset(
         'assets/prompts/agent/orchestrator',
         PromptFragments.orchestratorTemplateVariables(),
       );
       expect(orchestrator, contains(baseline));
+      final canvasOrchestrator = PromptTemplateService.instance.renderAsset(
+        'assets/prompts/agent/orchestrator',
+        PromptFragments.orchestratorTemplateVariables(
+          contentKind: contentKindCanvas,
+        ),
+      );
+      expect(canvasOrchestrator, contains(canvasBaseline));
+      expect(canvasOrchestrator, isNot(contains(baseline)));
       for (final slug in ['writer', 'review']) {
         for (final kind in _contentKinds) {
           expect(_renderAgent(slug, kind), contains(baseline), reason: slug);
         }
+      }
+    });
+
+    test('orchestrator fragments keep branching out of Markdown', () {
+      final paths = [
+        'assets/prompts/agent/orchestrator',
+        PromptFragmentPaths.proseQualityCanvas,
+        ...PromptFragmentPaths.all.where(
+          (path) => path.contains('/orchestrator_'),
+        ),
+      ];
+      for (final path in paths) {
+        final raw = PromptTemplateService.instance.rawAsset(path);
+        expect(raw, isNot(contains('{{#')), reason: path);
+        expect(raw, isNot(contains('{{^')), reason: path);
+      }
+    });
+
+    test('preserves blank lines in persona and custom Agent templates', () {
+      const example = '第一段\n\n\n\n第二段';
+      final template = PromptTemplateService.instance.rawAsset(
+        'assets/prompts/agent/orchestrator',
+      );
+      final chat = const ChatPromptUseCase().system(
+        ChatPanelPromptInput(
+          context: const AiSessionContext(),
+          systemInstruction: template,
+          identityPrompt: example,
+        ),
+      );
+      expect(chat, contains(example));
+      for (final isSubAgent in [true, false]) {
+        final custom = const AgentPromptUseCase().renderPromptTemplate(
+          '{{novel_title}}\n\n\n\n第二段',
+          context: const AiSessionContext(novelName: '第一段'),
+          isSubAgent: isSubAgent,
+        );
+        expect(custom, example);
+      }
+    });
+
+    test('setup guidance only requests the wizard when available', () {
+      final rawOrchestrator = PromptTemplateService.instance.rawAsset(
+        'assets/prompts/agent/orchestrator',
+      );
+      final setupChat = const ChatPromptUseCase().system(
+        ChatPanelPromptInput(
+          context: const AiSessionContext(
+            databasePath: '/novels/demo',
+            workId: 'demo',
+            contentKind: contentKindNovel,
+            novelChatSessionCount: 1,
+          ),
+          systemInstruction: rawOrchestrator,
+          novelOnboardingEligible: true,
+        ),
+      );
+      expect(setupChat, contains('若「创作向导」AgentSkill 可用'));
+      expect(setupChat, isNot(contains('规则初始化')));
+    });
+
+    test('general shares workspace rules without main chat interactions', () {
+      final rawOrchestrator = PromptTemplateService.instance.rawAsset(
+        'assets/prompts/agent/orchestrator',
+      );
+      for (final kind in _contentKinds) {
+        final context = AiSessionContext(workId: 'work_1', contentKind: kind);
+        final parent = _chatSystem(
+          context: context,
+          systemInstruction: rawOrchestrator,
+        );
+        final subAgent = const AgentPromptUseCase().renderPromptTemplate(
+          rawOrchestrator,
+          isSubAgent: true,
+          context: context,
+        );
+        expect(subAgent, isNot(contains('{{')), reason: kind);
+        expect(subAgent, contains('交回主对话'), reason: kind);
+        expect(subAgent, isNot(contains('AskUser')), reason: kind);
+        expect(subAgent, isNot(contains('SuggestNextAction')), reason: kind);
+        expect(parent, contains('AskUser'), reason: kind);
+        expect(parent, contains('SuggestNextAction'), reason: kind);
+        expect(parent, isNot(contains('交回主对话')), reason: kind);
+        expect(
+          subAgent.split('# 操作准则').first,
+          parent.split('# 操作准则').first,
+          reason: kind,
+        );
+        if (kind == contentKindNovel) {
+          expect(subAgent, contains('未经作者授权，不擅自写入或重整角色关系'));
+          expect(subAgent, isNot(contains('是否需要整理关系图谱')));
+        }
+        expect(subAgent, isNot(contains('系统管理')), reason: kind);
+        expect(subAgent, isNot(contains('记忆工具')), reason: kind);
+        expect(subAgent, isNot(contains('工具动作')), reason: kind);
+        expect(subAgent, isNot(contains('创作向导')), reason: kind);
       }
     });
   });

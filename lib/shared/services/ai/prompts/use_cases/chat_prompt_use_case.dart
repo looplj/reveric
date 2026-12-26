@@ -101,7 +101,7 @@ class ChatPromptUseCase {
       PromptSection(
         key: 'system_instruction',
         title: '工作指南',
-        content: _renderString(
+        content: PromptTemplateService.renderString(
           systemInstructionText,
           _systemInstructionVariables(input),
         ),
@@ -245,53 +245,43 @@ class ChatPromptUseCase {
 
   Map<String, dynamic> _systemInstructionVariables(ChatPanelPromptInput input) {
     final context = input.workContext;
-    final variables = <String, dynamic>{
-      'user_name': context.username?.trim().isNotEmpty == true
-          ? context.username!.trim()
-          : '用户',
-      'novel_name': context.novelName ?? '',
-      'novel_title': context.novelName ?? '',
-      'chapter_title': '',
-      'workspace_title': '',
-      'workspace_content': '',
-    };
-    variables['canvas_workspace'] = context.contentKind == contentKindCanvas;
-    variables['mobile_workspace'] =
-        input.isMobile ?? isMobilePlatform(defaultTargetPlatform);
-    if (context.contentKind == contentKindScreenplay) {
-      variables['screenplay_workspace'] = true;
-    }
-    variables.addAll(input.variableOverrides);
-    variables.addAll(PromptFragments.orchestratorTemplateVariables());
-    variables['fragment_identity'] = _wrapAsSection(
-      title: '身份设定',
-      content: input.identityPrompt,
-    );
-    variables['fragment_soul'] = _wrapAsSection(
-      title: '灵魂设定',
-      content: input.soulPrompt,
-    );
-    if (context.contentKind == contentKindNovel &&
+    final rawUserName =
+        input.variableOverrides['user_name'] ?? context.username;
+    final userName = rawUserName?.trim().isNotEmpty == true
+        ? rawUserName!.trim()
+        : '用户';
+    final isMobile = input.isMobile ?? isMobilePlatform(defaultTargetPlatform);
+    final showSetupPhase =
+        context.contentKind == contentKindNovel &&
         SetupPhaseGate.shouldShow(
           hasNovel: context.databasePath?.trim().isNotEmpty == true,
           hasAgentRules: context.userRules?.trim().isNotEmpty == true,
           novelOnboardingEligible: input.novelOnboardingEligible,
           novelChatSessionCount: context.novelChatSessionCount,
-        )) {
-      variables['setup_phase'] = true;
-    }
+        );
+    final variables = <String, dynamic>{
+      'user_name': userName,
+      'novel_name': context.novelName ?? '',
+      'novel_title': context.novelName ?? '',
+      'chapter_title': '',
+      'workspace_title': '',
+      'workspace_content': '',
+      'canvas_workspace': context.contentKind == contentKindCanvas,
+      'mobile_workspace': isMobile,
+      if (context.contentKind == contentKindScreenplay)
+        'screenplay_workspace': true,
+      if (showSetupPhase) 'setup_phase': true,
+      ...PromptFragments.orchestratorTemplateVariables(
+        contentKind: context.contentKind,
+        isSubAgent: false,
+        isMobile: isMobile,
+        userName: userName,
+        identityPrompt: input.identityPrompt,
+        soulPrompt: input.soulPrompt,
+        setupPhase: showSetupPhase,
+      ),
+      ...input.variableOverrides,
+    };
     return variables;
-  }
-
-  String _renderString(String template, Map<String, dynamic> variables) {
-    return PromptTemplateService.renderString(template, variables);
-  }
-
-  String _wrapAsSection({required String title, String? content}) {
-    final trimmed = content?.trim() ?? '';
-    if (trimmed.isEmpty) {
-      return '';
-    }
-    return '# $title\n\n$trimmed';
   }
 }

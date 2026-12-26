@@ -61,20 +61,36 @@ void main() {
       expect(rendered, contains('当前画布的后续制作任务用 `kind=prompt` 建议'));
       expect(rendered, isNot(contains('feature=ai_council')));
     });
-    test('调用时机写在 orchestrator.md，不写进工具描述', () {
-      final raw = File(
+    test('调用时机经由 orchestrator 组装进主对话 system prompt，且按作品区分', () {
+      final rawOrchestrator = File(
         'assets/prompts/agent/orchestrator.md',
       ).readAsStringSync();
+      final novelRendered = const ChatPromptUseCase().system(
+        ChatPanelPromptInput(
+          context: const AiSessionContext(contentKind: contentKindNovel),
+          systemInstruction: rawOrchestrator,
+        ),
+      );
+      final screenplayRendered = const ChatPromptUseCase().system(
+        ChatPanelPromptInput(
+          context: const AiSessionContext(contentKind: contentKindScreenplay),
+          systemInstruction: rawOrchestrator,
+        ),
+      );
 
-      expect(raw, contains('## 下一步建议'));
-      expect(raw, contains('SuggestNextAction'));
-      expect(raw, contains('没有值得推荐的下一步时不要调用'));
-      expect(raw, contains('每回合最多调用一次本工具'));
-      expect(raw, contains('多步任务执行途中不要挂建议'));
-      expect(raw, contains('seed 传议题'));
-      expect(raw, contains('seed 传场景'));
-      expect(raw, contains('seed 传角色名'));
-      expect(raw, contains('一次为限'));
+      for (final rendered in [novelRendered, screenplayRendered]) {
+        expect(rendered, contains('# 下一步建议'));
+        expect(rendered, contains('SuggestNextAction'));
+        expect(rendered, contains('没有值得推荐的下一步时不要调用'));
+        expect(rendered, contains('每回合最多调用一次本工具'));
+        expect(rendered, contains('多步任务执行途中不要挂建议'));
+        expect(rendered, contains('feature=ai_council'));
+        expect(rendered, contains('feature=ai_theater'));
+        expect(rendered, contains('feature=ai_roleplay'));
+        expect(rendered, contains('一次为限'));
+      }
+      expect(novelRendered, contains('本章要核对什么'));
+      expect(screenplayRendered, contains('本场 / 本集要核对什么'));
     });
   });
 }

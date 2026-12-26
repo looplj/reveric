@@ -16,36 +16,130 @@ import 'prompt_composer.dart';
 import '../prompt_template.dart';
 
 abstract final class PromptFragments {
-  static Map<String, dynamic> orchestratorTemplateVariables() {
+  static Map<String, dynamic> orchestratorTemplateVariables({
+    String contentKind = contentKindNovel,
+    bool isSubAgent = false,
+    bool isMobile = false,
+    String userName = '用户',
+    String? identityPrompt,
+    String? soulPrompt,
+    bool setupPhase = false,
+  }) {
+    final identity = isSubAgent ? '' : _section('身份设定', identityPrompt);
+    final soul = isSubAgent ? '' : _section('灵魂设定', soulPrompt);
+    final core = _fragment(PromptFragmentPaths.coreRules);
+    final canvas = contentKind == contentKindCanvas;
+    final screenplay = contentKind == contentKindScreenplay;
+    final foundation = [
+      identity,
+      soul,
+      core,
+      if (!canvas)
+        _fragment(
+          screenplay
+              ? PromptFragmentPaths.screenplayCraft
+              : PromptFragmentPaths.writingCraft,
+        ),
+      _fragment(
+        canvas
+            ? PromptFragmentPaths.proseQualityCanvas
+            : PromptFragmentPaths.proseQualityBaseline,
+      ),
+    ].where((part) => part.isNotEmpty).join('\n\n');
+
+    final workspace = [
+      _fragment(
+        canvas
+            ? PromptFragmentPaths.orchestratorCanvas
+            : PromptFragmentPaths.orchestratorStoryStance,
+        {
+          'user_name': userName.trim().isEmpty ? '用户' : userName.trim(),
+          'foundation': foundation,
+        },
+      ),
+      if (screenplay) ...[
+        _fragment(PromptFragmentPaths.orchestratorScreenplay),
+        _fragment(PromptFragmentPaths.sceneReadingBoundary),
+      ] else if (!canvas) ...[
+        _fragment(PromptFragmentPaths.orchestratorNovel),
+        _fragment(PromptFragmentPaths.chapterReadingBoundary),
+      ],
+    ].join('\n\n');
+
     return {
-      'fragment_core_rules': _rawFragment(PromptFragmentPaths.coreRules),
       ...agentTemplateVariables(),
+      'fragment_core_rules': core,
+      'fragment_identity': identity,
+      'fragment_soul': soul,
+      'fragment_workspace': workspace,
+      'fragment_interaction': isSubAgent
+          ? _fragment(PromptFragmentPaths.orchestratorSubagent)
+          : _chatInteraction(
+              contentKind: contentKind,
+              isMobile: isMobile,
+              setupPhase: setupPhase,
+            ),
     };
+  }
+
+  static String _section(String title, String? content) {
+    final trimmed = content?.trim() ?? '';
+    return trimmed.isEmpty ? '' : '# $title\n\n$trimmed';
+  }
+
+  static String _chatInteraction({
+    required String contentKind,
+    required bool isMobile,
+    required bool setupPhase,
+  }) {
+    final screenplay = contentKind == contentKindScreenplay;
+    final canvas = contentKind == contentKindCanvas;
+    final actions = canvas
+        ? _fragment(PromptFragmentPaths.orchestratorCanvasActions)
+        : _fragment(PromptFragmentPaths.orchestratorStoryActions, {
+            'current_unit': screenplay ? '本场 / 本集' : '本章',
+            'next_unit': screenplay ? '下一场 / 下一集' : '下一章',
+          });
+    return [
+      _fragment(PromptFragmentPaths.orchestratorInteraction),
+      if (isMobile)
+        _fragment(PromptFragmentPaths.orchestratorMobile)
+      else if (screenplay || canvas)
+        _fragment(PromptFragmentPaths.orchestratorDesktopCanvas),
+      if (setupPhase && contentKind == contentKindNovel)
+        _fragment(PromptFragmentPaths.orchestratorSetupPhase),
+      _fragment(PromptFragmentPaths.orchestratorNextAction, {
+        'workspace_actions': actions,
+      }),
+    ].join('\n\n');
   }
 
   static Map<String, dynamic> agentTemplateVariables() {
     return {
-      'fragment_chapter_reading_boundary': _rawFragment(
+      'fragment_chapter_reading_boundary': _fragment(
         PromptFragmentPaths.chapterReadingBoundary,
       ),
-      'fragment_prose_quality_baseline': _rawFragment(
+      'fragment_prose_quality_baseline': _fragment(
         PromptFragmentPaths.proseQualityBaseline,
       ),
-      'fragment_writing_craft': _rawFragment(PromptFragmentPaths.writingCraft),
-      'fragment_scene_reading_boundary': _rawFragment(
+      'fragment_writing_craft': _fragment(PromptFragmentPaths.writingCraft),
+      'fragment_scene_reading_boundary': _fragment(
         PromptFragmentPaths.sceneReadingBoundary,
       ),
-      'fragment_screenplay_craft': _rawFragment(
+      'fragment_screenplay_craft': _fragment(
         PromptFragmentPaths.screenplayCraft,
       ),
     };
   }
 
-  static String _rawFragment(String path) {
+  static String _fragment(String path, [Map<String, dynamic>? variables]) {
     if (!PromptTemplateService.isInitialized) {
       return '';
     }
-    return PromptTemplateService.instance.rawAsset(path);
+    final templates = PromptTemplateService.instance;
+    return variables == null
+        ? templates.rawAsset(path)
+        : templates.renderAsset(path, variables);
   }
 
   static String pathSchemaBlock({String kind = contentKindNovel}) {

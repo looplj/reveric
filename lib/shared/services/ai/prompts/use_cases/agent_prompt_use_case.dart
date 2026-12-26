@@ -28,13 +28,18 @@ class AgentPromptUseCase {
     if (template.isEmpty) {
       return template;
     }
+    final userName = context.username?.trim().isNotEmpty == true
+        ? context.username!.trim()
+        : '用户';
     final variables = <String, dynamic>{
       if (isSubAgent) ...{
-        ...PromptFragments.orchestratorTemplateVariables(),
+        ...PromptFragments.orchestratorTemplateVariables(
+          contentKind: context.contentKind,
+          isSubAgent: true,
+          userName: userName,
+        ),
         'is_subagent': true,
-        'user_name': context.username?.trim().isNotEmpty == true
-            ? context.username!.trim()
-            : '用户',
+        'user_name': userName,
       } else
         ...PromptFragments.agentTemplateVariables(),
       'novel_title':
@@ -57,10 +62,9 @@ class AgentPromptUseCase {
     variables['canvas_workspace'] = context.contentKind == contentKindCanvas;
     variables['screenplay_workspace'] =
         context.contentKind == contentKindScreenplay;
-    if (renderer != null) {
-      return renderer!.renderString(template, variables);
-    }
-    return PromptTemplateService.renderString(template, variables);
+    return renderer != null
+        ? renderer!.renderString(template, variables)
+        : PromptTemplateService.renderString(template, variables);
   }
 
   String buildSubAgentPrompt(

@@ -21,17 +21,56 @@ abstract final class PromptFragmentPaths {
       'assets/prompts/fragments/chapter_reading_boundary';
   static const proseQualityBaseline =
       'assets/prompts/fragments/prose_quality_baseline';
+  static const proseQualityCanvas =
+      'assets/prompts/fragments/prose_quality_canvas';
   static const writingCraft = 'assets/prompts/fragments/writing_craft';
   static const sceneReadingBoundary =
       'assets/prompts/fragments/scene_reading_boundary';
   static const screenplayCraft = 'assets/prompts/fragments/screenplay_craft';
+  static const orchestratorStoryStance =
+      'assets/prompts/fragments/orchestrator_story_stance';
+  static const orchestratorNovel =
+      'assets/prompts/fragments/orchestrator_novel';
+  static const orchestratorScreenplay =
+      'assets/prompts/fragments/orchestrator_screenplay';
+  static const orchestratorCanvas =
+      'assets/prompts/fragments/orchestrator_canvas';
+  static const orchestratorInteraction =
+      'assets/prompts/fragments/orchestrator_interaction';
+  static const orchestratorSubagent =
+      'assets/prompts/fragments/orchestrator_subagent';
+  static const orchestratorMobile =
+      'assets/prompts/fragments/orchestrator_mobile';
+  static const orchestratorDesktopCanvas =
+      'assets/prompts/fragments/orchestrator_desktop_canvas';
+  static const orchestratorStoryActions =
+      'assets/prompts/fragments/orchestrator_story_actions';
+  static const orchestratorCanvasActions =
+      'assets/prompts/fragments/orchestrator_canvas_actions';
+  static const orchestratorNextAction =
+      'assets/prompts/fragments/orchestrator_next_action';
+  static const orchestratorSetupPhase =
+      'assets/prompts/fragments/orchestrator_setup_phase';
   static const all = [
     coreRules,
     chapterReadingBoundary,
     proseQualityBaseline,
+    proseQualityCanvas,
     writingCraft,
     sceneReadingBoundary,
     screenplayCraft,
+    orchestratorStoryStance,
+    orchestratorNovel,
+    orchestratorScreenplay,
+    orchestratorCanvas,
+    orchestratorInteraction,
+    orchestratorSubagent,
+    orchestratorMobile,
+    orchestratorDesktopCanvas,
+    orchestratorStoryActions,
+    orchestratorCanvasActions,
+    orchestratorNextAction,
+    orchestratorSetupPhase,
   ];
 }
 

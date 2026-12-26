@@ -75,7 +75,9 @@ import '../../../helpers/novel_write_fixture.dart';
 /// 表头是同一份，连分组都一样，只留字典里没有的 novel 路径语法与 hidden 的
 /// relations / canvas；`pathSchemaBlock()` 开头那句前言又是导航第一条的摘要。
 /// 工具描述未动，tools 与 combined 基准不变。
-const int _orchestratorInstructionBaselineTokens = 2941;
+/// orchestrator.md 从 2941 下调到 416。作品规则与主控交互拆入独立片段，
+/// 移除重复的任务路由。此项只衡量未渲染模板，实际输入体积看 system prompt。
+const int _orchestratorInstructionBaselineTokens = 416;
 const int _systemPromptFloorBaselineTokens = 6822;
 const int _defaultToolDefsBaselineTokens = 7068;
 const int _combinedBaselineTokens = 13970;
