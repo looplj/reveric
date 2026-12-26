@@ -54,11 +54,6 @@ class SessionTodos extends _$SessionTodos {
     }
   }
 
-  Future<void> addTodo(Todo todo) async {
-    final current = state.hasValue ? state.value! : const <Todo>[];
-    await saveTodos([...current, todo]);
-  }
-
   Future<void> updateTodo(Todo updated) async {
     final current = state.hasValue ? state.value! : const <Todo>[];
     final index = current.indexWhere((t) => t.id == updated.id);
@@ -66,45 +61,6 @@ class SessionTodos extends _$SessionTodos {
     final newList = List<Todo>.from(current);
     newList[index] = updated;
     await saveTodos(newList);
-  }
-
-  Future<void> deleteTodo(String id) async {
-    final lease = ref.keepAlive();
-    try {
-      final targetSessionId = sessionId;
-      if (targetSessionId == null ||
-          targetSessionId.isEmpty ||
-          isTemporaryAiChatSessionId(targetSessionId)) {
-        throw StateError('Todo delete requires a persisted session');
-      }
-      final dao = await ref.read(todoDaoProvider.future);
-      await dao.deleteTodo(targetSessionId, id);
-      final saved = await dao.getTodosBySession(targetSessionId);
-      if (ref.mounted) {
-        state = AsyncValue.data(saved);
-      }
-    } finally {
-      lease.close();
-    }
-  }
-
-  Future<void> clearTodos() async {
-    final lease = ref.keepAlive();
-    try {
-      final targetSessionId = sessionId;
-      if (targetSessionId == null ||
-          targetSessionId.isEmpty ||
-          isTemporaryAiChatSessionId(targetSessionId)) {
-        return;
-      }
-      final dao = await ref.read(todoDaoProvider.future);
-      await dao.deleteTodosBySession(targetSessionId);
-      if (ref.mounted) {
-        state = const AsyncValue.data([]);
-      }
-    } finally {
-      lease.close();
-    }
   }
 }
 

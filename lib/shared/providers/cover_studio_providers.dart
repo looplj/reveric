@@ -452,8 +452,6 @@ class CoverStudioController extends _$CoverStudioController {
 
   void dismissToast() => state = state.copyWith(clearToast: true);
 
-  void dismissError() => state = state.copyWith(clearError: true);
-
   // ---- 选中 -------------------------------------------------------------
 
   void selectBatch(ImageBatchRow batch) {
@@ -657,29 +655,6 @@ class CoverStudioController extends _$CoverStudioController {
           .where((item) => item != assetId)
           .toList(growable: false),
     );
-  }
-
-  /// 以当前这张为底图再来一批：把它排到参考图第一位，然后照常生成。
-  Future<void> seedFrom({
-    required String assetId,
-    required String prompt,
-  }) async {
-    if (state.busy) {
-      return;
-    }
-    final next = [
-      assetId,
-      ...state.references.where((item) => item != assetId),
-    ];
-    if (referenceLimit != null && next.length > referenceLimit!) {
-      notifyReferenceLimit();
-      return;
-    }
-    state = state.copyWith(
-      references: next,
-      toast: _toast(LocaleKeys.editorCoverToastSeedFrom),
-    );
-    await generate(prompt: prompt);
   }
 
   // ---- 生成 -------------------------------------------------------------

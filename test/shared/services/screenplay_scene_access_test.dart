@@ -213,7 +213,7 @@ void main() {
         moved.elements.every((element) => element.episodeId == next.episodeId),
         isTrue,
       );
-      expect((await queries.getScene(moving))!.dialogueLineCount, 1);
+      expect((await queries.getScene(moving))!.row.dialogueLineCount, 1);
       expect(
         (await queries.watchEpisodeScriptPreview(next).first).single.scene.id,
         moving.sceneId,

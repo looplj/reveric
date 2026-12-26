@@ -74,7 +74,6 @@ import 'package:reveric/shared/database/novel_content_database.dart'
 import 'package:reveric/mobile/widgets/tab_bar.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
-import 'package:reveric/shared/models/todo.dart' show createTodo;
 import 'package:reveric/shared/widgets/ai/chat/todo_panel.dart';
 import '../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
@@ -85,6 +84,7 @@ import 'package:reveric/shared/providers/novel_collection_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+import '../../helpers/todo_fixture.dart';
 
 class _PairedOffice extends RemoteAccess {
   _PairedOffice([this.link = RemoteLink.online]);

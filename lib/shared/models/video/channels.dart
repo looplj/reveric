@@ -227,9 +227,6 @@ class VideoChannelModel {
 
   /// 渠道登记了 audio 默认值，即要求请求携带 audio 参数；否则不得携带。
   bool get requiresAudio => requestDefaults.audio != null;
-
-  /// 同 [requiresAudio]，对应 prompt_extend 参数。
-  bool get requiresPromptExtend => requestDefaults.promptExtend != null;
   Set<VideoInputRole> get frameRoles => capabilities.frameRoles;
   bool get supportsAdaptiveTextRatio =>
       capabilities.supportsAdaptiveTextRatio && ratios.contains('adaptive');

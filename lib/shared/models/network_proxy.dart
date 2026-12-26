@@ -25,8 +25,6 @@ class NetworkProxy {
   final String username;
   final String password;
 
-  bool get hasCredentials => username.isNotEmpty;
-
   static Uri? parseAddress(String value) {
     try {
       final uri = Uri.parse(value.trim());

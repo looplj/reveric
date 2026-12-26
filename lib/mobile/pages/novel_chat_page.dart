@@ -493,8 +493,6 @@ class _MobileNovelChatBody extends HookConsumerWidget {
 
   String get novelId => novel.id;
   String get novelName => novel.title;
-  String get novelDescription => novel.description;
-  bool get novelDraft => novel.draft;
   String? get chapterId => novelContext.chapterId;
   String? get chapterTitle => novelContext.chapterTitle;
   int? get chapterNumber => novelContext.chapterNumber;

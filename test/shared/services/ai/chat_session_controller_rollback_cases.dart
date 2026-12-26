@@ -699,7 +699,10 @@ void main() {
         await childEntered.future;
         expect(initial.isFailed, isFalse);
         expect(
-          container.read(aiChatRuntimeProvider('parent')).backgroundAgentCount,
+          container
+              .read(aiChatRuntimeProvider('parent'))
+              .subAgents
+              .backgroundCount,
           1,
         );
         expect(
@@ -719,7 +722,10 @@ void main() {
         runtime.markRequestIdle(nextRequest);
         expect(writes, [('Second chapter plan', 'other')]);
         expect(
-          container.read(aiChatRuntimeProvider('parent')).backgroundAgentCount,
+          container
+              .read(aiChatRuntimeProvider('parent'))
+              .subAgents
+              .backgroundCount,
           1,
         );
         releaseChild.complete();

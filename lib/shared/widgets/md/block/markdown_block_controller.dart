@@ -45,8 +45,6 @@ class MarkdownBlockController extends ChangeNotifier {
 
   MarkdownBlockDocument get document => _document;
 
-  TextEditingController get externalController => _externalController;
-
   FocusNode get focusNode => _focusNode;
 
   /// 供平台输入客户端使用的合法全文编辑值。
@@ -63,29 +61,6 @@ class MarkdownBlockController extends ChangeNotifier {
   bool get canUndo => _history.canUndo;
 
   bool get canRedo => _history.canRedo;
-
-  String blockText(int index) => _document[index].textIn(_document.source);
-
-  /// 把点击的块内位置转换为全文光标，并交给唯一 selection。
-  void activateBlock(
-    int blockIndex,
-    int localOffset, {
-    bool requestFocus = true,
-  }) {
-    if (_disposed) {
-      return;
-    }
-    final safeIndex = blockIndex.clamp(0, _document.length - 1);
-    final block = _document[safeIndex];
-    final visualEnd = block.separatorEnd > block.end
-        ? block.separatorEnd - 1
-        : block.separatorEnd;
-    final safeLocal = localOffset.clamp(0, visualEnd - block.start);
-    setSelection(
-      TextSelection.collapsed(offset: block.start + safeLocal),
-      requestFocus: requestFocus,
-    );
-  }
 
   /// 激活全文范围。跨块范围与块内范围使用完全相同的全局 selection。
   void activateRange(TextRange range, {bool requestFocus = true}) {

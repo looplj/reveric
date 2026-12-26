@@ -38,7 +38,6 @@ class MotionPath {
     'pen': 'nodes closed',
   };
   final Json _data;
-  Json get data => cloneJson(_data);
   late final _PathGeometry _geometry = _PathGeometry(_data);
   MotionPath._(this._data);
   factory MotionPath.fromJson(dynamic value, [String path = 'motion_path']) {

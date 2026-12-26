@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/agent/hooks/todo_continuation_hook.dart
 //   lib/shared/agent/agent.dart
-//   lib/shared/models/todo.dart
+//   test/helpers/todo_fixture.dart
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/agent/agent.dart';
@@ -12,7 +12,7 @@ import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 import 'package:reveric/shared/agent/client.dart';
 import 'package:reveric/shared/agent/hooks/todo_continuation_hook.dart';
 import 'package:reveric/shared/agent/message.dart';
-import 'package:reveric/shared/models/todo.dart';
+import '../../../helpers/todo_fixture.dart';
 
 void main() {
   group('TodoContinuationHook', () {

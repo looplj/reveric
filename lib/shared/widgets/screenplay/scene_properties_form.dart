@@ -51,7 +51,6 @@ enum ScenePropertyField<T> implements FieldSchema {
   newLocation<String>();
 
   const ScenePropertyField();
-  dynamic get initialValue => null;
   @override
   List<Validator<dynamic>>? get validators => null;
 }

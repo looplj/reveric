@@ -22,6 +22,7 @@ import 'package:reveric/desktop/widgets/desktop_window_frame.dart';
 import 'package:reveric/shared/database/novel_content_database.dart'
     show WorkingChange;
 import '../../../../helpers/test_asset_loader.dart';
+import '../../../../helpers/todo_fixture.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/todo.dart';
 import 'package:reveric/shared/providers/ai_providers.dart'

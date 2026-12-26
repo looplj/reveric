@@ -297,8 +297,6 @@ class AiSessionContext {
     this.novelChatSessionCount,
   });
 
-  bool get hasChapter => chapterId != null;
-
   /// 从已加载作品统一填充作品身份，保留本次聊天的章节、规则等上下文。
   AiSessionContext withWork(Novel novel) {
     if (novel.id.trim().isEmpty) {

@@ -60,10 +60,6 @@ class ChapterOutlineWindowAppearance {
     darkOverrides: darkOverrides,
     themeMode: themeMode,
   );
-
-  RevericThemeData themeDataForBrightness(Brightness brightness) {
-    return windowTheme.themeDataForBrightness(brightness);
-  }
 }
 
 class ChapterOutlineWindowSession {

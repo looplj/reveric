@@ -17,17 +17,6 @@ import '../../models/screenplay.dart';
 import '../../database/novel_content_database.dart'
     show ScreenplayEpisodeRow, ScreenplaySeasonRow;
 
-String screenplayEpisodeLabel(
-  BuildContext context,
-  ScreenplayEpisodeRow episode,
-) {
-  final fallback = context.t(
-    LocaleKeys.screenplayEpisode,
-    namedArgs: {'number': '${episode.episodeNumber}'},
-  );
-  return episode.title.trim().isEmpty ? fallback : episode.title.trim();
-}
-
 /// 集号本身（`第 3 集`），与自定义标题分开 —— 集列表要同时显示两者。
 String screenplayEpisodeNumberLabel(
   BuildContext context,

@@ -403,20 +403,8 @@ class CharacterProfileEditorSession {
       fields.controller(CharacterProfileEditFields.identity);
   TextEditingController get ageController =>
       fields.controller(CharacterProfileEditFields.age);
-  TextEditingController get motivationController =>
-      fields.controller(CharacterProfileEditFields.motivation);
-  TextEditingController get arcController =>
-      fields.controller(CharacterProfileEditFields.arc);
-  TextEditingController get summaryController =>
-      fields.controller(CharacterProfileEditFields.biography);
-  TextEditingController get appearanceController =>
-      fields.controller(CharacterProfileEditFields.appearance);
   TextEditingController get descriptionController =>
       fields.controller(CharacterProfileEditFields.description);
-  TextEditingController get personalityController =>
-      fields.controller(CharacterProfileEditFields.personality);
-  TextEditingController get currentStateController =>
-      fields.controller(CharacterProfileEditFields.currentState);
   List<String> get aliases => fields.aliases;
   List<String> get tags => fields.tags;
   List<CharacterBehaviorTag> get behaviorTags => fields.behaviorTags;
@@ -430,20 +418,6 @@ class CharacterProfileEditorSession {
       fields.focusNode(CharacterProfileEditFields.identity);
   FocusNode get ageFocusNode =>
       fields.focusNode(CharacterProfileEditFields.age);
-  FocusNode get motivationFocusNode =>
-      fields.focusNode(CharacterProfileEditFields.motivation);
-  FocusNode get arcFocusNode =>
-      fields.focusNode(CharacterProfileEditFields.arc);
-  FocusNode get summaryFocusNode =>
-      fields.focusNode(CharacterProfileEditFields.biography);
-  FocusNode get appearanceFocusNode =>
-      fields.focusNode(CharacterProfileEditFields.appearance);
-  FocusNode get descriptionFocusNode =>
-      fields.focusNode(CharacterProfileEditFields.description);
-  FocusNode get personalityFocusNode =>
-      fields.focusNode(CharacterProfileEditFields.personality);
-  FocusNode get currentStateFocusNode =>
-      fields.focusNode(CharacterProfileEditFields.currentState);
   Future<void> Function() get onPickAvatar => media.onPickAvatar;
   Future<void> Function() get onAddPhoto => media.onAddPhoto;
   Future<void> Function(String path) get onRemovePhoto => media.onRemovePhoto;

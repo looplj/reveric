@@ -107,11 +107,6 @@ class EditingController extends ChangeNotifier {
 
   void seek(int frame) => playhead.value = frame.clamp(0, doc.totalFrames);
 
-  void selectAndSeek(EditingClip clip) {
-    select(clip.id);
-    seek(clip.startFrame);
-  }
-
   void startReplace(String id) {
     if (readOnly) {
       return;

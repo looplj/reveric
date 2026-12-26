@@ -162,28 +162,6 @@ class GlobalAgentProfiles extends _$GlobalAgentProfiles {
     );
     ref.invalidateSelf();
   }
-
-  Future<void> deleteAgentProfile(String slug) async {
-    final current = state.value ?? const <AgentProfile>[];
-    AgentProfile? match;
-    for (final item in current) {
-      if (item.slug == slug) {
-        match = item;
-        break;
-      }
-    }
-    if (match == null) return;
-    final link = ref.keepAlive();
-    try {
-      final db = AppDatabase();
-      await db.globalAgentDao.softDelete(match.id);
-      if (ref.mounted) {
-        ref.invalidateSelf();
-      }
-    } finally {
-      link.close();
-    }
-  }
 }
 
 @riverpod
@@ -211,59 +189,6 @@ class NovelAgentProfiles extends _$NovelAgentProfiles {
       agents.where((agent) => agent.category == 'primary').map(_mapAgent),
     );
     return profiles;
-  }
-
-  Future<void> updateAgentProfile(AgentProfile profile) async {
-    final db = AppDatabase();
-    final current = state.value ?? const <AgentProfile>[];
-    final existingBySlug = {for (final item in current) item.slug: item};
-    final existing = existingBySlug[profile.slug];
-    final now = DateTime.now();
-    await db.globalAgentDao.upsert(
-      GlobalAgent(
-        scope: agentScopeNovel,
-        id: existing?.id ?? profile.id,
-        slug: profile.slug,
-        name: profile.name,
-        description: profile.description,
-        prompt: profile.systemPrompt,
-        mode: profile.mode,
-        category: 'primary',
-        enabled: profile.enabled,
-        useCustomPrompt: profile.useCustomPrompt,
-        sortOrder: existing?.sortOrder ?? profile.sortOrder,
-        novelId: profile.novelId ?? '',
-        ignoredSkillNames: profile.ignoredSkillNames,
-        providerId: profile.providerId,
-        model: profile.model,
-        createdAt: existing?.createdAt ?? profile.createdAt ?? now,
-        updatedAt: now,
-        deletedAt: notDeletedSentinel,
-      ),
-    );
-    ref.invalidateSelf();
-  }
-
-  Future<void> deleteAgentProfile(String slug) async {
-    final current = state.value ?? const <AgentProfile>[];
-    AgentProfile? match;
-    for (final item in current) {
-      if (item.slug == slug) {
-        match = item;
-        break;
-      }
-    }
-    if (match == null) return;
-    final link = ref.keepAlive();
-    try {
-      final db = AppDatabase();
-      await db.globalAgentDao.softDelete(match.id);
-      if (ref.mounted) {
-        ref.invalidateSelf();
-      }
-    } finally {
-      link.close();
-    }
   }
 }
 

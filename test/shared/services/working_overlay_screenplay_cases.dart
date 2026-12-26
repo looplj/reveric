@@ -142,7 +142,7 @@ void main() {
         expect(
           (await contentDatabase.screenplayDao.getScene(
             sceneId,
-          ))!.dialogueLineCount,
+          ))!.row.dialogueLineCount,
           1,
         );
       },

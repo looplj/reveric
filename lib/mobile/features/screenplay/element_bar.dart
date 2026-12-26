@@ -21,8 +21,6 @@ class MobileScreenplayElementCommands extends ChangeNotifier {
   VoidCallback? editScene;
   Future<void> Function(ScreenplayElementType)? insert;
   bool Function(ScreenplayElementType)? canInsert;
-
-  void refresh() => notifyListeners();
 }
 
 class MobileScreenplayElementBar extends StatelessWidget {

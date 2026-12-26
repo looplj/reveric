@@ -18,6 +18,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/desktop/widgets/workspace/character_profile_editor.dart';
 import 'package:reveric/desktop/widgets/workspace/character_profile_editor_region.dart';
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/models/character_profile.dart'
+    show CharacterProfileEditFields;
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import '../../../helpers/test_asset_loader.dart';
@@ -147,15 +149,18 @@ void main() {
     final session = tester
         .widget<CharacterProfileEditor>(find.byType(CharacterProfileEditor))
         .session;
+    final fieldController = session.fields.controller;
     session.identityController.text = '巡夜人';
     session.ageController.text = '二十七';
-    session.motivationController.text = '查明旧案';
-    session.arcController.text = '由回避到承担';
-    session.summaryController.text = '出身边城，曾在北境服役。';
-    session.appearanceController.text = '身形修长，黑发束冠。';
+    fieldController(CharacterProfileEditFields.motivation).text = '查明旧案';
+    fieldController(CharacterProfileEditFields.arc).text = '由回避到承担';
+    fieldController(CharacterProfileEditFields.biography).text = '出身边城，曾在北境服役。';
+    fieldController(CharacterProfileEditFields.appearance).text = '身形修长，黑发束冠。';
     session.descriptionController.text = '左眉有浅疤，说话很轻。';
-    session.personalityController.text = '谨慎，自尊心强，但会保护弱者。';
-    session.currentStateController.text = '右臂受伤，正在松江府休养。';
+    fieldController(CharacterProfileEditFields.personality).text =
+        '谨慎，自尊心强，但会保护弱者。';
+    fieldController(CharacterProfileEditFields.currentState).text =
+        '右臂受伤，正在松江府休养。';
     session.onAliasesChanged(const ['阿丙']);
     session.onBehaviorTagsChanged(const [
       CharacterBehaviorTag(tag: '先观察', context: '进入陌生环境时'),
@@ -290,10 +295,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(sessionB.nameFocusNode.hasFocus, isTrue);
 
-    sessionB.motivationController.text = '守住渡口';
-    sessionB.motivationFocusNode.requestFocus();
+    sessionB.fields.controller(CharacterProfileEditFields.motivation).text =
+        '守住渡口';
+    final motivationFocus = sessionB.fields.focusNode(
+      CharacterProfileEditFields.motivation,
+    );
+    motivationFocus.requestFocus();
     await tester.pumpAndSettle();
-    expect(sessionB.motivationFocusNode.hasFocus, isTrue);
+    expect(motivationFocus.hasFocus, isTrue);
     expect(sessionB.nameFocusNode.hasFocus, isFalse);
     expect(
       (await contentService.getCharacterProfileById(characterBId))!.motivation,

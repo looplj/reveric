@@ -227,10 +227,6 @@ class ScreenplaySceneRecord {
   List<Map<String, dynamic>>? get events => row.events;
   String get synopsis => row.synopsis;
   String get stage => row.stage;
-  int get pageEighths => row.pageEighths;
-  int get dialogueLineCount => row.dialogueLineCount;
-  int get wordCount => row.wordCount;
   DateTime get createdAt => row.createdAt;
   DateTime get updatedAt => row.updatedAt;
-  DateTime get deletedAt => row.deletedAt;
 }

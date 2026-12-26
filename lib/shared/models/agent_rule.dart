@@ -3,7 +3,6 @@
 //   lib/shared/database/novel_content_database.dart
 
 import '../database/novel_content_database.dart';
-import '../utils/utf16_safe_text.dart';
 import '../../third/form/flutter_hook_form.dart';
 
 export '../database/novel_content_database.dart'
@@ -29,15 +28,6 @@ class AgentRuleNameConflictException implements Exception {
   final String name;
   @override
   String toString() => 'AgentRule name conflict: "$name"';
-}
-
-extension AgentRuleX on AgentRule {
-  bool get isEmpty => content.trim().isEmpty;
-
-  String get summary => truncateUtf16Safe(content.trim(), 100);
-
-  String toDebugString() =>
-      'AgentRule(id: $id, name: $name, enabled: $enabled)';
 }
 
 extension AgentRuleListX on List<AgentRule> {

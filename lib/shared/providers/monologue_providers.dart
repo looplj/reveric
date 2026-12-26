@@ -801,8 +801,4 @@ class MonologueConfigNotifier extends _$MonologueConfigNotifier {
   MonologueConfig build() {
     return const MonologueConfig();
   }
-
-  void updateConfig(MonologueConfig config) {
-    state = config;
-  }
 }

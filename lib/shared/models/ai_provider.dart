@@ -1021,10 +1021,6 @@ extension AiProviderX on AiProvider {
     return IOClient(httpClient);
   }
 
-  ReasoningEffort? get reasoningEffortEnum => reasoningEffort != null
-      ? ReasoningEffort.values.byName(reasoningEffort!)
-      : null;
-
   AiProviderTypeConfig get typeConfig =>
       aiProviderTypeConfigs[type] ??
       (throw UnsupportedError('Unsupported AI provider type: $type'));
@@ -1306,7 +1302,6 @@ bool supportsNativeAudioInput(AiProvider config, String model) {
 }
 
 class AiModelOption {
-  bool get supportsAudioInput => lookupCatalogAudioInput(model);
   bool get supportsImageInput => lookupCatalogImageInput(model);
   final String providerId;
   final String providerDisplayName;
@@ -1427,9 +1422,6 @@ class AiSettings {
   factory AiSettings.defaults() {
     return AiSettings(providers: mergeWithRequiredProviders(const []));
   }
-
-  List<AiProvider> get enabledConfigs =>
-      providers.where((provider) => provider.isValid).toList();
 
   List<AiProvider> get allConfigs => providers;
 

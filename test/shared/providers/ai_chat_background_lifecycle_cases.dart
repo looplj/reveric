@@ -304,7 +304,7 @@ void main() {
           same(session),
         );
         expect(container.read(provider).isEditing, isFalse);
-        expect(container.read(provider).backgroundAgentCount, 1);
+        expect(container.read(provider).subAgents.backgroundCount, 1);
         child.initializationRelease.complete();
         await child.requestEntered.future;
         child.finish();
@@ -312,7 +312,7 @@ void main() {
         await container.pump();
         expect(child.releases, 1);
         expect(container.read(provider.exists), isTrue);
-        expect(container.read(provider).backgroundAgentCount, 0);
+        expect(container.read(provider).subAgents.backgroundCount, 0);
         expect(
           container.read(provider).subAgents.pending.single.run.runId,
           run.runId,
@@ -364,7 +364,7 @@ void main() {
         await container.pump();
         expect(run.status, SpawnAgentRunStatus.running);
         expect(container.read(provider).isRequestInFlight, isFalse);
-        expect(container.read(provider).backgroundAgentCount, 1);
+        expect(container.read(provider).subAgents.backgroundCount, 1);
         final nextRequest = runtime.startRequest();
         runtime.cancelRequest(request);
         runtime.markRequestIdle(request, notifyOnComplete: false);

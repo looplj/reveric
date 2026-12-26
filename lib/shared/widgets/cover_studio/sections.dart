@@ -598,13 +598,6 @@ class CoverAdvancedSection extends ConsumerWidget {
   }
 }
 
-String coverQualityLabelKey(String id) => switch (id) {
-  'low' => LocaleKeys.editorCoverQualityLow,
-  'medium' => LocaleKeys.editorCoverQualityMedium,
-  'high' => LocaleKeys.editorCoverQualityHigh,
-  _ => LocaleKeys.editorCoverQualityAuto,
-};
-
 /// 用户可编辑的提示词。定义权在这里；作品简介不预填，标题行一键追加。
 /// 下面的灵感只负责追加。
 class CoverPromptSection extends StatelessWidget {

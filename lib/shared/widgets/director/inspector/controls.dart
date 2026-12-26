@@ -350,5 +350,3 @@ bool commitEdit(DirectorSession session, void Function() edit) {
   session.attempt(() => session.submitForm(edit));
   return session.error == null;
 }
-
-String fmt(num v, [int digits = 1]) => v.toStringAsFixed(digits);

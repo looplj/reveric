@@ -146,8 +146,6 @@ class RoleplaySession {
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
-
-  bool get isActive => phase == RoleplayPhase.generating;
 }
 
 class RoleplayConfig {

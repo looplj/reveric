@@ -118,11 +118,6 @@ class LogManager {
   }
 
   @visibleForTesting
-  static Future<void> ensureLatestLogFileExists(String logDirectory) async {
-    await prepareLatestLogFile(logDirectory);
-  }
-
-  @visibleForTesting
   static Future<void> prepareLatestLogFile(
     String logDirectory, {
     int maxLatestLogSizeBytes = _maxLogFileSizeBytes,
@@ -229,10 +224,6 @@ class LogManager {
     }
   }
 
-  void fatal(String message, {Object? error, StackTrace? stackTrace}) {
-    _logger?.f(message, error: error, stackTrace: stackTrace);
-  }
-
   String _jsonEncode(Map<String, dynamic> data) {
     try {
       return jsonEncode(data);
@@ -258,25 +249,6 @@ class LogManager {
 
     files.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
     return files;
-  }
-
-  Future<void> cleanupOldLogs({int keepCount = 10}) async {
-    final files = await getLogFiles();
-    if (files.length <= keepCount) {
-      return;
-    }
-
-    final filesToDelete = files.sublist(keepCount);
-    for (final file in filesToDelete) {
-      try {
-        await file.delete();
-        if (isEnabled(Level.debug)) {
-          debug('Deleted old log file: ${file.path}');
-        }
-      } catch (e) {
-        warning('Failed to delete old log file: ${file.path} | Error: $e');
-      }
-    }
   }
 
   Future<void> dispose() async {

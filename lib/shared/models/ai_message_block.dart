@@ -196,7 +196,6 @@ class AiToolCallBlock extends AiMessageBlock {
 
   bool get isEdit => toolName == 'Edit';
   bool get isWrite => toolName == 'Write';
-  bool get isRead => toolName == 'Read';
   bool get hasDiff =>
       (diffOldText != null || diffNewText != null) && (isEdit || isWrite);
 
@@ -290,13 +289,6 @@ class AiImageBlock extends AiMessageBlock {
 
   bool get hasImage =>
       imageUrl != null || imageBase64 != null || localFilePath != null;
-
-  String? get effectiveSource {
-    if (localFilePath != null) return localFilePath;
-    if (imageBase64 != null) return 'data:image/png;base64,$imageBase64';
-    if (imageUrl != null) return imageUrl;
-    return null;
-  }
 
   AiImageBlock copyWith({
     String? prompt,

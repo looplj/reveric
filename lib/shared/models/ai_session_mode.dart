@@ -26,13 +26,7 @@ enum AiSessionMode {
   };
 
   bool get isChat => this == chat;
-  bool get canRead => true;
-  bool get canWrite => this == chat;
-  bool get canManageRelations => this == chat;
   bool get isCouncil => this == council;
-  bool get isMonologue => this == monologue;
-  bool get isTheater => this == theater;
-  bool get isRoleplay => this == roleplay;
   bool get isSpecialMode =>
       this == council ||
       this == monologue ||
@@ -46,13 +40,5 @@ enum AiSessionMode {
     monologue ||
     theater ||
     roleplay => !builtinSpecialModeDisabledToolNames.contains(toolName),
-  };
-
-  String get promptHint => switch (this) {
-    chat => '当前处于 chat 模式，由 Chat Orchestrator 编排回答、工具调用和 SubAgent 委派。',
-    council => '当前处于 council 模式，多个 AI 专家将围绕你的话题展开讨论。',
-    monologue => '当前处于 monologue 模式，AI 将代入小说角色，以第一人称描述内心活动与行动。',
-    theater => '当前处于 theater 模式，多个小说角色将在场景中互动表演。',
-    roleplay => '当前处于 roleplay 模式，你将与小说角色进行一对一对话互动。',
   };
 }

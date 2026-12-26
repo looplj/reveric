@@ -693,8 +693,4 @@ class RoleplayConfigNotifier extends _$RoleplayConfigNotifier {
   RoleplayConfig build() {
     return const RoleplayConfig();
   }
-
-  void updateConfig(RoleplayConfig config) {
-    state = config;
-  }
 }

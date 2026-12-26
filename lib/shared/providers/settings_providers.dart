@@ -11,7 +11,6 @@
 
 import 'dart:convert';
 
-import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1481,145 +1480,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
     return future;
   }
 
-  FormFieldsController<AppSettingsFormField> createSettingsForm(
-    AppSettings settings,
-  ) {
-    return FormFieldsController<AppSettingsFormField>(
-      GlobalKey<FormState>(debugLabel: 'AppSettingsForm'),
-      initialValues: _appSettingsFormValues(settings),
-    );
-  }
-
-  FormFieldsController<AiProviderFormField> createAiProviderForm(
-    AiProvider config,
-  ) {
-    return FormFieldsController<AiProviderFormField>(
-      GlobalKey<FormState>(debugLabel: 'AiProviderForm:${config.id}'),
-      initialValues: _aiProviderFormValues(config),
-    );
-  }
-
-  Future<bool> saveSettingsForm(
-    FormFieldsController<AppSettingsFormField> form,
-  ) async {
-    if (!form.validate()) {
-      return false;
-    }
-
-    final currentState = await _requireCurrentState('SAVE_SETTINGS_FORM');
-    final nextTheme =
-        form.getValue<AppTheme>(AppSettingsFormField.theme) ??
-        currentState.theme;
-    final nextLanguage =
-        (form.getValue<String>(AppSettingsFormField.language) ??
-                currentState.language)
-            .trim();
-
-    final nextState = currentState.copyWith(
-      theme: nextTheme,
-      customTheme: nextTheme == currentState.theme
-          ? currentState.customTheme
-          : null,
-      language: nextLanguage,
-    );
-
-    state = AsyncValue.data(nextState);
-    await _persistPartial(
-      appearanceSettings: nextState,
-      language: nextLanguage,
-    );
-    return true;
-  }
-
-  Future<bool> saveAiProviderForm(
-    String providerId,
-    FormFieldsController<AiProviderFormField> form,
-  ) async {
-    if (!form.validate()) {
-      return false;
-    }
-
-    final currentState = await _requireCurrentState('SAVE_AI_PROVIDER_FORM');
-    final currentConfig = currentState.aiSettings.findConfigById(providerId);
-    if (currentConfig == null) {
-      return false;
-    }
-
-    final nextModels =
-        (form.getValue<List<String>>(AiProviderFormField.models) ??
-                currentConfig.availableModels)
-            .map((model) => model.trim())
-            .where((model) => model.isNotEmpty)
-            .toList();
-
-    final nextConfig = currentConfig.copyWith(
-      name:
-          (form.getValue<String>(AiProviderFormField.name) ??
-                  currentConfig.name)
-              .trim(),
-      type:
-          form.getValue<String>(AiProviderFormField.type) ?? currentConfig.type,
-      enabled:
-          form.getValue<bool>(AiProviderFormField.enabled) ??
-          currentConfig.enabled,
-      apiKey:
-          (form.getValue<String>(AiProviderFormField.apiKey) ??
-                  currentConfig.apiKey)
-              .trim(),
-      baseUrl:
-          (form.getValue<String>(AiProviderFormField.baseUrl) ??
-                  currentConfig.baseUrl)
-              .trim(),
-      models: nextModels,
-      temperature:
-          form.getValue<double>(AiProviderFormField.temperature) ??
-          currentConfig.temperature,
-      maxTurns:
-          form.getValue<int>(AiProviderFormField.maxTurns) ??
-          currentConfig.maxTurns,
-      reasoningEffort: Value<String?>(
-        form.getValue<String>(AiProviderFormField.reasoningEffort) ??
-            currentConfig.reasoningEffort,
-      ),
-      proxyUrl:
-          form.getValue<String>(AiProviderFormField.proxyUrl) ??
-          currentConfig.proxyUrl,
-      proxyUsername:
-          form.getValue<String>(AiProviderFormField.proxyUsername) ??
-          currentConfig.proxyUsername,
-      proxyPassword:
-          form.getValue<String>(AiProviderFormField.proxyPassword) ??
-          currentConfig.proxyPassword,
-    );
-
-    if (nextConfig.enabled) {
-      if (!nextConfig.hasApiKey) {
-        form.setError(
-          AiProviderFormField.apiKey,
-          tr(LocaleKeys.settingsValidationApiKeyRequired),
-        );
-      }
-      if (!nextConfig.hasBaseUrl) {
-        form.setError(
-          AiProviderFormField.baseUrl,
-          tr(LocaleKeys.settingsValidationBaseUrlRequired),
-        );
-      }
-      if (!nextConfig.hasModels) {
-        form.setError(
-          AiProviderFormField.models,
-          tr(LocaleKeys.settingsValidationModelsRequired),
-        );
-      }
-      if (nextConfig.enableValidationMessage != null) {
-        return false;
-      }
-    }
-
-    await setAiProviderConfig(nextConfig);
-    return true;
-  }
-
   AppTheme _parseTheme(String? value) {
     return switch (value) {
       'reveric' => AppTheme.reveric,
@@ -1822,15 +1682,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
       editorSettings: updateEditorFont ? nextState : null,
       readingSettings: updateReadingFont ? nextState : null,
     );
-  }
-
-  Future<void> setSearchEngine(SearchEngine searchEngine) async {
-    final currentState = await _requireCurrentState('SET_SEARCH_ENGINE');
-    if (currentState.searchEngine == searchEngine) return;
-
-    final nextState = currentState.copyWith(searchEngine: searchEngine);
-    state = AsyncValue.data(nextState);
-    await _persistPartial(searchEngine: searchEngine);
   }
 
   Future<void> _aiWrites = Future<void>.value();
@@ -2718,18 +2569,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
     await _persistPartial(readingSettings: nextState);
   }
 
-  Future<void> setReadingPageTransition(
-    ReadingPageTransition transition,
-  ) async {
-    final currentState = await _requireCurrentState(
-      'SET_READING_PAGE_TRANSITION',
-    );
-    if (currentState.readingPageTransition == transition) return;
-    final nextState = currentState.copyWith(readingPageTransition: transition);
-    state = AsyncValue.data(nextState);
-    await _persistPartial(readingSettings: nextState);
-  }
-
   Future<void> setDesktopReadingMode(DesktopReadingMode mode) async {
     final currentState = await _requireCurrentState('SET_DESKTOP_READING_MODE');
     if (currentState.desktopReadingMode == mode) {
@@ -2901,36 +2740,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
     if (ref.mounted) {
       state = AsyncData(state.requireValue.copyWith(networkProxy: config));
     }
-  }
-
-  // ---- Update setters ----
-
-  Future<void> setCheckForUpdates(bool value) async {
-    final currentState = await _requireCurrentState('SET_CHECK_FOR_UPDATES');
-    if (currentState.checkForUpdates == value) return;
-    final nextState = currentState.copyWith(checkForUpdates: value);
-    state = AsyncValue.data(nextState);
-    await _persistPartial(checkForUpdates: value);
-  }
-
-  Future<void> setUpdateCheckIntervalHours(int value) async {
-    final currentState = await _requireCurrentState(
-      'SET_UPDATE_CHECK_INTERVAL',
-    );
-    final clamped = value.clamp(1, 168);
-    if (currentState.updateCheckIntervalHours == clamped) return;
-    final nextState = currentState.copyWith(updateCheckIntervalHours: clamped);
-    state = AsyncValue.data(nextState);
-    await _persistPartial(updateCheckIntervalHours: clamped);
-  }
-
-  Future<void> setLastUpdateCheckTime(DateTime value) async {
-    final currentState = await _requireCurrentState(
-      'SET_LAST_UPDATE_CHECK_TIME',
-    );
-    final nextState = currentState.copyWith(lastUpdateCheckTime: value);
-    state = AsyncValue.data(nextState);
-    await _persistPartial(lastUpdateCheckTime: value);
   }
 
   // ---- Debug setters ----
@@ -3479,10 +3288,6 @@ class AiAutoAcceptFailedChangeIdsNotifier extends Notifier<Set<String>> {
     if (next.length != state.length || !next.containsAll(state)) {
       state = next;
     }
-  }
-
-  void addFailedIds(Iterable<String> ids) {
-    state = {...state, ...ids};
   }
 }
 

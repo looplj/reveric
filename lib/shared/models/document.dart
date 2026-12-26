@@ -3,7 +3,6 @@
 //   lib/shared/database/novel_content_database.dart
 
 import '../database/novel_content_database.dart';
-import '../utils/utf16_safe_text.dart';
 import '../../third/form/flutter_hook_form.dart';
 
 export '../database/novel_content_database.dart'
@@ -25,14 +24,6 @@ enum DocumentEditFields implements FieldSchema {
 }
 
 extension DocumentX on Document {
-  bool get isEmpty => content.trim().isEmpty;
-
-  bool get isActive => status == 'active';
-
-  bool get isArchived => status == 'archived';
-
-  String get contentSummary => truncateUtf16Safe(content.trim(), 200);
-
   List<String> get tagList => tags.isEmpty
       ? const []
       : tags
@@ -48,8 +39,4 @@ extension DocumentListX on List<Document> {
 
   List<Document> get enabled =>
       where((d) => d.deletedAt == notDeletedSentinel).toList();
-
-  List<Document> get folders => where((d) => d.isFolder).toList();
-
-  List<Document> get files => where((d) => !d.isFolder).toList();
 }

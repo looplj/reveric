@@ -84,11 +84,6 @@ class AppLogger {
     }
   }
 
-  /// 当前日志级别（仅初始化后有效）。
-  static Level? get currentLevel => LogManager.instance.isInitialized
-      ? LogManager.instance.currentLevel
-      : null;
-
   /// 设置日志级别，即时生效。
   static void setLogLevel(Level level) {
     LogManager.instance.setLogLevel(level);

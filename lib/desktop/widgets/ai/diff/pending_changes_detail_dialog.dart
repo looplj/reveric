@@ -82,19 +82,6 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
   final WorkRef work;
   final List<PendingChangesDetailItem> items;
 
-  static Future<void> show(
-    BuildContext context, {
-    required WorkRef work,
-    required List<PendingChangesDetailItem> items,
-  }) {
-    return showRevericDialog(
-      context: context,
-      builder: (_) => DialogFeedback.scope(
-        builder: (_) => PendingChangesDetailDialog(work: work, items: items),
-      ),
-    );
-  }
-
   static Future<void> showFromChanges(
     BuildContext context, {
     required WorkRef work,

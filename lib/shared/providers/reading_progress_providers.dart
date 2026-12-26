@@ -145,20 +145,4 @@ class NovelReadingProgress extends _$NovelReadingProgress {
     createdAt: DateTime.now(),
     updatedAt: DateTime.now(),
   );
-
-  /// 清除该作品进度。
-  Future<void> reset() async {
-    final db = ref.read(appDatabaseProvider);
-    await db.readingProgressDao.deleteByNovelId(novelId);
-    state = AsyncData(
-      ReadingProgressData(
-        novelId: novelId,
-        chapterId: null,
-        scrollOffset: 0,
-        lastReadAt: null,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      ),
-    );
-  }
 }

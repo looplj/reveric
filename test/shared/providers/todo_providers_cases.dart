@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/providers/todo_providers.dart
 //   lib/shared/database/daos/todo_dao.dart
-//   lib/shared/models/todo.dart
+//   test/helpers/todo_fixture.dart
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 
@@ -11,8 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/daos/todo_dao.dart';
-import 'package:reveric/shared/models/todo.dart';
 import 'package:reveric/shared/providers/todo_providers.dart';
+import '../../helpers/todo_fixture.dart';
 
 void main() {
   test(

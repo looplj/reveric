@@ -3,7 +3,6 @@
 //   lib/shared/database/novel_content_database.dart
 
 import '../database/novel_content_database.dart';
-import '../utils/utf16_safe_text.dart';
 import '../../third/form/flutter_hook_form.dart';
 
 export '../database/novel_content_database.dart'
@@ -21,12 +20,6 @@ enum ItemEditFields implements FieldSchema {
 
   @override
   final List<Validator<dynamic>>? validators;
-}
-
-extension ItemX on Item {
-  bool get isEmpty => content.trim().isEmpty;
-
-  String get contentSummary => truncateUtf16Safe(content.trim(), 200);
 }
 
 extension ItemListX on List<Item> {

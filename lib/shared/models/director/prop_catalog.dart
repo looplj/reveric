@@ -23,7 +23,6 @@ class PropPreset {
   String get zh => _propTitles[name]!.$1;
   String get en => _propTitles[name]!.$2;
   String get keywords => _propTitles[name]!.$3;
-  String get searchText => '$geometry $group $zh $en $keywords'.toLowerCase();
   bool get hasOriginalColors => _stockGroups.contains(group);
   String? get thumbnail => !_stockGroups.contains(group) ? null : '$asset.png';
   String? get alternateThumbnail =>

@@ -1,4 +1,4 @@
-// 职责: Todo 枚举、工具 I/O 类型与字符串转换扩展
+// 职责: Todo 枚举与工具 I/O 类型
 // 关联文件:
 //   lib/shared/database/app_database.dart
 //   lib/shared/models/todo.dart
@@ -26,36 +26,4 @@ class TodoWriteResult {
   final String? error;
 
   const TodoWriteResult({required this.ok, this.todos = const [], this.error});
-}
-
-/// 扩展：将字符串转换为 TodoStatus
-extension TodoStatusExtension on String {
-  TodoStatus toTodoStatus() {
-    switch (this) {
-      case 'in_progress':
-        return TodoStatus.inProgress;
-      case 'completed':
-        return TodoStatus.completed;
-      case 'cancelled':
-        return TodoStatus.cancelled;
-      case 'pending':
-      default:
-        return TodoStatus.pending;
-    }
-  }
-}
-
-/// 扩展：将字符串转换为 TodoPriority
-extension TodoPriorityExtension on String {
-  TodoPriority toTodoPriority() {
-    switch (this) {
-      case 'high':
-        return TodoPriority.high;
-      case 'low':
-        return TodoPriority.low;
-      case 'medium':
-      default:
-        return TodoPriority.medium;
-    }
-  }
 }

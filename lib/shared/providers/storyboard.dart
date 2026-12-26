@@ -116,13 +116,6 @@ extension CanvasStoryboardAccess on ProductionCanvasService {
 
   ClipTaskAccess get clipTasks =>
       ClipTaskAccess.local(clipWork, shots, library.database);
-
-  Future<void> setClipErrorDismissed(ProductionClipRef clip, bool dismissed) {
-    if (clip.work != clipWork) {
-      throw StateError('storyboard.work_mismatch');
-    }
-    return shots.setErrorDismissed(clip.clipId, dismissed);
-  }
 }
 
 /// 只交付任务反馈所需状态，路径、请求参数与渠道凭据留在本机。

@@ -132,36 +132,6 @@ _StyleState _useStyle(
   );
 }
 
-/// 节点卡片 meta 行末尾的风格名：只有节点单独设置了风格才返回，跟随剧本时为 null。
-String? useProductionStyleNote(
-  BuildContext context,
-  ProductionCanvasService service,
-  String? styleSelection,
-) {
-  final choice = ProductionStyleChoice.fromStored(styleSelection);
-  final styleId = choice is CustomProductionStyle ? choice.styleId : null;
-  final style = useFuture(
-    useMemoized(
-      () => styleId == null
-          ? Future.value()
-          : service.styleQueries.getStyle(service.clipWork.source, styleId),
-      [service, styleId],
-    ),
-  );
-  return switch (choice) {
-    InheritedProductionStyle() => null,
-    NoProductionStyle() => context.t(LocaleKeys.productionStyleNone),
-    PresetProductionStyle(:final presetId) =>
-      productionStylePreset(presetId)?.name ??
-          context.t(LocaleKeys.productionStyleMissing),
-    CustomProductionStyle() =>
-      style.data?.name ??
-          (style.connectionState == ConnectionState.done
-              ? context.t(LocaleKeys.productionStyleMissing)
-              : null),
-  };
-}
-
 /// 风格 pill 和它展开的风格库弹层；选中后先收起弹层再保存。
 class _StylePopover extends StatelessWidget {
   const _StylePopover({

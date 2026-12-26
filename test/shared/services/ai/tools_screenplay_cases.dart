@@ -113,10 +113,10 @@ void main() {
       expect(created['ok'], isTrue, reason: '$created');
       final sceneId = created['id'] as String;
       final scene = (await database.screenplayDao.getScene(sceneId))!;
-      expect(scene.wordCount, greaterThan(0));
+      expect(scene.row.wordCount, greaterThan(0));
       final first = (await appDatabase.novelDao.get('current'))!;
       expect(first.updatedAt.isAfter(before), isTrue);
-      expect(first.wordCount, scene.wordCount);
+      expect(first.wordCount, scene.row.wordCount);
 
       await resetTimestamps();
       final written = await tools.executeTool(
@@ -134,7 +134,7 @@ void main() {
       expect(second.wordCount, greaterThan(first.wordCount));
       expect(
         second.wordCount,
-        (await database.screenplayDao.getScene(sceneId))!.wordCount,
+        (await database.screenplayDao.getScene(sceneId))!.row.wordCount,
       );
       final other = (await appDatabase.novelDao.get('other'))!;
       expect(other.updatedAt.isAtSameMomentAs(before), isTrue);

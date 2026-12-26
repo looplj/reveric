@@ -12,27 +12,10 @@ import '../database/app_database.dart';
 export '../database/app_database.dart' show Novel, Novels, NovelsCompanion;
 
 extension NovelX on Novel {
-  bool get isEmpty => title.trim().isEmpty;
-
   bool get hasDescription => description.trim().isNotEmpty;
 
   bool get hasContentDatabase =>
       contentDatabasePath != null && contentDatabasePath!.isNotEmpty;
-
-  String get statusDisplay {
-    switch (status) {
-      case 'in_progress':
-        return '进行中';
-      case 'completed':
-        return '已完成';
-      case 'hiatus':
-        return '暂停';
-      case 'abandoned':
-        return '已弃坑';
-      default:
-        return status;
-    }
-  }
 }
 
 extension NovelListX on List<Novel> {

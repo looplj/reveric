@@ -85,28 +85,6 @@ class AgentSkillSetupEditDraft {
   final List<String> tags;
   final List<AgentSkillReferenceFile> references;
   final bool enabled;
-
-  AgentSkillSetupEditDraft copyWith({
-    String? name,
-    String? whenToUse,
-    String? description,
-    String? prompt,
-    String? category,
-    List<String>? tags,
-    List<AgentSkillReferenceFile>? references,
-    bool? enabled,
-  }) {
-    return AgentSkillSetupEditDraft(
-      name: name ?? this.name,
-      whenToUse: whenToUse ?? this.whenToUse,
-      description: description ?? this.description,
-      prompt: prompt ?? this.prompt,
-      category: category ?? this.category,
-      tags: tags ?? this.tags,
-      references: references ?? this.references,
-      enabled: enabled ?? this.enabled,
-    );
-  }
 }
 
 bool _sameDraft(AgentSkillSetupEditDraft left, AgentSkillSetupEditDraft right) {

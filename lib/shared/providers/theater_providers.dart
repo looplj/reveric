@@ -925,10 +925,6 @@ class TheaterConfigNotifier extends _$TheaterConfigNotifier {
     return const TheaterConfig();
   }
 
-  void updateConfig(TheaterConfig config) {
-    state = config;
-  }
-
   void updateMaxRounds(int maxRounds) {
     state = TheaterConfig(maxRounds: maxRounds);
   }

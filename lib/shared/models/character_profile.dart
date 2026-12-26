@@ -64,28 +64,7 @@ extension CharacterProfileX on CharacterProfile {
 
   bool get hasCurrentState => currentState.trim().isNotEmpty;
 
-  bool get isEmpty =>
-      name.trim().isEmpty &&
-      !hasBiography &&
-      !hasAppearance &&
-      !hasDescription &&
-      !hasCurrentState;
-
-  bool get isProtagonist => normalizedRole == characterRoleProtagonist;
-
-  bool get isAntagonist => normalizedRole == characterRoleAntagonist;
-
-  bool get isSupporting => normalizedRole == characterRoleSupporting;
-
-  bool get isMinor => normalizedRole == characterRoleMinor;
-
   String get biographyPreview => _preview(biography);
-
-  String get descriptionPreview => _preview(description);
-
-  String get appearancePreview => _preview(appearance);
-
-  String get currentStatePreview => _preview(currentState);
 
   /// 供角色扮演、小剧场等即时生成场景使用的分层人物上下文。
   String get promptPersonaContext {

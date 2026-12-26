@@ -9,6 +9,7 @@ import 'package:reveric/shared/database/app_database.dart' show AiChatSession;
 import 'package:reveric/shared/models/agent_council_models.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/services/ai/council_session_codec.dart';
+import '../../../helpers/council_fixture.dart';
 
 final _created = DateTime(2026, 2, 7, 21, 16, 6);
 final _updated = DateTime(2026, 2, 7, 21, 16, 18);

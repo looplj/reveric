@@ -15,7 +15,6 @@ import 'package:http/testing.dart';
 import 'package:reveric/shared/agent/tool_approval.dart';
 import 'package:reveric/shared/database/daos/todo_dao.dart';
 import 'package:reveric/shared/models/ask_user_models.dart';
-import 'package:reveric/shared/models/todo.dart' show createTodo;
 import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/remote_access_providers.dart';
@@ -71,6 +70,7 @@ import 'package:reveric/shared/utils/storage_paths.dart';
 
 import '../../../helpers/novel_fixture.dart';
 import '../../../helpers/novel_write_fixture.dart';
+import '../../../helpers/todo_fixture.dart';
 
 class _Loopback extends HttpOverrides {}
 

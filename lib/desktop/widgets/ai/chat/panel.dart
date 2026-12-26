@@ -111,8 +111,6 @@ class AiChatPanel extends HookConsumerWidget {
   final Novel novel;
   String get novelId => novel.id;
   String get novelName => novel.title;
-  String get novelDescription => novel.description;
-  bool get novelDraft => novel.draft;
   final String? chapterId;
   final String? chapterTitle;
   final int? chapterNumber;

@@ -156,7 +156,7 @@ void main() {
         'late',
         'orphan',
       ]);
-      expect(resolved.last.isOrphaned, isTrue);
+      expect(resolved.last.anchor, isNull);
       expect(resolved.first.anchor, isNotNull);
     });
   });

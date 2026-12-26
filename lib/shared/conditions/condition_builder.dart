@@ -2,7 +2,6 @@
 // 关联文件:
 //   lib/shared/components/reveric_select.dart
 //   lib/shared/components/reveric_text_field.dart
-//   lib/shared/conditions/condition_evaluator.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/condition.json
 //   assets/translations/zh-CN/condition.json
@@ -652,52 +651,6 @@ class _QueryDropdown<T> extends StatelessWidget {
 }
 
 const _rightlessOperators = {'is_empty', 'is_not_empty'};
-
-/// 校验条件树：任一「使用右值的比较项」右值为空则返回 true。
-/// 供保存前校验使用，避免空右值条件被静默保存（desktop / mobile 共用）。
-bool conditionHasEmptyRightValue(Map<String, dynamic> condition) {
-  final groups = condition['items'];
-  if (groups is! List) {
-    return false;
-  }
-  for (final group in groups) {
-    if (group is! Map) {
-      continue;
-    }
-    final compares = group['items'];
-    if (compares is! List) {
-      continue;
-    }
-    for (final compare in compares) {
-      if (compare is! Map) {
-        continue;
-      }
-      final op = compare['op']?.toString();
-      if (op == null || _rightlessOperators.contains(op)) {
-        continue;
-      }
-      final right = compare['right'];
-      final value = right is Map ? right['value'] : null;
-      if (_isEmptyConditionValue(value)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-bool _isEmptyConditionValue(Object? value) {
-  if (value == null) {
-    return true;
-  }
-  if (value is String) {
-    return value.trim().isEmpty;
-  }
-  if (value is List) {
-    return value.isEmpty;
-  }
-  return false;
-}
 
 String _operatorLabel(BuildContext context, String operator) {
   return context.t(

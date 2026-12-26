@@ -1081,10 +1081,6 @@ class AgentCouncilConfigNotifier extends _$AgentCouncilConfigNotifier {
     return const AgentCouncilConfig();
   }
 
-  void updateConfig(AgentCouncilConfig config) {
-    state = config;
-  }
-
   void updateMaxRounds(int maxRounds) {
     state = AgentCouncilConfig(
       maxRounds: maxRounds,

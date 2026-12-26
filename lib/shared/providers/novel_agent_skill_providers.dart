@@ -178,19 +178,6 @@ class InstalledAgentSkillsNotifier
         );
       });
 
-  /// 以新名称安装:保留两条独立安装,不破坏新来源的升级关联。
-  Future<NovelAgentSkillModel> installRename(
-    InstallSkillInput input,
-    String name,
-  ) => _mutate(() async {
-    final current = await readCurrent();
-    final trimmed = name.trim();
-    if (_findByName(current, trimmed) != null) {
-      throw NovelSkillNameConflictException(trimmed);
-    }
-    return _persistInstall(input, trimmed, current);
-  });
-
   Future<NovelAgentSkillModel> _persistInstall(
     InstallSkillInput input,
     String name,
@@ -311,52 +298,6 @@ class InstalledAgentSkillsNotifier
     );
     return _writeUpdate(current, updated, previous: target);
   });
-
-  /// 显式升级:覆盖来源追溯与快照内容,保留 id/name/enabled/sortOrder。
-  Future<NovelAgentSkillModel> upgradeSnapshot({
-    required String id,
-    required String sourceVersion,
-    required String sourceDisplayName,
-    required String whenToUse,
-    required String description,
-    required String prompt,
-    required List<String> agentScopes,
-    required String category,
-    required List<String> tags,
-  }) => _mutate(() async {
-    final current = await readCurrent();
-    final target = _findById(current, id);
-    if (target == null) {
-      throw StateError('NovelAgentSkill not found: $id');
-    }
-    final upgraded = target.withUpgradedSnapshot(
-      sourceVersion: sourceVersion,
-      sourceDisplayName: sourceDisplayName,
-      whenToUse: whenToUse,
-      description: description,
-      prompt: prompt,
-      agentScopes: agentScopes,
-      category: category,
-      tags: tags,
-      updatedAt: DateTime.now(),
-    );
-    return _writeUpdate(current, upgraded, previous: target);
-  });
-
-  /// 设置/清除运行时阻止原因(用于紧急撤销)。null 表示清除阻止。
-  Future<void> setExecutionBlockedReason(String id, String? reason) =>
-      _mutate(() async {
-        final current = await readCurrent();
-        final target = _findById(current, id);
-        if (target == null) {
-          return;
-        }
-        final updated = target.copyWith(
-          executionBlockedReason: reason,
-          updatedAt: DateTime.now(),
-        );
-        await _writeUpdate(current, updated, previous: target);
-      });
 
   Future<void> remove(String id) => _mutate(() async {
     final store = _store!;

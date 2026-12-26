@@ -192,7 +192,6 @@ class ScreenplayEditingController
   VoidCallback? onSelectionRequested;
 
   bool get canUndo => _undo.isNotEmpty || _transaction != null;
-  bool get canRedo => _redo.isNotEmpty;
   TextSelection get selection => document.selection;
   String textOf(ScreenplayElement element) =>
       element.isObject ? screenplayCharacterObject : element.text;

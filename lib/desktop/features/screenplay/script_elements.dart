@@ -76,39 +76,8 @@ class ScreenplayElementCommands {
 class ScreenplayCaretController extends ChangeNotifier {
   ScreenplayCaret? _caret;
   ScreenplayElementCommands? _commands;
-  bool _disposed = false;
 
   ScreenplayCaret? get caret => _caret;
-
-  bool get hasCommands => _commands != null;
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
-  }
-
-  void focus(ScreenplayCaret caret) {
-    if (_caret == caret) return;
-    _caret = caret;
-    notifyListeners();
-  }
-
-  /// 场次切换或元素被删掉时清位；只清属于该场的光标，避免误清别处。
-  ///
-  /// 通知延到帧末：清位常发生在 hook 的 cleanup 里，而 cleanup 跑在 build 阶段，
-  /// 当场 notify 会变成「build 期间 markNeedsBuild」。
-  void clearScene(String sceneId) {
-    if (_caret?.sceneId != sceneId) return;
-    _caret = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_disposed) notifyListeners();
-    });
-  }
-
-  void bindCommands(ScreenplayElementCommands? commands) {
-    _commands = commands;
-  }
 
   /// 光标所在行能否改成该类型。没有光标时不预判，交给 [applyType] 空转。
   bool canApply(ScreenplayElementType type) {
@@ -130,34 +99,6 @@ class ScreenplayCaretController extends ChangeNotifier {
       type: type,
     );
     notifyListeners();
-  }
-
-  /// Tab 轮转到下一个类型，跳过当前位置用不了的（例如没有前置角色时的对话）——
-  /// 否则 Tab 停在被拦下的那一格上，看起来像失灵。
-  void cycleType([bool reverse = false]) {
-    final caret = _caret;
-    if (caret == null) return;
-    const types = screenplayBodyElementTypes;
-    final start = types.indexOf(caret.type);
-    for (var step = 1; step <= types.length; step += 1) {
-      final next = types[(start + (reverse ? -step : step)) % types.length];
-      if (next == caret.type) return;
-      if (canApply(next)) {
-        applyType(next);
-        return;
-      }
-    }
-  }
-
-  void insertNext([String text = '']) {
-    final caret = _caret;
-    final commands = _commands;
-    if (caret == null || commands == null) return;
-    commands.insertAfter(
-      caret.index,
-      screenplayNextElementType(caret.type),
-      text,
-    );
   }
 }
 

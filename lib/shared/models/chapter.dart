@@ -5,7 +5,6 @@
 //   lib/shared/models/chapter_comment.dart
 
 import '../database/novel_content_database.dart';
-import '../utils/utf16_safe_text.dart';
 import '../database/type_converters.dart';
 import '../../third/form/flutter_hook_form.dart';
 import 'chapter_comment.dart';
@@ -177,23 +176,7 @@ enum ChapterEditFields implements FieldSchema {
 }
 
 extension ChapterX on Chapter {
-  bool get isEmpty => content.trim().isEmpty;
-
-  bool get hasTitle => title != null && title!.trim().isNotEmpty;
-
-  String get outlineSummary => truncateUtf16Safe(outline.trim(), 200);
-
-  String get contentSummary => truncateUtf16Safe(content.trim(), 100);
-
   bool get isDraft => stat == chapterStatDraft;
 
   bool get isPublished => stat == chapterStatPublished;
-}
-
-extension ChapterListX on List<Chapter> {
-  List<Chapter> get sorted =>
-      [...this]..sort((a, b) => a.siblingOrder.compareTo(b.siblingOrder));
-
-  List<Chapter> get enabled =>
-      where((c) => c.deletedAt == notDeletedSentinel).toList();
 }

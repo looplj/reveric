@@ -9,11 +9,6 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../services/storyboard/service.dart';
 
-String shotStatusLabel(BuildContext context, String status) =>
-    context.t(switch (status) {
-      'selected' => LocaleKeys.productionSelected,
-      _ => LocaleKeys.productionUnselected,
-    });
 String shotError(BuildContext context, Object error) => context.t(
   error is FormatException
       ? LocaleKeys.storyboardInvalidPrompt

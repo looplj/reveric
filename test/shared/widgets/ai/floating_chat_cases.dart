@@ -22,7 +22,6 @@ import 'package:reveric/shared/localization/app_localization.dart';
 import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
-import 'package:reveric/shared/models/todo.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
@@ -37,6 +36,7 @@ import 'package:reveric/shared/widgets/ai/chat/floating.dart';
 import 'package:reveric/shared/widgets/ai/chat/todo_panel.dart';
 import 'package:reveric/shared/widgets/ai/tool_permission_editor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../helpers/todo_fixture.dart';
 
 void main() {
   setUpAll(() async {

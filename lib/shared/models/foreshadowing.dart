@@ -36,24 +36,8 @@ extension ForeshadowingX on Foreshadowing {
       ? status
       : foreshadowingStatusPending;
 
-  bool get isPending => normalizedStatus == foreshadowingStatusPending;
-
-  bool get isPlanted => normalizedStatus == foreshadowingStatusPlanted;
-
-  bool get isPayoff => normalizedStatus == foreshadowingStatusPayoff;
-
-  bool get isAbandoned => normalizedStatus == foreshadowingStatusAbandoned;
-
-  bool get hasSetup => setup.trim().isNotEmpty;
-
-  bool get hasPayoff => payoff.trim().isNotEmpty;
-
   String get setupSummary {
     return _preview(setup);
-  }
-
-  String get payoffSummary {
-    return _preview(payoff);
   }
 }
 

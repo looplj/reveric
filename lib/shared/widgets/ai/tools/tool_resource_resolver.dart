@@ -575,11 +575,6 @@ final toolRelationEndpointLabelsProvider =
       return (source: source, target: target);
     });
 
-/// 返回 null 表示这个过滤条件不出 chip。
-String? localizedToolQueryChip(BuildContext context, String key, String value) {
-  return _localizedQueryChip(context, key, value);
-}
-
 String localizedChapterTypeLabel(BuildContext context, String type) {
   final normalized = type.trim().toLowerCase();
   switch (normalized) {

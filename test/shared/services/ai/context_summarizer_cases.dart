@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/ai/context_summarizer.dart
 //   lib/shared/agent/agent.dart
-//   lib/shared/models/todo.dart
+//   test/helpers/todo_fixture.dart
 //   assets/prompts/system/context_compaction.md
 
 import 'dart:async';
@@ -15,9 +15,9 @@ import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 import 'package:reveric/shared/agent/client.dart';
 import 'package:reveric/shared/agent/fake_agent.dart';
 import 'package:reveric/shared/agent/message.dart';
-import 'package:reveric/shared/models/todo.dart';
 import 'package:reveric/shared/services/ai/context_summarizer.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
+import '../../../helpers/todo_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

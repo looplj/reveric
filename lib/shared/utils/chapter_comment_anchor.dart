@@ -36,8 +36,6 @@ class ResolvedChapterComment {
 
   final ChapterComment comment;
   final ChapterCommentAnchor? anchor;
-
-  bool get isOrphaned => anchor == null;
 }
 
 /// 把 [comment] 的锚点校准到 [content]。

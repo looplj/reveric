@@ -3,7 +3,6 @@
 //   lib/shared/database/novel_content_database.dart
 
 import '../database/novel_content_database.dart';
-import '../utils/utf16_safe_text.dart';
 import '../../third/form/flutter_hook_form.dart';
 
 export '../database/novel_content_database.dart'
@@ -25,14 +24,6 @@ enum LocationEditFields implements FieldSchema {
 }
 
 extension LocationX on Location {
-  bool get isEmpty => description.trim().isEmpty;
-
-  bool get isActive => status == 'active';
-
-  bool get isArchived => status == 'archived';
-
-  String get descriptionSummary => truncateUtf16Safe(description.trim(), 200);
-
   List<String> get tagList => tags.isEmpty
       ? const []
       : tags

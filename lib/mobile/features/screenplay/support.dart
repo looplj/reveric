@@ -83,21 +83,6 @@ String mobileSceneLabel(BuildContext context, ScreenplaySceneSummary scene) {
   );
 }
 
-String mobileSceneHeading(BuildContext context, ScreenplaySceneSummary scene) {
-  final parts = <String>[
-    if (scene.interiorExterior == screenplayInterior)
-      context.t(LocaleKeys.screenplayInterior),
-    if (scene.interiorExterior == screenplayInteriorExterior)
-      context.t(LocaleKeys.screenplayInteriorAndExterior),
-    if (scene.interiorExterior == screenplayExterior)
-      context.t(LocaleKeys.screenplayExterior),
-    if (scene.timeLabel.trim().isNotEmpty) scene.timeLabel.trim(),
-  ];
-  return parts.isEmpty
-      ? context.t(LocaleKeys.screenplayUntitledScene)
-      : parts.join(' · ');
-}
-
 class MobileScreenplaySectionHeader extends StatelessWidget {
   const MobileScreenplaySectionHeader({
     super.key,

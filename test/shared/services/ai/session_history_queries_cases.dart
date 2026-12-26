@@ -16,7 +16,6 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/work_ref.dart';
-import 'package:reveric/shared/models/todo.dart' show createTodo;
 import 'package:reveric/shared/models/ai_session_mode.dart';
 import 'package:reveric/shared/providers/ai_mode_processing.dart';
 import 'package:reveric/shared/providers/todo_providers.dart';
@@ -31,6 +30,7 @@ import 'package:reveric/shared/services/ai/session_persistence.dart';
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
 
 import '../../../helpers/novel_fixture.dart';
+import '../../../helpers/todo_fixture.dart';
 
 class _RemoteHistory implements SessionHistoryQueries {
   final requests = <SessionRef>[];

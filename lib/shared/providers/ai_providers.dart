@@ -277,8 +277,6 @@ class AiChatRuntimeState {
   final SpawnAgentSessionState subAgents;
   final ToolOperationState operations;
 
-  int get backgroundAgentCount => subAgents.backgroundCount;
-
   bool get isEditing =>
       isRequestInFlight ||
       activeToolExecutions > 0 ||
@@ -1835,20 +1833,6 @@ class AiChatSession extends _$AiChatSession {
     }
   }
 
-  /// 更新流式消息内容
-  void updateStreamingMessage(String content) {
-    // 检查 provider 是否已被 dispose
-    if (!ref.mounted) return;
-    if (state.messages.isEmpty) return;
-    final targetIndex = _activeStreamingAssistantIndex(state.messages);
-    if (targetIndex < 0) return;
-    final target = state.messages[targetIndex];
-
-    final newMessages = List<AiMessage>.from(state.messages);
-    newMessages[targetIndex] = target.copyWith(content: content);
-    state = state.copyWith(messages: newMessages);
-  }
-
   /// 结束流式消息
   void endStreamingMessage({AiUsage? usage, String? messageId}) {
     // 检查 provider 是否已被 dispose
@@ -1933,19 +1917,6 @@ class AiChatSession extends _$AiChatSession {
     });
   }
 
-  void removeMessageById(String messageId) {
-    if (!ref.mounted) {
-      return;
-    }
-    final nextMessages = state.messages
-        .where((message) => message.id != messageId)
-        .toList(growable: false);
-    if (nextMessages.length == state.messages.length) {
-      return;
-    }
-    state = state.copyWith(messages: nextMessages);
-  }
-
   /// 更新消息元数据
   void updateMessageMetadata(String messageId, Map<String, dynamic> metadata) {
     if (!ref.mounted) {
@@ -1958,11 +1929,6 @@ class AiChatSession extends _$AiChatSession {
       return msg;
     }).toList();
     state = state.copyWith(messages: newMessages);
-  }
-
-  /// 清空会话
-  void clearSession() {
-    state = AiChatSessionState();
   }
 
   /// 开启一个空的新会话（保留 sessionId 为空，稍后由 UI 赋值）。
@@ -2053,12 +2019,6 @@ class AiChatSession extends _$AiChatSession {
     );
   }
 
-  /// 绑定会话 id（一般在第一次发送消息时调用）。
-  void bindSessionId(String sessionId) {
-    if (state.sessionId == sessionId) return;
-    state = state.copyWith(sessionId: sessionId, isLoaded: true);
-  }
-
   /// 将已创建（但内存态仍未标记加载）的会话标记为已加载。
   /// ChatTurnRunner 的消息落库守卫要求 isLoaded；桌面经 [loadSession] 置位，
   /// 移动端进入即新建会话时用此轻量入口置位，避免重置 messages/标题等字段。
@@ -2128,20 +2088,6 @@ class AiChatSession extends _$AiChatSession {
     );
   }
 
-  /// 设置当前会话模型的 reasoning effort；传 null 表示「关闭」（不推理）。
-  void selectEffort(String? effort) {
-    state = state.copyWith(reasoningEffort: effort);
-  }
-
-  void selectSessionMode(AiSessionMode mode) {
-    state = state.copyWith(
-      sessionMode: mode,
-      agentSlug: mode == AiSessionMode.chat
-          ? builtinAgentSlugOrchestrator
-          : null,
-    );
-  }
-
   void setSessionTitle(String title) {
     final nextTitle = title.trim();
     if (nextTitle.isEmpty) {
@@ -2149,10 +2095,6 @@ class AiChatSession extends _$AiChatSession {
     }
     state = state.copyWith(title: nextTitle);
   }
-
-  /// 获取最后一条消息
-  AiMessage? get lastMessage =>
-      state.messages.isNotEmpty ? state.messages.last : null;
 }
 
 // ==================== AI Session Context Provider ====================
@@ -2182,10 +2124,6 @@ class ChapterWriting extends _$ChapterWriting {
 
   void startWriting(String chapterId) {
     state = ChapterWritingState.idle(chapterId);
-  }
-
-  void reset() {
-    state = null;
   }
 }
 

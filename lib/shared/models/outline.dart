@@ -5,7 +5,6 @@
 import 'dart:convert';
 
 import '../database/novel_content_database.dart';
-import '../utils/utf16_safe_text.dart';
 import 'outline_draft.dart';
 
 export 'outline_draft.dart'
@@ -29,12 +28,6 @@ export '../database/novel_content_database.dart'
         OutlineBeatsCompanion;
 
 extension OutlineDraftX on OutlineDraft {
-  bool get isEmpty => title.trim().isEmpty && content.trim().isEmpty;
-
-  bool get hasTimeline => beats.isNotEmpty;
-
-  String get titleSummary => truncateUtf16Safe(title.trim(), 80);
-
   String encodeTimelineJson() {
     return jsonEncode(beats.map((beat) => beat.toJson()).toList());
   }

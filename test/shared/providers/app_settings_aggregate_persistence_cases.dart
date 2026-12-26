@@ -251,7 +251,10 @@ void main() {
         lineHeight: 1.8,
       );
       expect(
-        detached.themeDataForBrightness(Brightness.dark).colors.accent,
+        detached.windowTheme
+            .themeDataForBrightness(Brightness.dark)
+            .colors
+            .accent,
         settings.themeDataForBrightness(Brightness.dark).colors.accent,
       );
       await notifier.runThemeCommand({
