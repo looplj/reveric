@@ -123,11 +123,11 @@ class SpawnAgentDetailButton extends ConsumerWidget {
   ) async {
     final work = this.work!;
     final tools = ref.read(sessionToolsProvider(work));
-    final live = ref.read(tools.activeRun(block.callId));
-    if (live != null) {
-      await AgentRoundDetailDialog.show(
+    final activeRun = tools.activeRun(block.callId);
+    if (ref.read(activeRun) != null) {
+      await AgentRoundDetailDialog.showActive(
         context,
-        runState: live,
+        activeRun: activeRun,
         title: _agentName(context),
         work: work,
       );

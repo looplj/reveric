@@ -10,6 +10,7 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -25,6 +26,7 @@ import 'package:reveric/desktop/widgets/user_profile_bar.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import '../../helpers/test_asset_loader.dart';
+import 'package:reveric/mobile/widgets/sheet.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -50,6 +52,7 @@ class _FakeSettingsNotifier extends AppSettingsNotifier {
   _FakeSettingsNotifier(this._initialAvatarPath);
 
   final String _initialAvatarPath;
+  Completer<void>? saving;
 
   @override
   Future<AppSettings> build() async => AppSettings(
@@ -63,6 +66,7 @@ class _FakeSettingsNotifier extends AppSettingsNotifier {
 
   @override
   Future<void> setUsername(String username) async {
+    await saving?.future;
     final current = state.requireValue;
     if (current.username == username) {
       return;
@@ -292,6 +296,115 @@ void main() {
       expect(updatedBarAvatar.imagePath, resolvedNewPath);
       expect(File(resolvedNewPath!).readAsBytesSync(), _pngBytesB);
 
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'mobile profile cancels without writing and blocks dismissal during save',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWith(
+            () => _FakeSettingsNotifier('avatars/avatar.png'),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      late BuildContext hostContext;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: EasyLocalization(
+            supportedLocales: const [Locale('en')],
+            path: 'assets/translations',
+            assetLoader: const TestMergingAssetLoader(),
+            fallbackLocale: const Locale('en'),
+            startLocale: const Locale('en'),
+            child: Builder(
+              builder: (context) => MaterialApp(
+                localizationsDelegates: context.revericLocalizationDelegates,
+                supportedLocales: context.supportedLocales,
+                locale: context.locale,
+                theme: RevericThemeData.reveric.toThemeData(
+                  platform: TargetPlatform.android,
+                ),
+                builder: (_, child) =>
+                    RevericTheme(data: RevericThemeData.reveric, child: child!),
+                home: Scaffold(
+                  body: Builder(
+                    builder: (innerContext) {
+                      hostContext = innerContext;
+                      return TextButton(
+                        onPressed: () =>
+                            UserProfileEditDialog.show(innerContext),
+                        child: const Text('Edit profile'),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit profile'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(UserProfileEditDialog), findsOneWidget);
+      expect(find.byType(MobileSheetScaffold), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        find.text(hostContext.t(LocaleKeys.onboardingUserProfileTitle)),
+        findsOneWidget,
+      );
+      expect(
+        tester.getSize(find.byType(MobileSheetScaffold)).height,
+        lessThanOrEqualTo(844 * .78 + 1),
+      );
+
+      await tester.tap(find.text(hostContext.t(LocaleKeys.commonCancel)));
+      await tester.pumpAndSettle();
+      expect(find.byType(UserProfileEditDialog), findsNothing);
+      expect(
+        container.read(appSettingsProvider).requireValue.username,
+        'Tester',
+      );
+      final saving = Completer<void>();
+      final settings =
+          container.read(appSettingsProvider.notifier) as _FakeSettingsNotifier;
+      settings.saving = saving;
+      await tester.tap(find.text('Edit profile'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Updated');
+      await tester.tap(find.text(hostContext.t(LocaleKeys.commonSave)));
+      await tester.pump();
+      await tester.tap(find.text(hostContext.t(LocaleKeys.commonCancel)));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.binding.handlePopRoute();
+      await tester.drag(
+        find.text(hostContext.t(LocaleKeys.onboardingUserProfileTitle)),
+        const Offset(0, 360),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(MobileSheetScaffold), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+      saving.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileSheetScaffold), findsNothing);
+      expect(find.text('Edit profile'), findsOneWidget);
+      expect(
+        container.read(appSettingsProvider).requireValue.username,
+        'Updated',
+      );
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },

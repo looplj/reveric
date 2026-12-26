@@ -11,7 +11,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../shared/agent/agent_run_state.dart';
 import '../../../shared/hooks/use_theater_run.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -103,27 +102,13 @@ class TheaterPanel extends HookConsumerWidget {
       }
     }
 
-    Future<void> showActiveRunDetailDialog(String title) async {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => Consumer(
-          builder: (dialogContext, ref, _) {
-            final liveRun = ref.watch(theaterActiveRunProvider(run.sessionId));
-            return AgentRoundDetailDialog(
-              runState:
-                  liveRun ??
-                  AgentRunState(
-                    agentId: '',
-                    agentName: title,
-                    round: 0,
-                    isComplete: true,
-                  ),
-              title: title,
-            );
-          },
-        ),
-      );
-    }
+    Future<void> showActiveRunDetailDialog(String title) =>
+        AgentRoundDetailDialog.showActive(
+          context,
+          activeRun: theaterActiveRunProvider(run.sessionId),
+          history: theaterRunHistoryStoreProvider(run.sessionId),
+          title: title,
+        );
 
     final modelSelector = AiModeModelSelector(models: run.models);
 

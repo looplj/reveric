@@ -125,7 +125,9 @@ class MobileMonologuePage extends HookConsumerWidget {
     Future<void> startNewSession() async {
       await run.startNew();
       ref
-          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
+          .read(
+            mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier,
+          )
           .clear(AiSessionMode.monologue);
     }
 
@@ -161,7 +163,9 @@ class MobileMonologuePage extends HookConsumerWidget {
       if (picked == null || !context.mounted) return;
       if (picked.id == run.sessionId) return;
       ref
-          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
+          .read(
+            mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier,
+          )
           .remember(AiSessionMode.monologue, picked.id);
       await run.restore(picked.id);
     }
@@ -177,33 +181,6 @@ class MobileMonologuePage extends HookConsumerWidget {
             existingSessionId: targetSessionId,
           ),
         ),
-      );
-    }
-
-    Future<void> showActiveRunDetailDialog(String title) async {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) {
-          return Consumer(
-            builder: (dialogContext, ref, _) {
-              final liveRun = ref.watch(
-                monologueActiveRunProvider(run.sessionId),
-              );
-              return AgentRoundDetailDialog(
-                runState:
-                    liveRun ??
-                    AgentRunState(
-                      agentId: '',
-                      agentName: title,
-                      round: 0,
-                      isComplete: true,
-                    ),
-                title: title,
-                work: localWorkRef(novelId),
-              );
-            },
-          );
-        },
       );
     }
 
@@ -244,7 +221,14 @@ class MobileMonologuePage extends HookConsumerWidget {
               run: run,
               session: session,
               modelSelector: buildSessionModelSelector(),
-              onOpenActiveRunDetail: showActiveRunDetailDialog,
+              onOpenActiveRunDetail: (title) =>
+                  AgentRoundDetailDialog.showActive(
+                    context,
+                    activeRun: monologueActiveRunProvider(run.sessionId),
+                    history: monologueRunHistoryStoreProvider(run.sessionId),
+                    title: title,
+                    work: localWorkRef(novelId),
+                  ),
               onSwitchToWriteMode: session.monologues.isNotEmpty
                   ? switchToWriteMode
                   : null,

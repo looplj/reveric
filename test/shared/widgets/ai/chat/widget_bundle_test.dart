@@ -15,6 +15,7 @@ import 'next_action_bar_cases.dart' as w8_next_action_bar;
 import 'todo_panel_cases.dart' as w9_todo_panel;
 import 'tool_operation_strip_cases.dart' as w10_tool_operation_strip;
 import 'typing_indicator_cases.dart' as w11_typing_indicator;
+import 'attachment_preview_sheet_cases.dart' as attachment_preview_sheet;
 
 void main() {
   group('auto_scroll_hook', w0_auto_scroll_hook.main);
@@ -29,4 +30,5 @@ void main() {
   group('todo_panel', w9_todo_panel.main);
   group('tool_operation_strip', w10_tool_operation_strip.main);
   group('typing_indicator', w11_typing_indicator.main);
+  group('attachment_preview_sheet', attachment_preview_sheet.main);
 }

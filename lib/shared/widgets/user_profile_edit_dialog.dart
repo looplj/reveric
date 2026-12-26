@@ -1,7 +1,8 @@
-// 职责: 用户资料编辑对话框 — 修改用户名与头像，头像文件复制到应用支持目录保证持久可访问。
+// 职责: 用户资料编辑 — 桌面用弹窗、移动端用底部弹层修改用户名与头像，头像文件复制到应用支持目录保证持久可访问。
 // 关联文件:
 //   lib/shared/components/reveric_dialog.dart
 //   lib/shared/components/reveric_button.dart
+//   lib/mobile/widgets/sheet.dart
 //   lib/mobile/pages/settings_page.dart
 //   lib/shared/providers/settings_providers.dart
 //   lib/shared/utils/storage_paths.dart
@@ -22,15 +23,39 @@ import '../logger/app_logger.dart';
 import '../providers/settings_providers.dart';
 import '../theme/theme.dart';
 import '../utils/avatar_storage.dart';
+import '../utils/platform.dart';
+import '../utils/route_pop.dart';
 import '../utils/storage_paths.dart';
 import 'user_avatar.dart';
 import '../components/reveric_dialog.dart';
 import '../components/reveric_button.dart';
+import '../components/reveric_icon_button.dart';
+import '../../mobile/widgets/sheet.dart';
 
 final _log = AppLogger.forModule('UserProfileEditDialog');
 
 class UserProfileEditDialog extends HookConsumerWidget {
-  const UserProfileEditDialog({super.key});
+  const UserProfileEditDialog({super.key, this.asSheet = false});
+
+  final bool asSheet;
+
+  static Future<void> show(BuildContext context) {
+    if (isMobilePlatform(Theme.of(context).platform)) {
+      final theme = RevericTheme.of(context);
+      return showMobileSheet<void>(
+        context: context,
+        wide: true,
+        builder: (_) => RevericTheme(
+          data: theme,
+          child: const UserProfileEditDialog(asSheet: true),
+        ),
+      );
+    }
+    return showRevericDialog<void>(
+      context: context,
+      builder: (_) => const UserProfileEditDialog(),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -93,7 +118,7 @@ class UserProfileEditDialog extends HookConsumerWidget {
       isSaving.value = true;
       try {
         final notifier = ref.read(appSettingsProvider.notifier);
-        final navigator = Navigator.of(context);
+        final username = usernameController.text.trim();
         final pending = pickedAvatar.value;
         final nextAvatarPath = pending != null
             ? await storeAvatarBytes(
@@ -101,10 +126,10 @@ class UserProfileEditDialog extends HookConsumerWidget {
                 extension: pending.extension,
               )
             : (RevericPaths.toRelative(savedAvatarPath) ?? savedAvatarPath);
-        await notifier.setUsername(usernameController.text.trim());
+        await notifier.setUsername(username);
         await notifier.setAvatarPath(nextAvatarPath);
-        if (navigator.mounted) {
-          navigator.pop();
+        if (context.mounted) {
+          popIfRouteCurrent(context);
         }
       } finally {
         if (context.mounted) {
@@ -113,93 +138,122 @@ class UserProfileEditDialog extends HookConsumerWidget {
       }
     }
 
-    return RevericDialog.panel(
-      title: Text(context.t(LocaleKeys.onboardingUserProfileTitle)),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: GestureDetector(
-                onTap: pickAvatar,
-                child: Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: colors.surfaceDim,
-                    border: Border.all(color: colors.borderInput, width: 2),
-                  ),
-                  // 只让头像跟随昵称输入重建，不牵动输入框。
-                  child: ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: usernameController,
-                    builder: (_, value, _) => UserAvatar(
-                      username: value.text,
-                      imagePath: resolvedAvatar,
-                      imageBytes: pickedAvatar.value?.bytes,
-                      size: 84,
-                    ),
-                  ),
+    final profileFields = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Center(
+          child: GestureDetector(
+            onTap: pickAvatar,
+            child: Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: colors.surfaceDim,
+                border: Border.all(color: colors.borderInput, width: 2),
+              ),
+              // 只让头像跟随昵称输入重建，不牵动输入框。
+              child: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: usernameController,
+                builder: (_, value, _) => UserAvatar(
+                  username: value.text,
+                  imagePath: resolvedAvatar,
+                  imageBytes: pickedAvatar.value?.bytes,
+                  size: 84,
                 ),
               ),
             ),
-            const SizedBox(height: RevericSpacing.xs),
-            Center(
-              child: TextButton(
-                onPressed: pickAvatar,
-                child: Text(context.t(LocaleKeys.onboardingAvatarSelect)),
-              ),
-            ),
-            const SizedBox(height: RevericSpacing.lg),
-            Text(
-              context.t(LocaleKeys.onboardingUsernameLabel),
-              style: typo.uiSmallSemibold.copyWith(color: colors.textPrimary),
-            ),
-            const SizedBox(height: RevericSpacing.xs),
-            TextField(
-              controller: usernameController,
-              style: typo.uiSmall.copyWith(color: colors.textPrimary),
-              decoration: InputDecoration(
-                hintText: context.t(LocaleKeys.onboardingUsernameHint),
-                hintStyle: typo.uiSmall.copyWith(color: colors.textMuted),
-                filled: true,
-                fillColor: colors.canvas,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.medium),
-                  borderSide: BorderSide(color: colors.borderInput),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.medium),
-                  borderSide: BorderSide(color: colors.borderInput),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.medium),
-                  borderSide: BorderSide(color: colors.accent),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: RevericSpacing.md,
-                  vertical: RevericSpacing.sm,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
-      ),
-
-      width: 360 + RevericSpacing.x4l * 2,
-
-      actions: [
-        RevericButton.secondary(
-          label: context.t(LocaleKeys.commonCancel),
-          onPressed: () => Navigator.of(context).pop(),
+        const SizedBox(height: RevericSpacing.xs),
+        Center(
+          child: TextButton(
+            onPressed: isSaving.value ? null : pickAvatar,
+            child: Text(context.t(LocaleKeys.onboardingAvatarSelect)),
+          ),
         ),
-        RevericButton.primary(
-          label: context.t(LocaleKeys.commonSave),
-          onPressed: save,
+        const SizedBox(height: RevericSpacing.lg),
+        Text(
+          context.t(LocaleKeys.onboardingUsernameLabel),
+          style: typo.uiSmallSemibold.copyWith(color: colors.textPrimary),
+        ),
+        const SizedBox(height: RevericSpacing.xs),
+        TextField(
+          controller: usernameController,
+          enabled: !isSaving.value,
+          style: typo.uiSmall.copyWith(color: colors.textPrimary),
+          decoration: InputDecoration(
+            hintText: context.t(LocaleKeys.onboardingUsernameHint),
+            hintStyle: typo.uiSmall.copyWith(color: colors.textMuted),
+            filled: true,
+            fillColor: colors.canvas,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(RevericRadius.medium),
+              borderSide: BorderSide(color: colors.borderInput),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(RevericRadius.medium),
+              borderSide: BorderSide(color: colors.borderInput),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(RevericRadius.medium),
+              borderSide: BorderSide(color: colors.accent),
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: RevericSpacing.md,
+              vertical: RevericSpacing.sm,
+            ),
+          ),
         ),
       ],
+    );
+    final actions = [
+      RevericButton.secondary(
+        label: context.t(LocaleKeys.commonCancel),
+        onPressed: isSaving.value ? null : () => Navigator.of(context).pop(),
+      ),
+      RevericButton.primary(
+        label: context.t(LocaleKeys.commonSave),
+        loading: isSaving.value,
+        onPressed: save,
+      ),
+    ];
+    final content = SizedBox(
+      width: asSheet ? double.infinity : 360,
+      child: profileFields,
+    );
+
+    return PopScope(
+      canPop: !isSaving.value,
+      child: asSheet
+          ? MobileSheetScaffold(
+              header: MobileSheetHeader(
+                title: context.t(LocaleKeys.onboardingUserProfileTitle),
+                closeButton: RevericIconButton(
+                  icon: RevericIcons.close,
+                  tooltip: context.t(LocaleKeys.commonClose),
+                  onPressed: isSaving.value
+                      ? null
+                      : () => Navigator.of(context).pop(),
+                ),
+              ),
+              footer: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: RevericSpacing.sm,
+                children: actions,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(RevericSpacing.lg),
+                child: SingleChildScrollView(child: content),
+              ),
+            )
+          : RevericDialog.panel(
+              title: Text(context.t(LocaleKeys.onboardingUserProfileTitle)),
+              content: content,
+              width: 360 + RevericSpacing.x4l * 2,
+              actions: actions,
+            ),
     );
   }
 }

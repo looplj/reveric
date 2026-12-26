@@ -22,7 +22,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../shared/agent/agent_run_state.dart';
 import '../../../shared/components/reveric_send_button.dart';
 import '../../../shared/database/app_database.dart' show AiChatSession, Novel;
 import '../../../shared/hooks/use_ai_mode_model_selection.dart';
@@ -163,7 +162,9 @@ class MobileCouncilPage extends HookConsumerWidget {
     Future<void> startNewDiscussion() async {
       await run.startNew();
       ref
-          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
+          .read(
+            mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier,
+          )
           .clear(AiSessionMode.council);
     }
 
@@ -199,7 +200,9 @@ class MobileCouncilPage extends HookConsumerWidget {
       if (picked == null || !context.mounted) return;
       if (picked.id == run.sessionId) return;
       ref
-          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
+          .read(
+            mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier,
+          )
           .remember(AiSessionMode.council, picked.id);
       await run.restore(picked.id);
     }
@@ -213,31 +216,6 @@ class MobileCouncilPage extends HookConsumerWidget {
             work: localWorkRef(novelId),
             existingSessionId: handoff.targetSessionId,
           ),
-        ),
-      );
-    }
-
-    void showActiveRunDetailDialog(String title) {
-      showDialog<void>(
-        context: context,
-        builder: (dialogContext) => Consumer(
-          builder: (dialogContext, ref, _) {
-            final liveRun = ref.watch(
-              agentCouncilActiveRunProvider(run.sessionId),
-            );
-            return AgentRoundDetailDialog(
-              runState:
-                  liveRun ??
-                  AgentRunState(
-                    agentId: '',
-                    agentName: title,
-                    round: 0,
-                    isComplete: true,
-                  ),
-              title: title,
-              work: localWorkRef(novelId),
-            );
-          },
         ),
       );
     }
@@ -274,7 +252,14 @@ class MobileCouncilPage extends HookConsumerWidget {
               typo,
               run: run,
               session: session,
-              onOpenActiveRunDetail: showActiveRunDetailDialog,
+              onOpenActiveRunDetail: (title) =>
+                  AgentRoundDetailDialog.showActive(
+                    context,
+                    activeRun: agentCouncilActiveRunProvider(run.sessionId),
+                    history: agentCouncilRunHistoryStoreProvider(run.sessionId),
+                    title: title,
+                    work: localWorkRef(novelId),
+                  ),
               onSwitchToWriteMode: session.rounds.isNotEmpty
                   ? switchToWriteMode
                   : null,

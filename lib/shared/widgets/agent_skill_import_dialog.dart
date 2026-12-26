@@ -1,7 +1,8 @@
-// 职责: AgentSkill 导入勾选对话框 — 展示扫描到的 SKILL.md 候选，勾选后确认导入。
+// 职责: AgentSkill 导入勾选 — 展示扫描到的 SKILL.md 候选，桌面用对话框、移动端用底部弹层，勾选后确认导入。
 //   并提供目录导入能力探测与 markdown 文件选择器类型组（对标素材导入）。
 // 关联文件:
 //   lib/shared/services/agent_skill_transfer.dart
+//   lib/mobile/widgets/sheet.dart
 //   lib/shared/localization/locale_keys.dart
 //   lib/shared/theme/theme.dart
 //   assets/translations/en/agent_skill.json
@@ -18,11 +19,14 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
+import '../../mobile/widgets/sheet.dart';
 import '../components/reveric_button.dart';
+import '../components/reveric_icon_button.dart';
 import '../localization/app_localization.dart';
 import '../localization/locale_keys.dart';
 import '../services/agent_skill_transfer.dart';
 import '../theme/theme.dart';
+import '../utils/platform.dart';
 
 /// iOS / 移动端选文件时的类型组（需 UTI，对标素材导入）。
 const agentSkillMarkdownTypeGroup = XTypeGroup(
@@ -84,21 +88,31 @@ Future<List<AgentSkillImportCandidate>?> showAgentSkillImportDialog(
 }) {
   assert(candidates.isNotEmpty, 'candidates must not be empty');
   final theme = RevericTheme.of(context);
+  Widget build(bool asSheet) => RevericTheme(
+    data: theme,
+    child: _AgentSkillImportDialog(candidates: candidates, asSheet: asSheet),
+  );
+  if (isMobilePlatform(Theme.of(context).platform)) {
+    return showMobileSheet<List<AgentSkillImportCandidate>>(
+      context: context,
+      wide: true,
+      builder: (_) => build(true),
+    );
+  }
   return showDialog<List<AgentSkillImportCandidate>>(
     context: context,
-    builder: (dialogContext) {
-      return RevericTheme(
-        data: theme,
-        child: _AgentSkillImportDialog(candidates: candidates),
-      );
-    },
+    builder: (_) => build(false),
   );
 }
 
 class _AgentSkillImportDialog extends StatefulWidget {
-  const _AgentSkillImportDialog({required this.candidates});
+  const _AgentSkillImportDialog({
+    required this.candidates,
+    required this.asSheet,
+  });
 
   final List<AgentSkillImportCandidate> candidates;
+  final bool asSheet;
 
   @override
   State<_AgentSkillImportDialog> createState() =>
@@ -174,6 +188,127 @@ class _AgentSkillImportDialogState extends State<_AgentSkillImportDialog> {
     final typo = RevericTheme.typographyOf(context);
     final selectedCount = _selectedPaths.length;
     final canImport = selectedCount > 0;
+    final title = context.t(LocaleKeys.agentSkillImport);
+    final subtitle = context.t(LocaleKeys.agentSkillImportSubtitle);
+    final selectedLabel = context.t(
+      LocaleKeys.agentSkillImportSelectedCount,
+      namedArgs: {
+        'selected': '$selectedCount',
+        'total': '${widget.candidates.length}',
+      },
+    );
+    final toggleLabel = context.t(
+      _allImportableSelected
+          ? LocaleKeys.agentSkillImportDeselectAll
+          : LocaleKeys.agentSkillImportSelectAll,
+    );
+    final confirmLabel = context.t(
+      LocaleKeys.agentSkillImportConfirm,
+      namedArgs: {'count': '$selectedCount'},
+    );
+    final list = ListView.separated(
+      shrinkWrap: !widget.asSheet,
+      padding: const EdgeInsets.symmetric(vertical: RevericSpacing.xs),
+      itemCount: widget.candidates.length,
+      separatorBuilder: (_, _) => Divider(
+        height: RevericSizes.dividerThickness,
+        indent: RevericSpacing.x3l + 22,
+        color: colors.borderSubtle,
+      ),
+      itemBuilder: (context, index) {
+        final candidate = widget.candidates[index];
+        final selected = _selectedPaths.contains(candidate.filePath);
+        return _SkillRow(
+          name: candidate.name,
+          category: [
+            candidate.category,
+            if (candidate.hasScripts)
+              context.t(LocaleKeys.agentSkillImportHasScripts),
+          ].where((text) => text.isNotEmpty).join(' · '),
+          selected: selected,
+          conflict: candidate.nameConflict,
+          onTap: () => _toggle(candidate),
+        );
+      },
+    );
+    final listBox = DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainer,
+        borderRadius: BorderRadius.circular(RevericRadius.large),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: list,
+    );
+    final controls = Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: RevericSpacing.md,
+      runSpacing: RevericSpacing.xs,
+      children: [
+        Text(
+          context.t(LocaleKeys.agentSkillImportSelectSkills),
+          style: typo.uiSmallSemibold.copyWith(color: colors.textSecondary),
+        ),
+        Text(
+          selectedLabel,
+          style: typo.uiSmall.copyWith(color: colors.textMuted),
+        ),
+        RevericButton.text(
+          size: RevericButtonSize.compact,
+          label: toggleLabel,
+          onPressed: _toggleAll,
+        ),
+      ],
+    );
+
+    if (widget.asSheet) {
+      return MobileSheetScaffold(
+        expand: true,
+        header: MobileSheetHeader(
+          leading: const _HeaderIcon(),
+          title: title,
+          subtitle: subtitle,
+          closeButton: RevericIconButton(
+            icon: RevericIcons.close,
+            tooltip: context.t(LocaleKeys.commonClose),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ),
+        footer: Row(
+          children: [
+            Expanded(
+              child: RevericButton.secondary(
+                label: context.t(LocaleKeys.commonCancel),
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+            const SizedBox(width: RevericSpacing.sm),
+            Expanded(
+              child: RevericButton.primary(
+                label: confirmLabel,
+                onPressed: canImport ? _confirm : null,
+              ),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            RevericSpacing.lg,
+            RevericSpacing.lg,
+            RevericSpacing.lg,
+            RevericSpacing.md,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              controls,
+              const SizedBox(height: RevericSpacing.md),
+              Expanded(child: listBox),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Dialog(
       backgroundColor: colors.surface,
@@ -187,8 +322,8 @@ class _AgentSkillImportDialogState extends State<_AgentSkillImportDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Header(
-              title: context.t(LocaleKeys.agentSkillImport),
-              subtitle: context.t(LocaleKeys.agentSkillImportSubtitle),
+              title: title,
+              subtitle: subtitle,
               onClose: () => Navigator.of(context).maybePop(),
             ),
             Divider(
@@ -205,83 +340,14 @@ class _AgentSkillImportDialogState extends State<_AgentSkillImportDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: RevericSpacing.md,
-                    runSpacing: RevericSpacing.xs,
-                    children: [
-                      Text(
-                        context.t(LocaleKeys.agentSkillImportSelectSkills),
-                        style: typo.uiSmallSemibold.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                      Text(
-                        context.t(
-                          LocaleKeys.agentSkillImportSelectedCount,
-                          namedArgs: {
-                            'selected': '$selectedCount',
-                            'total': '${widget.candidates.length}',
-                          },
-                        ),
-                        style: typo.uiSmall.copyWith(color: colors.textMuted),
-                      ),
-                      RevericButton.text(
-                        size: RevericButtonSize.compact,
-                        label: context.t(
-                          _allImportableSelected
-                              ? LocaleKeys.agentSkillImportDeselectAll
-                              : LocaleKeys.agentSkillImportSelectAll,
-                        ),
-                        onPressed: _toggleAll,
-                      ),
-                    ],
-                  ),
+                  controls,
                   const SizedBox(height: RevericSpacing.md),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainer,
-                      borderRadius: BorderRadius.circular(RevericRadius.large),
-                      border: Border.all(color: colors.borderSubtle),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: 120,
+                      maxHeight: 360,
                     ),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minHeight: 120,
-                        maxHeight: 360,
-                      ),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(
-                          vertical: RevericSpacing.xs,
-                        ),
-                        itemCount: widget.candidates.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: RevericSizes.dividerThickness,
-                          indent: RevericSpacing.x3l + 22,
-                          color: colors.borderSubtle,
-                        ),
-                        itemBuilder: (context, index) {
-                          final candidate = widget.candidates[index];
-                          final selected = _selectedPaths.contains(
-                            candidate.filePath,
-                          );
-                          return _SkillRow(
-                            name: candidate.name,
-                            category: [
-                              candidate.category,
-                              if (candidate.hasScripts)
-                                context.t(
-                                  LocaleKeys.agentSkillImportHasScripts,
-                                ),
-                            ].where((text) => text.isNotEmpty).join(' · '),
-                            selected: selected,
-                            conflict: candidate.nameConflict,
-                            onTap: () => _toggle(candidate),
-                          );
-                        },
-                      ),
-                    ),
+                    child: listBox,
                   ),
                 ],
               ),
@@ -307,12 +373,7 @@ class _AgentSkillImportDialogState extends State<_AgentSkillImportDialog> {
                   const SizedBox(width: RevericSpacing.sm),
                   FilledButton(
                     onPressed: canImport ? _confirm : null,
-                    child: Text(
-                      context.t(
-                        LocaleKeys.agentSkillImportConfirm,
-                        namedArgs: {'count': '$selectedCount'},
-                      ),
-                    ),
+                    child: Text(confirmLabel),
                   ),
                 ],
               ),
@@ -348,20 +409,7 @@ class _Header extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: colors.accent.withValues(alpha: 0.13),
-              borderRadius: BorderRadius.circular(RevericRadius.large),
-            ),
-            child: RevericIcon(
-              RevericIcons.upload,
-              size: 18,
-              color: colors.accent,
-            ),
-          ),
+          const _HeaderIcon(),
           const SizedBox(width: RevericSpacing.lg),
           Expanded(
             child: Column(
@@ -382,23 +430,32 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
+          RevericIconButton(
+            icon: RevericIcons.close,
+            tooltip: context.t(LocaleKeys.commonClose),
             onPressed: onClose,
-            icon: RevericIcon(
-              RevericIcons.close,
-              size: 16,
-              color: colors.textMuted,
-            ),
-            iconSize: RevericSizes.iconButtonSize,
-            constraints: const BoxConstraints(
-              minWidth: RevericSizes.iconButtonSize,
-              minHeight: RevericSizes.iconButtonSize,
-            ),
-            padding: EdgeInsets.zero,
-            splashRadius: RevericSizes.iconButtonSize / 2,
           ),
         ],
       ),
+    );
+  }
+}
+
+class _HeaderIcon extends StatelessWidget {
+  const _HeaderIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
+    return Container(
+      width: 34,
+      height: 34,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: colors.accent.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(RevericRadius.large),
+      ),
+      child: RevericIcon(RevericIcons.upload, size: 18, color: colors.accent),
     );
   }
 }

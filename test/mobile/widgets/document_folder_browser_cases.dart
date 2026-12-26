@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/pages/entry_editor_page.dart';
 import 'package:reveric/mobile/widgets/document_folder_browser.dart';
+import 'package:reveric/mobile/widgets/sheet.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import '../../helpers/test_asset_loader.dart';
@@ -320,6 +321,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text(tr(LocaleKeys.workspaceNewFolderHint)), findsOneWidget);
+      expect(find.byType(MobileSheetScaffold), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

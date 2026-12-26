@@ -1,7 +1,8 @@
-// 职责: 展示聊天诊断上传确认，并提交问题描述与当前会话记录。
+// 职责: 展示聊天诊断上传确认，桌面用弹窗、移动端用底部弹层，并提交问题描述与当前会话记录。
 // 关联文件:
 //   lib/shared/components/reveric_dialog.dart
 //   lib/shared/components/reveric_button.dart
+//   lib/mobile/widgets/sheet.dart
 //   lib/shared/providers/ai_providers.dart
 //   lib/shared/providers/session_tools.dart
 //   lib/shared/providers/upload_providers.dart
@@ -31,7 +32,10 @@ import 'package:reveric/shared/theme/theme.dart';
 import '../../../components/dialog_feedback.dart';
 import '../../../components/reveric_dialog.dart';
 import '../../../components/reveric_button.dart';
+import '../../../components/reveric_icon_button.dart';
 import '../../../components/reveric_text_field.dart';
+import '../../../../mobile/widgets/sheet.dart';
+import '../../../utils/platform.dart';
 
 final _log = AppLogger.forModule('AiChatFeedback');
 
@@ -41,34 +45,38 @@ Future<void> showAiChatFeedbackDialog({
   required AiChatSessionState sessionState,
   required WorkRef? work,
 }) async {
-  final uploaded = await showRevericDialog<bool>(
-    context: context,
-    builder: (dialogContext) {
-      return _AiChatFeedbackDialog(
-        dialogContext: dialogContext,
-        loadContext: () => _loadFeedbackContext(
-          ref: ref,
-          sessionState: sessionState,
-          work: work,
-        ),
-        ref: ref,
-      );
-    },
+  // 键盘会缩小聊天列表的视口，打开反馈的消息行会被回收。
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final success = context.t(LocaleKeys.aiFeedbackSuccess);
+  final mobile = isMobilePlatform(Theme.of(context).platform);
+  final dialog = _AiChatFeedbackDialog(
+    container: ProviderScope.containerOf(ref.context, listen: false),
+    sessionState: sessionState,
+    work: work,
+    asSheet: mobile,
   );
-  if (uploaded != true || !context.mounted) {
+  final theme = RevericTheme.of(context);
+  final uploaded = mobile
+      ? await showMobileSheet<bool>(
+          context: context,
+          wide: true,
+          builder: (_) => RevericTheme(data: theme, child: dialog),
+        )
+      : await showRevericDialog<bool>(context: context, builder: (_) => dialog);
+  if (uploaded != true || messenger == null) {
     return;
   }
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!context.mounted) {
+    if (!messenger.mounted) {
       return;
     }
-    ScaffoldMessenger.of(context)
+    messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: DialogToast(
             variant: DialogToastVariant.success,
-            child: Text(context.t(LocaleKeys.aiFeedbackSuccess)),
+            child: Text(success),
           ),
         ),
       );
@@ -77,14 +85,16 @@ Future<void> showAiChatFeedbackDialog({
 
 class _AiChatFeedbackDialog extends StatefulWidget {
   const _AiChatFeedbackDialog({
-    required this.dialogContext,
-    required this.loadContext,
-    required this.ref,
+    required this.container,
+    required this.sessionState,
+    required this.work,
+    required this.asSheet,
   });
 
-  final BuildContext dialogContext;
-  final Future<Map<String, dynamic>> Function() loadContext;
-  final WidgetRef ref;
+  final ProviderContainer container;
+  final AiChatSessionState sessionState;
+  final WorkRef? work;
+  final bool asSheet;
 
   @override
   State<_AiChatFeedbackDialog> createState() => _AiChatFeedbackDialogState();
@@ -93,6 +103,7 @@ class _AiChatFeedbackDialog extends StatefulWidget {
 class _AiChatFeedbackDialogState extends State<_AiChatFeedbackDialog> {
   late final TextEditingController _descriptionController;
   bool _isUploading = false;
+  bool _uploadFailed = false;
 
   @override
   void initState() {
@@ -110,11 +121,18 @@ class _AiChatFeedbackDialogState extends State<_AiChatFeedbackDialog> {
     if (_isUploading) {
       return;
     }
-    setState(() => _isUploading = true);
+    setState(() {
+      _isUploading = true;
+      _uploadFailed = false;
+    });
     try {
-      final service = widget.ref.read(anonymousUploadServiceProvider);
+      final service = widget.container.read(anonymousUploadServiceProvider);
       final payload = {
-        ...await widget.loadContext(),
+        ...await _loadFeedbackContext(
+          container: widget.container,
+          sessionState: widget.sessionState,
+          work: widget.work,
+        ),
         'description': _descriptionController.text.trim(),
         'app_version': appVersion,
         'platform': Platform.operatingSystem,
@@ -124,7 +142,7 @@ class _AiChatFeedbackDialogState extends State<_AiChatFeedbackDialog> {
         fileBytes: utf8.encode(jsonEncode(payload)),
         contentType: 'application/json',
       );
-      if (mounted) {
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
         Navigator.of(context).pop(true);
       }
     } catch (error, stackTrace) {
@@ -134,10 +152,7 @@ class _AiChatFeedbackDialogState extends State<_AiChatFeedbackDialog> {
         stackTrace: stackTrace,
       );
       if (mounted) {
-        _showToast(
-          context.t(LocaleKeys.aiFeedbackFailed),
-          DialogToastVariant.error,
-        );
+        _uploadFailed = true;
       }
     } finally {
       if (mounted) {
@@ -146,69 +161,101 @@ class _AiChatFeedbackDialogState extends State<_AiChatFeedbackDialog> {
     }
   }
 
-  void _showToast(String message, DialogToastVariant variant) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: DialogToast(variant: variant, child: Text(message)),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final dialogWidth =
         MediaQuery.sizeOf(context).width.clamp(280.0, 400.0) - 48;
-
-    return RevericDialog.panel(
-      title: Text(context.t(LocaleKeys.aiFeedbackTitle)),
-      content: SizedBox(
-        width: dialogWidth,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              context.t(LocaleKeys.aiFeedbackDescription),
-              style: typo.body.copyWith(color: colors.textSecondary),
-            ),
-            const SizedBox(height: RevericSpacing.lg),
-            RevericTextField(
-              controller: _descriptionController,
-              enabled: !_isUploading,
-              multiline: true,
-              minLines: 3,
-              maxLines: 6,
-              hintText: context.t(LocaleKeys.aiFeedbackPlaceholder),
-            ),
-          ],
+    final errorMessage = _uploadFailed
+        ? context.t(LocaleKeys.aiFeedbackFailed)
+        : null;
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          context.t(LocaleKeys.aiFeedbackDescription),
+          style: typo.body.copyWith(color: colors.textSecondary),
         ),
-      ),
-      width: dialogWidth + RevericSpacing.x4l * 2,
-      actions: [
-        RevericButton.secondary(
-          label: context.t(LocaleKeys.commonCancel),
-          onPressed: _isUploading
-              ? null
-              : () => Navigator.of(widget.dialogContext).pop(),
-        ),
-        RevericButton.primary(
-          label: context.t(
-            _isUploading
-                ? LocaleKeys.aiFeedbackUploading
-                : LocaleKeys.aiFeedbackUpload,
-          ),
-          loading: _isUploading,
-          onPressed: _upload,
+        const SizedBox(height: RevericSpacing.lg),
+        RevericTextField(
+          controller: _descriptionController,
+          enabled: !_isUploading,
+          errorText: widget.asSheet ? null : errorMessage,
+          multiline: true,
+          minLines: 3,
+          maxLines: 6,
+          hintText: context.t(LocaleKeys.aiFeedbackPlaceholder),
         ),
       ],
+    );
+    final actions = [
+      RevericButton.secondary(
+        label: context.t(LocaleKeys.commonCancel),
+        onPressed: _isUploading ? null : () => Navigator.of(context).pop(),
+      ),
+      RevericButton.primary(
+        label: context.t(
+          _isUploading
+              ? LocaleKeys.aiFeedbackUploading
+              : LocaleKeys.aiFeedbackUpload,
+        ),
+        loading: _isUploading,
+        onPressed: _upload,
+      ),
+    ];
+
+    return PopScope<bool>(
+      canPop: !_isUploading,
+      child: widget.asSheet
+          ? MobileSheetScaffold(
+              header: MobileSheetHeader(
+                title: context.t(LocaleKeys.aiFeedbackTitle),
+                closeButton: RevericIconButton(
+                  icon: RevericIcons.close,
+                  tooltip: context.t(LocaleKeys.commonClose),
+                  onPressed: _isUploading
+                      ? null
+                      : () => Navigator.of(context).pop(),
+                ),
+              ),
+              footer: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (errorMessage != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        errorMessage,
+                        style: typo.uiSmall.copyWith(color: colors.error),
+                      ),
+                    ),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: RevericSpacing.sm,
+                    children: actions,
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(RevericSpacing.lg),
+                child: SingleChildScrollView(child: body),
+              ),
+            )
+          : RevericDialog.panel(
+              title: Text(context.t(LocaleKeys.aiFeedbackTitle)),
+              content: SizedBox(width: dialogWidth, child: body),
+              width: dialogWidth + RevericSpacing.x4l * 2,
+              actions: actions,
+            ),
     );
   }
 }
 
 Future<Map<String, dynamic>> _loadFeedbackContext({
-  required WidgetRef ref,
+  required ProviderContainer container,
   required AiChatSessionState sessionState,
   required WorkRef? work,
 }) async {
@@ -235,5 +282,5 @@ Future<Map<String, dynamic>> _loadFeedbackContext({
   if (work == null) {
     throw StateError('Persisted feedback requires a work.');
   }
-  return ref.read(sessionToolsProvider(work)).feedback(sessionId);
+  return container.read(sessionToolsProvider(work)).feedback(sessionId);
 }

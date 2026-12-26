@@ -1,4 +1,4 @@
-// 职责: 合并同目录 Widget 测试入口，减少独立 Dart Isolate 加载开销。
+// 职责: 合并相关 Widget 测试入口，减少独立 Dart Isolate 加载开销。
 import 'package:flutter_test/flutter_test.dart';
 
 import 'novel_category_field_cases.dart' as w0_novel_category_field;
@@ -10,6 +10,8 @@ import 'subject_photo_name_cases.dart' as w5_subject_photo_name;
 import 'text_find_replace_scope_cases.dart' as w6_text_find_replace_scope;
 import 'user_avatar_cases.dart' as w7_user_avatar;
 import 'user_profile_edit_dialog_cases.dart' as w8_user_profile_edit_dialog;
+import 'chapter/volume_name_dialog_cases.dart' as volume_name_dialog;
+import 'subject_picker_cases.dart' as subject_picker;
 
 void main() {
   group('novel_category_field', w0_novel_category_field.main);
@@ -21,4 +23,6 @@ void main() {
   group('text_find_replace_scope', w6_text_find_replace_scope.main);
   group('user_avatar', w7_user_avatar.main);
   group('user_profile_edit_dialog', w8_user_profile_edit_dialog.main);
+  group('volume_name_dialog', volume_name_dialog.main);
+  group('subject_picker', subject_picker.main);
 }

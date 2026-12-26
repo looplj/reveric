@@ -139,7 +139,9 @@ class MobileTheaterPage extends HookConsumerWidget {
     Future<void> startNewScene() async {
       await run.startNew();
       ref
-          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
+          .read(
+            mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier,
+          )
           .clear(AiSessionMode.theater);
     }
 
@@ -175,7 +177,9 @@ class MobileTheaterPage extends HookConsumerWidget {
       if (picked == null || !context.mounted) return;
       if (picked.id == run.sessionId) return;
       ref
-          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
+          .read(
+            mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier,
+          )
           .remember(AiSessionMode.theater, picked.id);
       await run.restore(picked.id);
     }
@@ -202,33 +206,6 @@ class MobileTheaterPage extends HookConsumerWidget {
                   ),
           ),
         ),
-      );
-    }
-
-    Future<void> showActiveRunDetailDialog(String title) async {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) {
-          return Consumer(
-            builder: (dialogContext, ref, _) {
-              final liveRun = ref.watch(
-                theaterActiveRunProvider(run.sessionId),
-              );
-              return AgentRoundDetailDialog(
-                runState:
-                    liveRun ??
-                    AgentRunState(
-                      agentId: '',
-                      agentName: title,
-                      round: 0,
-                      isComplete: true,
-                    ),
-                title: title,
-                work: localWorkRef(novelId),
-              );
-            },
-          );
-        },
       );
     }
 
@@ -272,7 +249,14 @@ class MobileTheaterPage extends HookConsumerWidget {
               run: run,
               session: session,
               modelSelector: buildSessionModelSelector(),
-              onOpenActiveRunDetail: showActiveRunDetailDialog,
+              onOpenActiveRunDetail: (title) =>
+                  AgentRoundDetailDialog.showActive(
+                    context,
+                    activeRun: theaterActiveRunProvider(run.sessionId),
+                    history: theaterRunHistoryStoreProvider(run.sessionId),
+                    title: title,
+                    work: localWorkRef(novelId),
+                  ),
               onSwitchToWriteMode: session.lines.isNotEmpty
                   ? switchToWriteMode
                   : null,

@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/mobile/widgets/sheet.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import '../../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
@@ -392,7 +393,13 @@ void main() {
       await tester.tap(find.text('[notes.txt]'));
       await tester.pumpAndSettle();
       expect(find.text('from desktop'), findsOneWidget);
-      await tester.tap(find.text('Close'));
+      if (find.byType(MobileSheetScaffold).evaluate().isNotEmpty) {
+        expect(find.byType(BottomSheet), findsOneWidget);
+        await tester.tap(find.byTooltip('Close'));
+      } else {
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.text('Close'));
+      }
       await tester.pumpAndSettle();
       await tester.tap(find.text('[audio.mp3]'));
       await tester.pumpAndSettle();

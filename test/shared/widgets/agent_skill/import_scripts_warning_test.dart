@@ -1,7 +1,8 @@
-// 职责: 验证导入确认页的脚本标签和同名覆盖选择。
+// 职责: 验证导入确认在桌面为对话框、移动端为底部弹层，脚本标签与同名覆盖选择保持可用。
 // 关联文件:
 //   lib/shared/widgets/agent_skill_import_dialog.dart
 //   lib/shared/services/agent_skill_transfer.dart
+//   lib/mobile/widgets/sheet.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/agent_skill.json
 //   assets/translations/zh-CN/agent_skill.json
@@ -9,6 +10,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/mobile/widgets/sheet.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/services/agent_skill_import_parser.dart';
 import 'package:reveric/shared/services/agent_skill_transfer.dart';
@@ -57,6 +59,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Open import'));
       await tester.pumpAndSettle();
+      if (platform == TargetPlatform.android) {
+        expect(find.byType(MobileSheetScaffold), findsOneWidget);
+        expect(find.byType(BottomSheet), findsOneWidget);
+        expect(find.byType(Dialog), findsNothing);
+      } else {
+        expect(find.byType(Dialog), findsOneWidget);
+        expect(find.byType(MobileSheetScaffold), findsNothing);
+      }
       expect(
         find.text(tr(LocaleKeys.agentSkillImportHasScripts)),
         findsOneWidget,
@@ -115,4 +125,68 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'mobile import sheet scrolls candidates and closes on compact sizes',
+    (tester) async {
+      for (final size in [const Size(320, 640), const Size(844, 390)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final candidates = [
+          for (var i = 0; i < 14; i++)
+            AgentSkillImportCandidate(
+              filePath: 'skills/s$i/SKILL.md',
+              parsed: AgentSkillImportParseResult(
+                name: 'Skill $i',
+                description: 'Description $i',
+                body: 'Instructions $i',
+              ),
+              nameConflict: i == 0,
+            ),
+        ];
+        List<AgentSkillImportCandidate>? selected;
+        await tester.pumpWidget(
+          marketplaceTestHost(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () async =>
+                    selected = await showAgentSkillImportDialog(
+                      context,
+                      candidates: candidates,
+                    ),
+                child: const Text('Open import'),
+              ),
+            ),
+            TargetPlatform.android,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open import'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MobileSheetScaffold), findsOneWidget);
+        if (size.height < size.width) {
+          expect(find.byType(BottomSheet), findsNothing);
+        } else {
+          expect(find.byType(BottomSheet), findsOneWidget);
+        }
+        expect(find.byType(Dialog), findsNothing);
+        expect(find.byType(FilledButton), findsOneWidget);
+        expect(find.text('Skill 0'), findsOneWidget);
+        await tester.drag(find.byType(ListView), const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(FilledButton), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.byType(MobileSheetScaffold), findsNothing);
+        expect(selected, isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      }
+    },
+  );
 }

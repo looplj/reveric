@@ -15,8 +15,6 @@ import 'package:reveric/shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../shared/agent/agent_run_state.dart';
-import '../../../shared/components/reveric_dialog.dart';
 import '../../../shared/database/app_database.dart' show Novel;
 import '../../../shared/hooks/use_council_run.dart';
 import '../../../shared/localization/app_localization.dart';
@@ -119,30 +117,14 @@ class AgentCouncilPanel extends HookConsumerWidget {
       }
     }
 
-    void showActiveRunDetailDialog(String title) {
-      showRevericDialog<void>(
-        context: context,
-        builder: (dialogContext) => Consumer(
-          builder: (dialogContext, ref, _) {
-            final liveRun = ref.watch(
-              agentCouncilActiveRunProvider(run.sessionId),
-            );
-            return AgentRoundDetailDialog(
-              runState:
-                  liveRun ??
-                  AgentRunState(
-                    agentId: '',
-                    agentName: title,
-                    round: 0,
-                    isComplete: true,
-                  ),
-              title: title,
-              work: localWorkRef(novel.id),
-            );
-          },
-        ),
-      );
-    }
+    Future<void> showActiveRunDetailDialog(String title) =>
+        AgentRoundDetailDialog.showActive(
+          context,
+          activeRun: agentCouncilActiveRunProvider(run.sessionId),
+          history: agentCouncilRunHistoryStoreProvider(run.sessionId),
+          title: title,
+          work: localWorkRef(novel.id),
+        );
 
     final modelSelector = AiModeModelSelector(models: run.models);
 

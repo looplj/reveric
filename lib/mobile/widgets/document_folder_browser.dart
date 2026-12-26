@@ -1,7 +1,8 @@
-// 职责: 移动端文档分区目录浏览 — 在当前面板内按父文件夹下钻，面包屑返回，导入与新建落在当前层
+// 职责: 移动端文档分区目录浏览 — 在当前面板内按父文件夹下钻、面包屑返回，导入与新建（含底部弹层命名）落在当前层
 // 关联文件:
 //   lib/shared/components/reveric_dialog.dart
 //   lib/shared/components/reveric_button.dart
+//   lib/mobile/widgets/sheet.dart
 //   lib/mobile/widgets/section_scaffold.dart
 //   lib/mobile/widgets/delete_confirm.dart
 //   lib/mobile/pages/entry_editor_page.dart
@@ -39,6 +40,9 @@ import 'delete_confirm.dart';
 import 'section_scaffold.dart';
 import '../../shared/components/reveric_dialog.dart';
 import '../../shared/components/reveric_button.dart';
+import '../../shared/components/reveric_icon_button.dart';
+import '../../shared/components/reveric_text_field.dart';
+import 'sheet.dart';
 
 final _log = AppLogger.forModule('MobileDocumentFolderBrowser');
 
@@ -544,52 +548,58 @@ Future<_DocumentCreateKind?> _showCreateDocumentOrFolderSheet(
 }
 
 Future<String?> _promptNewFolderName(BuildContext context) {
-  final colors = RevericTheme.colorsOf(context);
-  final typo = RevericTheme.typographyOf(context);
-  return showRevericDialog<String>(
+  final theme = RevericTheme.of(context);
+  return showMobileSheet<String>(
     context: context,
-    builder: (dialogContext) {
-      return HookBuilder(
-        builder: (hookContext) {
+    wide: true,
+    builder: (_) => RevericTheme(
+      data: theme,
+      child: HookBuilder(
+        builder: (sheetContext) {
           final controller = useTextEditingController();
-          return RevericDialog(
-            title: context.t(LocaleKeys.workspaceNewFolder),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: context.t(LocaleKeys.workspaceNewFolderHint),
-                hintStyle: typo.ui.copyWith(color: colors.textMuted),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.small),
-                  borderSide: BorderSide(color: colors.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.small),
-                  borderSide: BorderSide(color: colors.accent),
-                ),
+          void submit() {
+            final name = controller.text.trim();
+            Navigator.of(sheetContext).pop(name.isNotEmpty ? name : null);
+          }
+
+          return MobileSheetScaffold(
+            header: MobileSheetHeader(
+              title: sheetContext.t(LocaleKeys.workspaceNewFolder),
+              closeButton: RevericIconButton(
+                icon: RevericIcons.close,
+                tooltip: sheetContext.t(LocaleKeys.commonClose),
+                onPressed: () => Navigator.of(sheetContext).pop(null),
               ),
-              style: typo.ui.copyWith(color: colors.textPrimary),
             ),
-            actions: [
-              RevericButton.secondary(
-                label: context.t(LocaleKeys.commonCancel),
-                onPressed: () => Navigator.of(dialogContext).pop(null),
+            footer: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: RevericSpacing.sm,
+              children: [
+                RevericButton.secondary(
+                  label: sheetContext.t(LocaleKeys.commonCancel),
+                  onPressed: () => Navigator.of(sheetContext).pop(null),
+                ),
+                RevericButton.primary(
+                  label: sheetContext.t(LocaleKeys.commonCreate),
+                  onPressed: submit,
+                ),
+              ],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(RevericSpacing.lg),
+              child: SingleChildScrollView(
+                child: RevericTextField(
+                  controller: controller,
+                  autofocus: true,
+                  hintText: sheetContext.t(LocaleKeys.workspaceNewFolderHint),
+                  onSubmitted: (_) => submit(),
+                ),
               ),
-              RevericButton.primary(
-                label: context.t(LocaleKeys.commonCreate),
-                onPressed: () {
-                  final name = controller.text.trim();
-                  Navigator.of(
-                    dialogContext,
-                  ).pop(name.isNotEmpty ? name : null);
-                },
-              ),
-            ],
+            ),
           );
         },
-      );
-    },
+      ),
+    ),
   );
 }
 

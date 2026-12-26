@@ -113,7 +113,9 @@ class MobileRoleplayPage extends HookConsumerWidget {
     Future<void> startNewSession() async {
       await run.startNew();
       ref
-          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
+          .read(
+            mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier,
+          )
           .clear(AiSessionMode.roleplay);
     }
 
@@ -149,7 +151,9 @@ class MobileRoleplayPage extends HookConsumerWidget {
       if (picked == null || !context.mounted) return;
       if (picked.id == run.sessionId) return;
       ref
-          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
+          .read(
+            mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier,
+          )
           .remember(AiSessionMode.roleplay, picked.id);
       await run.restore(picked.id);
     }
@@ -165,33 +169,6 @@ class MobileRoleplayPage extends HookConsumerWidget {
             existingSessionId: targetSessionId,
           ),
         ),
-      );
-    }
-
-    Future<void> showActiveRunDetailDialog(String title) async {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) {
-          return Consumer(
-            builder: (dialogContext, ref, _) {
-              final liveRun = ref.watch(
-                roleplayActiveRunProvider(run.sessionId),
-              );
-              return AgentRoundDetailDialog(
-                runState:
-                    liveRun ??
-                    AgentRunState(
-                      agentId: '',
-                      agentName: title,
-                      round: 0,
-                      isComplete: true,
-                    ),
-                title: title,
-                work: localWorkRef(novelId),
-              );
-            },
-          );
-        },
       );
     }
 
@@ -229,7 +206,14 @@ class MobileRoleplayPage extends HookConsumerWidget {
               context,
               run: run,
               session: session,
-              onOpenActiveRunDetail: showActiveRunDetailDialog,
+              onOpenActiveRunDetail: (title) =>
+                  AgentRoundDetailDialog.showActive(
+                    context,
+                    activeRun: roleplayActiveRunProvider(run.sessionId),
+                    history: roleplayRunHistoryStoreProvider(run.sessionId),
+                    title: title,
+                    work: localWorkRef(novelId),
+                  ),
               onSwitchToWriteMode: session.messages.isNotEmpty
                   ? switchToWriteMode
                   : null,

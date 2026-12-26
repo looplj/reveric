@@ -17,7 +17,6 @@ import 'package:reveric/shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../shared/agent/agent_run_state.dart';
 import '../../../shared/hooks/use_roleplay_run.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -104,28 +103,16 @@ class RoleplayPanel extends HookConsumerWidget {
       }
     }
 
-    Future<void> showActiveRunDetailDialog(String title) async {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => Consumer(
-          builder: (dialogContext, ref, _) {
-            final liveRun = ref.watch(roleplayActiveRunProvider(run.sessionId));
-            return AgentRoundDetailDialog(
-              runState:
-                  liveRun ??
-                  AgentRunState(
-                    agentId: '',
-                    agentName: title,
-                    round: 0,
-                    isComplete: true,
-                  ),
-              title: title,
-              work: novelId == null || databasePath == null ? null : localWorkRef(novelId!),
-            );
-          },
-        ),
-      );
-    }
+    Future<void> showActiveRunDetailDialog(String title) =>
+        AgentRoundDetailDialog.showActive(
+          context,
+          activeRun: roleplayActiveRunProvider(run.sessionId),
+          history: roleplayRunHistoryStoreProvider(run.sessionId),
+          title: title,
+          work: novelId == null || databasePath == null
+              ? null
+              : localWorkRef(novelId!),
+        );
 
     return Container(
       color: appChromeBackgroundColor(

@@ -1,9 +1,10 @@
-// 职责: 按消息原顺序展示文字与所属来源的附件，并提供图片、音频和文本文件预览。
+// 职责: 按消息原顺序展示文字与所属来源的附件，并在移动弹层或桌面弹窗中预览文本、图片和音频。
 // 关联文件:
 //   lib/shared/models/ai_message_block.dart
 //   lib/shared/providers/session_media.dart
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
 //   lib/shared/widgets/ai/chat/published_chat_image.dart
+//   lib/mobile/widgets/sheet.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
@@ -18,6 +19,9 @@ import '../../../logger/app_logger.dart';
 import '../../../models/ai_message_block.dart';
 import '../../../providers/session_media.dart';
 import '../../../theme/theme.dart';
+import '../../../../mobile/widgets/sheet.dart';
+import '../../../components/reveric_icon_button.dart';
+import '../../../utils/platform.dart';
 import 'chat_message_parts.dart';
 
 final _log = AppLogger.forModule('ChatAttachment');
@@ -117,6 +121,10 @@ class ChatAttachmentBody extends StatelessWidget {
   }
 
   Future<void> _preview(BuildContext context, AiAttachmentBlock block) async {
+    final mobile = isMobilePlatform(Theme.of(context).platform);
+    final theme = RevericTheme.of(context);
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
     try {
       final reader = media;
       if (reader == null) {
@@ -127,26 +135,52 @@ class ChatAttachmentBody extends StatelessWidget {
         try {
           await player.initialize();
           if (context.mounted) {
-            await showDialog<void>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: Text(
-                  block.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                content: SizedBox(
-                  width: 480,
-                  child: PlaybackControls(player: player),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(context.t(LocaleKeys.commonClose)),
+            if (mobile) {
+              await showMobileSheet<void>(
+                context: context,
+                wide: true,
+                builder: (sheetContext) => RevericTheme(
+                  data: theme,
+                  child: MobileSheetScaffold(
+                    header: MobileSheetHeader(
+                      title: block.name,
+                      closeButton: RevericIconButton(
+                        icon: RevericIcons.close,
+                        tooltip: sheetContext.t(LocaleKeys.commonClose),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(RevericSpacing.lg),
+                      child: SingleChildScrollView(
+                        child: PlaybackControls(player: player),
+                      ),
+                    ),
                   ),
-                ],
-              ),
-            );
+                ),
+              );
+            } else {
+              await showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: Text(
+                    block.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  content: SizedBox(
+                    width: 480,
+                    child: PlaybackControls(player: player),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(context.t(LocaleKeys.commonClose)),
+                    ),
+                  ],
+                ),
+              );
+            }
           }
         } finally {
           await player.dispose();
@@ -160,8 +194,56 @@ class ChatAttachmentBody extends StatelessWidget {
       if (!context.mounted) {
         return;
       }
-      final colors = RevericTheme.colorsOf(context);
-      final typo = RevericTheme.typographyOf(context);
+      if (mobile && textPreview != null) {
+        await showMobileSheet<void>(
+          context: context,
+          wide: true,
+          builder: (sheetContext) {
+            return RevericTheme(
+              data: theme,
+              child: MobileSheetScaffold(
+                header: MobileSheetHeader(
+                  title: block.name,
+                  closeButton: RevericIconButton(
+                    icon: RevericIcons.close,
+                    tooltip: sheetContext.t(LocaleKeys.commonClose),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(RevericSpacing.lg),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (textPreview.truncated)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: RevericSpacing.sm,
+                          ),
+                          child: Text(
+                            sheetContext.t(
+                              LocaleKeys.aiAttachmentPreviewTruncated,
+                            ),
+                            style: typo.uiSmall.copyWith(
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child: SelectableText(textPreview.text),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+        return;
+      }
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(

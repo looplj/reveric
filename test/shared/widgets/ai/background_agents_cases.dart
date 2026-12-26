@@ -26,6 +26,7 @@ import 'package:reveric/shared/models/ai_session_mode.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/providers/ai_mode_processing.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/providers/monologue_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/subagent_providers.dart';
 import 'package:reveric/shared/providers/spawn_agent_run_providers.dart';
@@ -37,6 +38,7 @@ import 'package:reveric/shared/services/ai/chat_prompt_builder.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/theme/theme.dart';
+import 'package:reveric/shared/widgets/ai/agent_round_detail_dialog.dart';
 import 'package:reveric/shared/widgets/ai/chat/background_agents.dart';
 import 'package:reveric/shared/widgets/ai/tool_activity_group.dart';
 import 'package:reveric/shared/widgets/ai/tools/spawn_agent_activity_line.dart';
@@ -139,6 +141,9 @@ void main() {
   testWidgets('background controls and live details follow their work source', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     const work = (source: (sourceId: 'desktop'), workId: 'novel');
     final tasks = _DesktopTasks();
     final container = ProviderContainer.test(
@@ -153,7 +158,7 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         container,
-        const Locale('en'),
+        const Locale('zh', 'CN'),
         const BackgroundAgents(target: (work: work, sessionId: 'parent')),
       ),
     );
@@ -163,8 +168,13 @@ void main() {
     await tester.pump();
     expect(tasks.stops, [('parent', 'run')]);
     expect(container.read(aiChatRuntimeProvider('parent').exists), isFalse);
-    await tester.tap(find.byTooltip('Details'));
+    await tester.tap(find.byTooltip('详情'));
     await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    final sheet = tester.getRect(find.byType(BottomSheet));
+    expect(sheet.bottom, 812);
+    expect(sheet.width, 375);
+    expect(find.text('当前输出'), findsOneWidget);
     expect(
       find.textContaining('Remote progress', findRichText: true),
       findsWidgets,
@@ -173,9 +183,113 @@ void main() {
       find.textContaining('Local progress', findRichText: true),
       findsNothing,
     );
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Desktop writer'), findsOneWidget);
+    tester.view.physicalSize = const Size(740, 360);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('详情'));
+    await tester.pumpAndSettle();
+    final side = find.byKey(const ValueKey('mobile-side-sheet'));
+    expect(tester.getRect(side).left, 0);
+    expect(find.text('当前输出'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(side, findsNothing);
+    expect(tasks.stops, hasLength(1));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'mobile run details keep the header and scroll position during updates',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 812);
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer.test();
+      final active = monologueActiveRunProvider('session');
+      final run = container.read(active.notifier);
+      run.onTextDelta(
+        'author',
+        'Writer',
+        'Paragraph of current output. ' * 200,
+      );
+      await tester.pumpWidget(
+        _wrap(
+          container,
+          const Locale('zh', 'CN'),
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => AgentRoundDetailDialog.showActive(
+                context,
+                activeRun: active,
+                history: monologueRunHistoryStoreProvider('session'),
+                title: 'Writer',
+                work: localWorkRef('work'),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(BottomSheet)).height,
+        lessThanOrEqualTo(812 * RevericSizes.mobileSheetMaxHeightFactor),
+      );
+      final title = tester.getCenter(find.text('Writer'));
+      final scrollable = find
+          .descendant(
+            of: find.byType(AgentRoundDetailDialog),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.drag(scrollable, const Offset(0, -220));
+      await tester.pumpAndSettle();
+      double offset() =>
+          tester.state<ScrollableState>(scrollable).position.pixels;
+      final before = offset();
+      expect(before, greaterThan(0));
+      run.onTextDelta('author', 'Writer', 'New output');
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('New output', findRichText: true),
+        findsOneWidget,
+      );
+      expect(offset(), before);
+      expect(tester.getCenter(find.text('Writer')), title);
+      container
+          .read(monologueRunHistoryStoreProvider('session').notifier)
+          .save(
+            'finished',
+            container
+                .read(active)!
+                .copyWith(accumulatedText: 'Edited final output'),
+          );
+      run.clear();
+      run.onTextDelta('author', 'Writer', 'Another turn');
+      await tester.pumpAndSettle();
+      expect(find.text('最终输出'), findsOneWidget);
+      expect(
+        find.textContaining('Edited final output', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Another turn', findRichText: true),
+        findsNothing,
+      );
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AgentRoundDetailDialog), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   for (final locale in [const Locale('en'), const Locale('zh', 'CN')]) {
     testWidgets(
@@ -760,16 +874,25 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Details'));
       await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
       expect(find.text('Current output'), findsOneWidget);
       expect(find.text('Final Output'), findsNothing);
       expect(
         find.textContaining('Draft in progress', findRichText: true),
         findsOneWidget,
       );
+      activity.apply(const AgentTextDelta(' Last update.'), runId: 'live_run');
+      activity.clear(runId: 'live_run');
+      await tester.pumpAndSettle();
+      expect(find.text('Final Output'), findsOneWidget);
+      expect(
+        find.textContaining('Last update.', findRichText: true),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
-      activity.clear(runId: 'live_run');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },

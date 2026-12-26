@@ -1,6 +1,5 @@
 // 职责: 移动端设置页面 — 顶部用户资料卡 + 分组列表（偏好/管理/数据/社区/系统，行右侧显示当前值），路由到共享 section；含 10 次点击关于解锁调试。
 // 关联文件:
-//   lib/shared/components/reveric_dialog.dart
 //   lib/shared/widgets/user_profile_edit_dialog.dart
 //   lib/shared/widgets/community_links.dart
 //   lib/shared/widgets/community_group_dialog.dart
@@ -66,7 +65,6 @@ import '../../shared/widgets/settings/backup_settings_section.dart';
 import '../../shared/widgets/settings/trash_settings_section.dart';
 import '../../shared/widgets/settings/usage_settings_section.dart';
 import '../../shared/widgets/settings/usage_view.dart';
-import '../../shared/components/reveric_dialog.dart';
 import '../widgets/detail_scaffold.dart';
 import '../features/remote_access/devices_screen.dart';
 
@@ -313,10 +311,7 @@ class SettingsPage extends HookConsumerWidget {
               settings?.username ?? '',
               settings?.avatarPath ?? '',
 
-              onTap: () => showRevericDialog<void>(
-                context: context,
-                builder: (_) => const UserProfileEditDialog(),
-              ),
+              onTap: () => UserProfileEditDialog.show(context),
             ),
             const SizedBox(height: RevericSpacing.x2l),
             _buildGroup(context, LocaleKeys.settingsGroupPreferences, [

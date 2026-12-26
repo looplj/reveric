@@ -6,7 +6,6 @@
 //   lib/desktop/widgets/settings/settings_dialog.dart
 //   lib/shared/widgets/user_profile_edit_dialog.dart (本地资料编辑)
 //   lib/shared/widgets/user_avatar.dart
-import '../../shared/components/reveric_dialog.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/user_profile_edit_dialog.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,10 +54,7 @@ class UserProfileBar extends ConsumerWidget {
         };
 
         void openAccount() {
-          showRevericDialog<void>(
-            context: context,
-            builder: (_) => const UserProfileEditDialog(),
-          );
+          UserProfileEditDialog.show(context);
         }
 
         final avatar = UserAvatar(

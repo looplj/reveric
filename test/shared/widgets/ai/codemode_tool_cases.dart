@@ -40,45 +40,49 @@ void main() {
   });
   setUp(() => rootBundle.clear());
 
-  testWidgets('long MCP tool name fits a 238-pixel step row', (tester) async {
-    const toolName = 'mcp__astra_image_test__generate_image';
-    await tester.pumpWidget(
-      _wrap(
-        const Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: 238,
-            child: TickerMode(
-              enabled: false,
-              child: AiToolStepList(
-                blocks: [
-                  AiToolCallBlock(
-                    id: 'image',
-                    callId: 'image',
-                    toolName: toolName,
-                    arguments: {'prompt': 'Three red apples'},
-                    status: AiToolCallStatus.running,
-                    metadata: {
-                      'tool_source': 'mcp',
-                      'mcp_server': 'astra_image_test',
-                    },
-                  ),
-                ],
+  testWidgets(
+    'long MCP tool name fits a 238-pixel step row',
+    (tester) async {
+      const toolName = 'mcp__astra_image_test__generate_image';
+      await tester.pumpWidget(
+        _wrap(
+          const Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 238,
+              child: TickerMode(
+                enabled: false,
+                child: AiToolStepList(
+                  blocks: [
+                    AiToolCallBlock(
+                      id: 'image',
+                      callId: 'image',
+                      toolName: toolName,
+                      arguments: {'prompt': 'Three red apples'},
+                      status: AiToolCallStatus.running,
+                      metadata: {
+                        'tool_source': 'mcp',
+                        'mcp_server': 'astra_image_test',
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.text(toolName), findsOneWidget);
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(toolName), findsOneWidget);
 
-    await tester.tap(find.text(toolName));
-    await tester.pumpAndSettle();
-    expect(find.text('astra_image_test'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  }, timeout: const Timeout(Duration(seconds: 20)));
+      await tester.tap(find.text(toolName));
+      await tester.pumpAndSettle();
+      expect(find.text('astra_image_test'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    timeout: const Timeout(Duration(seconds: 20)),
+  );
 
   for (final useRun in [false, true]) {
     testWidgets(
@@ -133,28 +137,30 @@ void main() {
     );
   }
 
-  testWidgets('debug log shows truncation outside the log preview', (
-    tester,
-  ) async {
-    final output = '${'x' * 4096} [truncated]\n';
-    await tester.pumpWidget(
-      _wrap(
-        AiToolDetailBody(
-          block: AiToolCallBlock(
-            id: 'debug-log',
-            callId: 'debug-log',
-            toolName: 'Run',
-            arguments: const {'command': 'debug', 'subcommand': 'log'},
-            status: AiToolCallStatus.success,
-            result: {'ok': true, 'output': output, 'truncated': true},
+  testWidgets(
+    'debug log shows truncation outside the log preview',
+    (tester) async {
+      final output = '${'x' * 4096} [truncated]\n';
+      await tester.pumpWidget(
+        _wrap(
+          AiToolDetailBody(
+            block: AiToolCallBlock(
+              id: 'debug-log',
+              callId: 'debug-log',
+              toolName: 'Run',
+              arguments: const {'command': 'debug', 'subcommand': 'log'},
+              status: AiToolCallStatus.success,
+              result: {'ok': true, 'output': output, 'truncated': true},
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Truncated'), findsOneWidget);
-  }, timeout: const Timeout(Duration(seconds: 20)));
+      expect(find.text('Truncated'), findsOneWidget);
+    },
+    timeout: const Timeout(Duration(seconds: 20)),
+  );
 
   for (final width in [390.0, 1000.0]) {
     testWidgets('completed waits stop spinning at $width', (tester) async {
@@ -209,6 +215,7 @@ void main() {
     testWidgets(
       'lazy batch continuation follows task and last call status at $width',
       (tester) async {
+        final mobile = width == 390;
         tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -238,12 +245,17 @@ void main() {
                   child: const Text('Open batch'),
                 ),
               ),
+              platform: mobile ? TargetPlatform.android : TargetPlatform.macOS,
             ),
           );
           await tester.pumpAndSettle();
           await tester.tap(find.text('Open batch'));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
+          expect(
+            find.byType(mobile ? BottomSheet : AlertDialog),
+            findsOneWidget,
+          );
           final indicator = _inDialog(find.byType(AiTypingIndicator));
           expect(indicator, visible ? findsOneWidget : findsNothing);
           expect(
@@ -256,7 +268,9 @@ void main() {
               lessThan(tester.getTopLeft(_inDialog(find.text('Script'))).dy),
             );
           }
-          await tester.tap(find.text('Close'));
+          await tester.tap(
+            mobile ? find.byTooltip('Close') : find.text('Close'),
+          );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
         }
@@ -292,7 +306,12 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         await tester.pumpWidget(
-          _wrap(AiToolActivityGroup(blocks: [_block(count: 566)])),
+          _wrap(
+            AiToolActivityGroup(blocks: [_block(count: 566)]),
+            platform: width == 390
+                ? TargetPlatform.android
+                : TargetPlatform.macOS,
+          ),
         );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Batch task'));
@@ -658,7 +677,7 @@ void main() {
     expect(identical(reopened.result, decoded.result), isFalse);
     expect(first.resultReads, greaterThan(readsWhileOpen));
     expect(second.resultReads, 0);
-    await tester.tap(find.text('Close'));
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(AiToolDetailBody), findsNothing);
     expect(find.text('Completed · 2 calls'), findsOneWidget);
@@ -685,7 +704,7 @@ void main() {
     );
     expect((detail.block.result!['content'] as String).length, 64 * 1024);
     expect(calls.skip(1).every((call) => call.resultReads == 0), isTrue);
-    await tester.tap(find.text('Close'));
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -919,6 +938,7 @@ AiToolCallBlock _block({
 Widget _wrap(
   Widget child, {
   Locale locale = const Locale('en'),
+  TargetPlatform? platform,
   bool useScope = true,
   bool debugMode = false,
 }) {
@@ -934,7 +954,7 @@ Widget _wrap(
         localizationsDelegates: context.revericLocalizationDelegates,
         supportedLocales: context.supportedLocales,
         locale: context.locale,
-        theme: RevericThemeData.reveric.toThemeData(),
+        theme: RevericThemeData.reveric.toThemeData(platform: platform),
         // 弹窗是 Navigator 的兄弟路由，主题要挂在 builder 上才读得到。
         builder: (_, navigator) =>
             RevericTheme(data: RevericThemeData.reveric, child: navigator!),

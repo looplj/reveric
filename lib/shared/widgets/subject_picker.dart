@@ -1,10 +1,11 @@
-// 职责: 按名称搜索、按图鉴类型筛选并选择人物、地点或图鉴主体。
+// 职责: 按名称搜索、按图鉴类型筛选并选择人物、地点或图鉴主体，桌面用弹窗、移动端用底部弹层。
 // 关联文件:
 //   lib/shared/models/subject.dart
 //   lib/shared/services/subjects.dart
 //   lib/shared/components/reveric_filter_chip.dart
 //   lib/shared/widgets/character_avatar.dart
 //   lib/shared/widgets/media_asset_image.dart
+//   lib/mobile/widgets/sheet.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/entity.json
 //   assets/translations/zh-CN/entity.json
@@ -18,9 +19,11 @@
 //   .agents/rules/search-debounce.md
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import '../../mobile/widgets/sheet.dart';
 import '../components/reveric_button.dart';
 import '../components/reveric_dialog.dart';
 import '../components/reveric_filter_chip.dart';
+import '../components/reveric_icon_button.dart';
 import '../components/reveric_placeholder.dart';
 import '../components/reveric_search_field.dart';
 import '../database/novel_content_database.dart';
@@ -29,6 +32,7 @@ import '../localization/locale_keys.dart';
 import '../models/subject.dart';
 import '../services/subjects.dart';
 import '../theme/theme.dart';
+import '../utils/platform.dart';
 import 'character_avatar.dart';
 import 'media_asset_image.dart';
 
@@ -46,10 +50,29 @@ Future<String?> showSubjectPicker(
   required NovelContentDatabase db,
   required SubjectKind kind,
   Widget Function(String assetId)? coverBuilder,
-}) => showRevericDialog<String>(
-  context: context,
-  builder: (_) => SubjectPicker(db: db, kind: kind, coverBuilder: coverBuilder),
-);
+}) {
+  if (isMobilePlatform(Theme.of(context).platform)) {
+    final theme = RevericTheme.of(context);
+    return showMobileSheet<String>(
+      context: context,
+      wide: true,
+      builder: (_) => RevericTheme(
+        data: theme,
+        child: SubjectPicker(
+          db: db,
+          kind: kind,
+          coverBuilder: coverBuilder,
+          asSheet: true,
+        ),
+      ),
+    );
+  }
+  return showRevericDialog<String>(
+    context: context,
+    builder: (_) =>
+        SubjectPicker(db: db, kind: kind, coverBuilder: coverBuilder),
+  );
+}
 
 /// 主体选择：搜索名字（人物含别名），图鉴可按类型筛选；卡片展示首张照片和照片数。
 class SubjectPicker extends HookWidget {
@@ -58,12 +81,14 @@ class SubjectPicker extends HookWidget {
     required this.db,
     required this.kind,
     this.coverBuilder,
+    this.asSheet = false,
   });
   final NovelContentDatabase db;
   final SubjectKind kind;
 
   /// 按资产 id 构建封面；为空时用共享的 [MediaAssetImage]。
   final Widget Function(String assetId)? coverBuilder;
+  final bool asSheet;
 
   static const double _width = 720;
   static const double _gridHeight = 420;
@@ -120,7 +145,8 @@ class SubjectPicker extends HookWidget {
       [all, category.value, search.query],
     );
 
-    Widget placeholder(Widget child) => Center(child: child);
+    Widget placeholder(Widget child) =>
+        SliverFillRemaining(hasScrollBody: false, child: Center(child: child));
     final body = subjects.hasError
         ? placeholder(
             RevericPlaceholder.error(
@@ -128,7 +154,7 @@ class SubjectPicker extends HookWidget {
             ),
           )
         : !subjects.hasData
-        ? const Center(child: CircularProgressIndicator())
+        ? placeholder(const CircularProgressIndicator())
         : all.isEmpty
         ? placeholder(
             RevericPlaceholder.empty(icon: icon, title: context.t(emptyKey)),
@@ -140,7 +166,7 @@ class SubjectPicker extends HookWidget {
               title: context.t(LocaleKeys.commonNoResults),
             ),
           )
-        : GridView.builder(
+        : SliverGrid.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: _tileWidth,
               mainAxisExtent: _tileHeight,
@@ -181,49 +207,97 @@ class SubjectPicker extends HookWidget {
             },
           );
 
+    final title = context.t(titleKey);
+    final searchField = RevericSearchField(
+      controller: search.controller,
+      autofocus: !asSheet,
+      hint: context.t(searchKey),
+    );
+    final filters = counts.isEmpty
+        ? null
+        : Wrap(
+            spacing: RevericSpacing.xs,
+            runSpacing: RevericSpacing.xs,
+            children: [
+              RevericFilterChip(
+                label: context.t(LocaleKeys.commonFilterAll),
+                count: all.length,
+                selected: category.value == null,
+                onTap: () => category.value = null,
+              ),
+              for (final MapEntry(key: type, value: labelKey)
+                  in _categoryLabels.entries)
+                RevericFilterChip(
+                  label: context.t(labelKey),
+                  count: counts[type] ?? 0,
+                  selected: category.value == type,
+                  onTap: counts.containsKey(type)
+                      ? () => category.value = type
+                      : null,
+                ),
+            ],
+          );
+
+    if (asSheet) {
+      return MobileSheetScaffold(
+        expand: true,
+        header: MobileSheetHeader(
+          title: title,
+          closeButton: RevericIconButton(
+            icon: RevericIcons.close,
+            tooltip: context.t(LocaleKeys.commonClose),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ),
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(RevericSpacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchField,
+                    if (filters != null) ...[
+                      const SizedBox(height: RevericSpacing.md),
+                      filters,
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: RevericSpacing.lg,
+              ),
+              sliver: body,
+            ),
+          ],
+        ),
+      );
+    }
+
     return RevericDialog.panel(
       width: _width,
-      title: Text(context.t(titleKey)),
+      title: Text(title),
       content: SizedBox(
         width: _width,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            RevericSearchField(
-              controller: search.controller,
-              autofocus: true,
-              hint: context.t(searchKey),
-            ),
-            if (counts.isNotEmpty) ...[
+            searchField,
+            if (filters != null) ...[
               const SizedBox(height: RevericSpacing.md),
-              Wrap(
-                spacing: RevericSpacing.xs,
-                runSpacing: RevericSpacing.xs,
-                children: [
-                  RevericFilterChip(
-                    label: context.t(LocaleKeys.commonFilterAll),
-                    count: all.length,
-                    selected: category.value == null,
-                    onTap: () => category.value = null,
-                  ),
-                  for (final MapEntry(key: type, value: labelKey)
-                      in _categoryLabels.entries)
-                    RevericFilterChip(
-                      label: context.t(labelKey),
-                      count: counts[type] ?? 0,
-                      selected: category.value == type,
-                      onTap: counts.containsKey(type)
-                          ? () => category.value = type
-                          : null,
-                    ),
-                ],
-              ),
+              filters,
             ],
             const SizedBox(height: RevericSpacing.lg),
             // 搜索时保持期望高度，矮窗口下按弹窗剩余空间收缩。
             Flexible(
-              child: SizedBox(height: _gridHeight, child: body),
+              child: SizedBox(
+                height: _gridHeight,
+                child: CustomScrollView(slivers: [body]),
+              ),
             ),
           ],
         ),
