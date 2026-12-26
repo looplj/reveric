@@ -65,6 +65,18 @@ void main() {
     enabled: true,
     connection: McpStdioConfig(command: 'test', env: {'SECRET': 'credential'}),
   );
+  for (final action in ['save', 'import']) {
+    test('close during initialization prevents a queued $action', () async {
+      final service = McpSettingsService(db, supportsStdio: true);
+      final pending = action == 'save'
+          ? service.save(config('notes'), create: true)
+          : service.importServers([config('notes')]);
+      final rejected = expectLater(pending, throwsStateError);
+      await service.close();
+      await rejected;
+      expect(await db.appSettingsDao.get(McpSettings.key), isNull);
+    });
+  }
   test(
     'valid OAuth survives disable and failed-save rollback without login',
     () async {

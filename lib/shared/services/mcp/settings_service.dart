@@ -42,12 +42,16 @@ class McpSettingsService {
   late final Future<void> initialized;
   StreamSubscription<String?>? _settings;
   bool _active = false;
+  bool _closed = false;
   final _sessions = <Object, McpSession>{};
   McpSession session(String? id) =>
       _sessions.putIfAbsent(id ?? Object(), () => McpSession(runtime));
   Object? get configurationError => runtime.configurationError;
 
   Future<void> _configure(String? raw) async {
+    if (_closed) {
+      return;
+    }
     final loaded = McpSettingsLoad.decode(raw);
     runtime.configurationError = loaded.error;
     runtime.configurationErrors = loaded.errors;
@@ -55,7 +59,11 @@ class McpSettingsService {
   }
 
   Future<void> _initialize() async {
-    await _configure(await database.appSettingsDao.get(McpSettings.key));
+    final raw = await database.appSettingsDao.get(McpSettings.key);
+    await _configure(raw);
+    if (_closed) {
+      return;
+    }
     _settings = database.appSettingsDao.watch(McpSettings.key).listen((
       raw,
     ) async {
@@ -90,8 +98,15 @@ class McpSettingsService {
     }
   }
 
+  void _ensureOpen() {
+    if (_closed) {
+      throw StateError('MCP settings service closed');
+    }
+  }
+
   Future<void> activate() async {
     await initialized;
+    _ensureOpen();
     _active = true;
   }
 
@@ -101,6 +116,7 @@ class McpSettingsService {
     McpServerConfig? baseline,
   }) async {
     await initialized;
+    _ensureOpen();
     final existing = runtime.configs
         .where((s) => s.name == config.name)
         .firstOrNull;
@@ -116,6 +132,7 @@ class McpSettingsService {
                 canonicalMcpJson(requested.connection.toJson()))) {
       oauth.invalidate(config.name);
       await runtime.disconnect(config.name);
+      _ensureOpen();
     }
     try {
       final next = await McpSettingsOrchestrator().save(
@@ -141,6 +158,7 @@ class McpSettingsService {
 
   Future<void> importServers(List<McpServerConfig> servers) async {
     await initialized;
+    _ensureOpen();
     final next = await McpSettingsOrchestrator().update(
       database: database,
       change: (current) => McpSettings([...current.servers, ...servers]),
@@ -151,10 +169,13 @@ class McpSettingsService {
 
   Future<McpLogoutResult> delete(String name) async {
     await initialized;
+    _ensureOpen();
     oauth.invalidate(name);
     await runtime.disconnect(name);
+    _ensureOpen();
     final current = runtime.configs.where((s) => s.name == name).first;
     final revocation = await oauth.revoke(current);
+    _ensureOpen();
     try {
       final next = await McpSettingsOrchestrator().delete(
         database: database,
@@ -175,6 +196,7 @@ class McpSettingsService {
 
   Future<void> login(String name) async {
     await initialized;
+    _ensureOpen();
     await oauth.login(name);
     await runtime.configure(
       McpSettings.decode(await database.appSettingsDao.get(McpSettings.key)),
@@ -184,7 +206,9 @@ class McpSettingsService {
 
   Future<McpLogoutResult> logout(String name) async {
     await initialized;
+    _ensureOpen();
     await runtime.disconnect(name);
+    _ensureOpen();
     try {
       final result = await oauth.logout(name);
       await runtime.configure(
@@ -204,6 +228,7 @@ class McpSettingsService {
 
   Future<void> setForeground(bool foreground) async {
     await initialized;
+    _ensureOpen();
     if (foreground) {
       await runtime.resume();
       if (_active) {
@@ -229,7 +254,9 @@ class McpSettingsService {
   }
 
   Future<void> close() async {
+    _closed = true;
     await _settings?.cancel();
+    _settings = null;
     _sessions.clear();
     await runtime.close();
     await oauth.close();
