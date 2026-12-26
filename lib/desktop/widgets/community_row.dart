@@ -1,7 +1,8 @@
-// 职责: 在桌面首页侧栏底部直接展开 QQ 群、微信群和 GitHub 仓库入口。
+// 职责: 在桌面首页侧栏底部展示社区图标和赞赏按钮。
 // 关联文件:
 //   lib/shared/widgets/community_group_dialog.dart
 //   lib/shared/widgets/community_links.dart
+//   lib/shared/widgets/sponsor_qr_dialog.dart
 //   lib/desktop/pages/home.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
@@ -19,42 +20,60 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/community_group_dialog.dart';
 import '../../shared/widgets/community_links.dart';
+import '../../shared/widgets/sponsor_qr_dialog.dart';
 
 class CommunityRow extends StatelessWidget {
   const CommunityRow({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
     return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Expanded(
-          child: RevericButton.secondary(
-            label: context.t(LocaleKeys.settingsCommunityQq),
-            onPressed: () =>
-                showCommunityGroups(context, filter: CommunityGroupFilter.qq),
-            icon: RevericIcons.qq_logo,
-            labelMaxLines: 1,
-            size: RevericButtonSize.compact,
+        RevericIconButton(
+          icon: RevericIcons.qq_logo,
+          tooltip: context.t(LocaleKeys.settingsCommunityQq),
+          onPressed: () =>
+              showCommunityGroups(context, filter: CommunityGroupFilter.qq),
+        ),
+        RevericIconButton(
+          icon: RevericIcons.wechat,
+          tooltip: context.t(LocaleKeys.settingsCommunityWechat),
+          onPressed: () => showCommunityGroups(
+            context,
+            filter: CommunityGroupFilter.wechat,
           ),
         ),
-        const SizedBox(width: RevericSpacing.xs),
-        Expanded(
-          child: RevericButton.secondary(
-            label: context.t(LocaleKeys.settingsCommunityWechat),
-            onPressed: () => showCommunityGroups(
-              context,
-              filter: CommunityGroupFilter.wechat,
-            ),
-            icon: RevericIcons.wechat,
-            labelMaxLines: 1,
-            size: RevericButtonSize.compact,
-          ),
-        ),
-        const SizedBox(width: RevericSpacing.xxs),
         RevericIconButton(
           icon: RevericIcons.github_logo,
           tooltip: context.t(LocaleKeys.settingsAboutGithubRepository),
           onPressed: () => openGitHubRepo(context),
+        ),
+        Flexible(
+          child: Tooltip(
+            message: context.t(LocaleKeys.settingsAboutSupportAuthor),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.warningText.withValues(
+                  alpha: colors.isDark ? 0.12 : 0.08,
+                ),
+                borderRadius: BorderRadius.circular(RevericRadius.button),
+                border: Border.all(
+                  color: colors.warningText.withValues(
+                    alpha: colors.isDark ? 0.30 : 0.24,
+                  ),
+                ),
+              ),
+              child: RevericButton.text(
+                icon: RevericIcons.coffee_outlined,
+                label: context.t(LocaleKeys.settingsSponsorSidebarAction),
+                labelMaxLines: 1,
+                size: RevericButtonSize.compact,
+                onPressed: () => showSponsorQrDialog(context),
+              ),
+            ),
+          ),
         ),
       ],
     );

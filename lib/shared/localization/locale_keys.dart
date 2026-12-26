@@ -5697,6 +5697,18 @@ abstract final class LocaleKeys {
   static const settingsCommunityShareFailed = 'settings.community_share_failed';
   static const settingsAboutGithubRepository =
       'settings.about_github_repository';
+  static const settingsAboutSupportAuthor = 'settings.about_support_author';
+  static const settingsAboutSupportAuthorDescription =
+      'settings.about_support_author_description';
+  static const settingsSponsorAction = 'settings.sponsor_action';
+  static const settingsSponsorSidebarAction = 'settings.sponsor_sidebar_action';
+  static const settingsSponsorDialogIntro = 'settings.sponsor_dialog_intro';
+  static const settingsSponsorQrScan = 'settings.sponsor_qr_scan';
+  static const settingsSponsorQrAndroid = 'settings.sponsor_qr_android';
+  static const settingsSponsorQrAlt = 'settings.sponsor_qr_alt';
+  static const settingsSponsorStarTitle = 'settings.sponsor_star_title';
+  static const settingsSponsorStarSubtitle = 'settings.sponsor_star_subtitle';
+  static const settingsSponsorStarAction = 'settings.sponsor_star_action';
   static const settingsAboutQqOpenFailed = 'settings.about_qq_open_failed';
   static const settingsAboutOpenSource = 'settings.about_open_source';
   static const settingsAboutOpenSourceDescription =

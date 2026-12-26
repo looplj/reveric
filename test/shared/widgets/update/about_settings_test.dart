@@ -236,6 +236,37 @@ void main() {
   }
 
   for (final compact in [false, true]) {
+    testWidgets('opens sponsor QR modal from about section (compact=$compact)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(compact ? 390 : 1000, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(_wrap(_Source(), compact));
+      await tester.pumpAndSettle();
+
+      final trigger = find.text('Support Project');
+      expect(trigger, findsOneWidget);
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+
+      expect(find.bySemanticsLabel('WeChat appreciation QR code'), findsOneWidget);
+      expect(find.text('Star on GitHub'), findsOneWidget);
+      expect(find.text('Star'), findsOneWidget);
+      if (compact) {
+        expect(find.text('Share QR code'), findsOneWidget);
+      } else {
+        expect(find.text('Close'), findsOneWidget);
+        expect(find.text('Share QR code'), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+  }
+
+  for (final compact in [false, true]) {
     testWidgets('shows attribution and project link with compact=$compact', (
       tester,
     ) async {

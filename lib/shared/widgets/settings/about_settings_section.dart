@@ -17,6 +17,7 @@ import 'dart:io';
 import 'diagnostics_upload_button.dart';
 import '../community_group_dialog.dart';
 import '../community_links.dart';
+import '../sponsor_qr_dialog.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -144,6 +145,27 @@ class AboutSettingsSection extends HookConsumerWidget {
                 ),
               ),
             ],
+          ),
+          SizedBox(height: sectionGap),
+          _buildSectionTitle(
+            context,
+            typo,
+            colors,
+            LocaleKeys.settingsAboutSupportAuthor,
+          ),
+          SizedBox(height: descriptionGap),
+          Text(
+            context.t(LocaleKeys.settingsAboutSupportAuthorDescription),
+            style: _descriptionStyle(typo, colors),
+          ),
+          SizedBox(height: actionGap),
+          _buildExternalLinkButton(
+            colors,
+            typo,
+            icon: RevericIcons.coffee_outlined,
+            trailingIcon: RevericIcons.chevron_right,
+            label: context.t(LocaleKeys.settingsSponsorAction),
+            onTap: () => showSponsorQrDialog(context),
           ),
           SizedBox(height: sectionGap),
           _buildSectionTitle(

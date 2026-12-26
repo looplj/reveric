@@ -35,6 +35,7 @@ import '../../shared/widgets/settings/mcp/section.dart';
 import '../../shared/widgets/settings/plugins/section.dart';
 import '../../shared/widgets/community_group_dialog.dart';
 import '../../shared/widgets/community_links.dart';
+import '../../shared/widgets/sponsor_qr_dialog.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/user_profile_edit_dialog.dart';
 
@@ -364,6 +365,11 @@ class SettingsPage extends HookConsumerWidget {
                 icon: RevericIcons.github_logo,
                 label: context.t(LocaleKeys.settingsAboutGithubRepository),
                 onTap: () => openGitHubRepo(context),
+              ),
+              MobileDetailNavRow(
+                icon: RevericIcons.coffee_outlined,
+                label: context.t(LocaleKeys.settingsSponsorAction),
+                onTap: () => showSponsorQrDialog(context),
               ),
             ]),
             const SizedBox(height: RevericSpacing.x2l),

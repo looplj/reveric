@@ -238,6 +238,7 @@ flutter:
     - assets/icons/collapse.svg
     - assets/images/map.webp
     - assets/images/onboarding-background.webp
+    - assets/images/sponsor-qr.jpg
     - assets/images/background/
     - assets/images/demo/
     - assets/images/production_styles/

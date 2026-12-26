@@ -361,6 +361,16 @@ Reveric 为短剧制片与无限画布深度集成了主流视频生成大模型
 
 ---
 
+## 赞赏支持
+
+如果 Reveric 对你的创作有帮助，欢迎微信扫码请作者喝杯奶茶，感谢每一份鼓励与支持：
+
+<p>
+  <img src="assets/images/sponsor-qr.jpg" alt="微信赞赏码" width="240"/>
+</p>
+
+---
+
 ## 许可证
 
 本项目采用 [Reveric Source Available License 1.0](./LICENSE)（源码可用协议，非 OSI 定义的开源协议），第三方依赖声明与署名要求详见 [NOTICES](./NOTICES)。
