@@ -693,6 +693,12 @@ void main() {
         );
         final requestId = originalRuntime.startRequest();
         await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Leave this page?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(originalRuntime.hasActiveRequest, isTrue);
         await tester.enterText(input, queuedText);
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Send'));

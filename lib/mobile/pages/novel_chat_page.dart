@@ -570,7 +570,9 @@ class _MobileNovelChatBody extends HookConsumerWidget {
     }
     final access = ref.watch(shelfCapabilitiesProvider(work.source));
     final canEdit = access.canEdit;
-    final isSessionProcessing = ref.watch(mobileChatProcessingProvider(target));
+    final isRemote = work.source != localSource;
+    final localSessionProcessing =
+        !isRemote && ref.watch(mobileChatProcessingProvider(target));
     final allowLeaveWithRunningAgent = useState(false);
     final sessionView = chatPanelSessionProvider(target);
     final sessionInfo = ref.watch(
@@ -594,7 +596,13 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       chatPanelRuntimeProvider((work: work, sessionId: sessionId)),
     );
     final runtime = runtimeAsync.value;
+    final sessionFailed = historyFailed || runtimeAsync.hasError;
+    final sessionReady = runtime != null && isSessionLoaded;
     final isBusy = runtime?.isEditing ?? true;
+    final canQueue =
+        runtime != null &&
+        runtime.isRequestInFlight &&
+        !runtime.isSessionMutationInFlight;
 
     final composerController = useChatComposerController();
     final composerFocusNode = useFocusNode();
@@ -1074,16 +1082,14 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       }
     }
 
-    // 第一条回执会把临时会话换成真实 ID。等待期间仍允许编辑下一条。
-    final waitingForSession = useState(false);
+    // 远端运行态可能先于提交回执到达。回执消费草稿前允许编辑，但不能重复排队。
+    final waitingForReceipt = useState(false);
     Future<void> send() async {
-      if (waitingForSession.value) {
+      if (waitingForReceipt.value) {
         return;
       }
-      final firstRemote =
-          work.source != localSource && isTemporaryAiChatSessionId(sessionId);
-      if (firstRemote) {
-        waitingForSession.value = true;
+      if (isRemote) {
+        waitingForReceipt.value = true;
       }
       try {
         composerWarning.value = null;
@@ -1111,8 +1117,8 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           ),
         );
       } finally {
-        if (firstRemote && context.mounted) {
-          waitingForSession.value = false;
+        if (isRemote && context.mounted) {
+          waitingForReceipt.value = false;
         }
       }
     }
@@ -1330,7 +1336,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       sessionId: sessionId,
       maxListHeight: TodoPanel.inlineMaxListHeight,
     );
-    final messages = _MobileChatMessageList(
+    final messageList = _MobileChatMessageList(
       target: target,
       novel: novel,
       compact: compact,
@@ -1362,6 +1368,9 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         unawaited(send());
       },
     );
+    final messages = !sessionFailed && !sessionReady
+        ? const Center(child: CircularProgressIndicator())
+        : messageList;
     final composerArea = <Widget>[
       // 输入条正上方。无建议时 NextActionBar 自己返回 SizedBox.shrink()。
       SessionNextActionBar(
@@ -1443,17 +1452,19 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       ),
       if (!access.online)
         MobileRemoteChatBanner(sourceId: work.source.sourceId),
-      if (historyFailed || runtimeAsync.hasError)
+      if (sessionFailed)
         Text(context.t(LocaleKeys.aiChatSessionUnavailable))
-      else if (runtime == null || !isSessionLoaded)
-        const CircularProgressIndicator()
-      else
+      else if (sessionReady)
         MobileChatComposer(
           controller: composerController,
           focusNode: composerFocusNode,
           compact: compact,
           isBusy: isBusy,
-          sendBlocked: waitingForSession.value || !access.online,
+          singleAction: isRemote,
+          sendBlocked:
+              waitingForReceipt.value ||
+              !access.online ||
+              (isRemote && isBusy && !canQueue),
           hint: access.online
               ? null
               : context.t(LocaleKeys.settingsRemoteChatPlaceholder),
@@ -1545,7 +1556,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         : null;
     if (embedded) return compactBody!;
 
-    final canPop = allowLeaveWithRunningAgent.value || !isSessionProcessing;
+    final canPop = allowLeaveWithRunningAgent.value || !localSessionProcessing;
 
     return PopScope(
       canPop: canPop,

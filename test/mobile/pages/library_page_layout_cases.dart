@@ -40,6 +40,7 @@ import 'package:reveric/shared/services/ai/session_history_queries.dart';
 import 'package:reveric/shared/services/ai/session_queries.dart';
 import 'package:reveric/shared/services/ai/session_tools.dart';
 import 'package:reveric/mobile/pages/chapter_editor_page.dart';
+import 'package:reveric/mobile/pages/novel_chat_page.dart';
 import 'package:reveric/mobile/features/library/empty_work_sheet.dart';
 import 'package:reveric/mobile/features/library/resume.dart';
 import 'package:reveric/shared/providers/work_resume.dart';
@@ -73,6 +74,8 @@ import 'package:reveric/shared/database/novel_content_database.dart'
 import 'package:reveric/mobile/widgets/tab_bar.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
+import 'package:reveric/shared/models/todo.dart' show createTodo;
+import 'package:reveric/shared/widgets/ai/chat/todo_panel.dart';
 import '../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
 import 'package:reveric/shared/models/content_status.dart';
@@ -601,6 +604,141 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'remote canvas centers loading, switches send and stop, and exits directly',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const computer = (sourceId: 'computer');
+      const work = (source: computer, workId: 'board');
+      const session = (work: work, sessionId: 'existing');
+      final board = _novel(
+        id: work.workId,
+      ).copyWith(contentKind: contentKindCanvas);
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      final chat = _ComputerChat();
+      final transcript = StreamController<AiChatSessionState>();
+      final runtime = StreamController<SessionRuntimeSnapshot>();
+      addTearDown(transcript.close);
+      addTearDown(runtime.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appSettingsDatabaseProvider.overrideWithValue(db),
+            workspaceCapabilitiesProvider(
+              computer,
+            ).overrideWithValue(const WorkspaceCapabilities(canOpen: true)),
+            novelProvider(work).overrideWith((_) => Stream.value(board)),
+            sessionHistoryActionsProvider(work).overrideWithValue(chat),
+            sessionToolsProvider(work).overrideWithValue(chat),
+            sessionCommandsProvider(work).overrideWithValue(chat),
+            sessionTranscriptProvider(
+              session,
+            ).overrideWith((_) => transcript.stream),
+            sessionRuntimeProvider(session).overrideWith((_) => runtime.stream),
+          ],
+          child: _wrap(const Text('Shelf')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final navigator = Navigator.of(tester.element(find.text('Shelf')));
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => MobileNovelChatPage(
+            work: work,
+            existingSessionId: session.sessionId,
+          ),
+        ),
+      );
+      final todos = [
+        createTodo(content: 'Render', sessionId: session.sessionId),
+      ];
+      runtime.add(
+        SessionRuntimeSnapshot(phase: SessionPhase.idle, todos: todos),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      final loading = find.byType(CircularProgressIndicator);
+      expect(loading, findsOneWidget);
+      expect(find.byType(MobileChatComposer), findsNothing);
+      final top = tester.getRect(find.byType(AppBar)).bottomCenter;
+      final bottom = tester.getRect(find.byType(TodoPanel)).topCenter;
+      expect(tester.getCenter(loading), (top + bottom) / 2);
+
+      transcript.add(
+        AiChatSessionState(sessionId: session.sessionId, isLoaded: true),
+      );
+      await tester.pumpAndSettle();
+      expect(loading, findsNothing);
+      final field = find.descendant(
+        of: find.byType(MobileChatComposer),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(field, 'Continue');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pump();
+      expect(chat.sent.single.$1, session);
+      // 运行态推送可能比提交回执先到，输入框里还是刚提交的文本。
+      runtime.add(
+        SessionRuntimeSnapshot(phase: SessionPhase.running, todos: todos),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byTooltip('Stop'), findsOneWidget);
+      expect(find.byTooltip('Send'), findsNothing);
+      chat.started.complete(const SubmitStarted('turn', sessionId: 'existing'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+      expect(find.byTooltip('Stop'), findsOneWidget);
+      expect(find.byTooltip('Send'), findsNothing);
+      await tester.enterText(field, 'Next draft');
+      await tester.pump();
+      expect(find.byTooltip('Send'), findsOneWidget);
+      expect(find.byTooltip('Stop'), findsNothing);
+      for (final state in const [
+        SessionRuntimeSnapshot(
+          phase: SessionPhase.running,
+          isPreparingQueuedMessage: true,
+        ),
+        SessionRuntimeSnapshot(
+          phase: SessionPhase.running,
+          isSessionMutationInFlight: true,
+        ),
+        SessionRuntimeSnapshot(phase: SessionPhase.cancelling),
+      ]) {
+        runtime.add(state);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Stop'), findsOneWidget);
+        expect(find.byTooltip('Send'), findsNothing);
+        expect(
+          tester.widget<EditableText>(field).controller.text,
+          'Next draft',
+        );
+      }
+      runtime.add(const SessionRuntimeSnapshot(phase: SessionPhase.running));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      expect(chat.sent.map((entry) => entry.$2.draft.text), [
+        'Continue',
+        'Next draft',
+      ]);
+      expect(find.byTooltip('Stop'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Shelf'), findsOneWidget);
+      expect(find.byType(MobileNovelChatPage), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('remote relation opens chapter evidence without write actions', (
     tester,

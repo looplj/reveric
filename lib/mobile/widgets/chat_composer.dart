@@ -31,6 +31,7 @@ class MobileChatComposer extends HookWidget {
     required this.focusNode,
     required this.isBusy,
     this.compact = false,
+    this.singleAction = false,
     this.sendBlocked = false,
     this.queueOccupied = false,
     this.hasPendingHandoff = false,
@@ -47,8 +48,10 @@ class MobileChatComposer extends HookWidget {
   final bool isBusy;
   final bool compact;
 
-  /// 当前模型不可用时禁用发送/排队按钮；
-  /// 忙碌中的停止（取消）按钮仍可用。
+  /// 远程面板与桌面端一致，可排队时用发送替换停止。
+  final bool singleAction;
+
+  /// 禁用发送和排队时仍允许停止当前请求。
   final bool sendBlocked;
 
   /// 已有一条待发送队列时禁止再次排队（不覆盖）。
@@ -125,6 +128,7 @@ class MobileChatComposer extends HookWidget {
     final sendControls = _SendControls(
       controller: controller,
       isBusy: isBusy,
+      singleAction: singleAction,
       sendBlocked: sendBlocked,
       queueOccupied: queueOccupied,
       hasPendingHandoff: hasPendingHandoff,
@@ -254,7 +258,7 @@ class MobileChatComposerNotice extends StatelessWidget {
   }
 }
 
-/// 发送/停止控件：忙碌时显示停止；队列空闲且有文本或 handoff 时显示发送排队。
+/// 发送/停止控件：忙碌时只有新草稿能进入空队列，才提供发送操作。
 ///
 /// 用 StatefulWidget 而非监听整个 [TextEditingValue]：只在「有无文本」翻转时重建，
 /// 且在 CJK 输入法合成期（composing region 非空）不重建，避免打断中文等合成输入。
@@ -262,6 +266,7 @@ class _SendControls extends StatefulWidget {
   const _SendControls({
     required this.controller,
     required this.isBusy,
+    required this.singleAction,
     required this.sendBlocked,
     required this.queueOccupied,
     required this.hasPendingHandoff,
@@ -271,6 +276,7 @@ class _SendControls extends StatefulWidget {
 
   final TextEditingController controller;
   final bool isBusy;
+  final bool singleAction;
   final bool sendBlocked;
   final bool queueOccupied;
   final bool hasPendingHandoff;
@@ -321,36 +327,34 @@ class _SendControlsState extends State<_SendControls> {
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
-    final hasSendableContent = _hasText || widget.hasPendingHandoff;
-    // 模型不可用时禁用发送/排队；停止（取消进行中的请求）不受影响。
-    if (!widget.isBusy) {
-      return RevericSendButton(
-        size: 40,
-        tooltip: context.t(LocaleKeys.mobileChatSend),
-        onPressed: !widget.sendBlocked && hasSendableContent
-            ? widget.onSend
-            : null,
-      );
+    final canSend =
+        !widget.sendBlocked && (_hasText || widget.hasPendingHandoff);
+    final canQueue = canSend && !widget.queueOccupied;
+    final send = RevericSendButton(
+      size: 40,
+      tooltip: context.t(LocaleKeys.mobileChatSend),
+      onPressed: canSend ? widget.onSend : null,
+    );
+    if (!widget.isBusy || (widget.singleAction && canQueue)) {
+      return send;
+    }
+    final stop = _CircleButton(
+      icon: RevericIcons.stop_rounded,
+      background: colors.surface,
+      foreground: colors.textSecondary,
+      border: colors.borderSubtle,
+      onTap: widget.onStop,
+      tooltip: context.t(LocaleKeys.mobileChatStop),
+    );
+    if (!canQueue) {
+      return stop;
     }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _CircleButton(
-          icon: RevericIcons.stop_rounded,
-          background: colors.surface,
-          foreground: colors.textSecondary,
-          border: colors.borderSubtle,
-          onTap: widget.onStop,
-          tooltip: context.t(LocaleKeys.mobileChatStop),
-        ),
-        if (hasSendableContent && !widget.queueOccupied) ...[
-          const SizedBox(width: RevericSpacing.sm),
-          RevericSendButton(
-            size: 40,
-            tooltip: context.t(LocaleKeys.mobileChatSend),
-            onPressed: !widget.sendBlocked ? widget.onSend : null,
-          ),
-        ],
+        stop,
+        const SizedBox(width: RevericSpacing.sm),
+        send,
       ],
     );
   }
