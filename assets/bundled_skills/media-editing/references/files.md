@@ -23,7 +23,7 @@
 {"command":"files","subcommand":"grep","options":{"path":"{file_path}","pattern":"第[一二三]章","context":2}}
 ```
 
-Codemode 可使用 `read-text`、`grep`。文本按行分页，默认 offset=0、limit=200，limit 范围 1..1000；继续读取使用返回的 continuation，或明确的 offset / limit，不把第一页当完整文件。`grep` 返回 `text`（带 1-based 行号与上下文）和 `matches`（含 `line` 与 0-based `offset`，可直接传给 `read-text` 的 `offset` 精读周边正文），单次输出同样有 64 KB 上限，`has_more=true` 时传 `next_offset` 翻页。
+Codemode 可使用 `read-text`、`grep`。操作完成后从回执的 `result.content` 取文本。文本按行分页，默认 offset=0、limit=200，limit 范围 1..1000；继续读取使用返回的 continuation，或明确的 offset / limit，不把第一页当完整文件。`grep` 返回 `result.content`（带 1-based 行号与上下文）和 `result.entries`（含 `line` 与 0-based `offset`，可直接传给 `read-text` 的 `offset` 精读周边正文），单次输出同样有 64 KB 上限，`has_more=true` 时传 `next_offset` 翻页。
 
 读取会返回会话副本的作品内相对 `file_path`；后续采用、引用或加工优先使用该真实返回路径，不能自行拼接 sessions 路径。
 

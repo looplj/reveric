@@ -31,7 +31,7 @@ Future<sdk.CallToolResult> mcpRunResult(Map<String, dynamic> result) async {
         }
       }
     }
-    final expected = (payload['content'] as List? ?? const [])
+    final expected = (payload['attachments'] as List? ?? const [])
         .whereType<Map>()
         .where((item) => item['type'] == 'image' || item['type'] == 'audio')
         .length;

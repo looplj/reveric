@@ -78,7 +78,7 @@ void main() {
         1500,
       ], MediaCancellation());
       expect(result['content_format'], 'session_files_v1');
-      expect((result['content'] as List).single['type'], 'image');
+      expect((result['attachments'] as List).single['type'], 'image');
       expect((result['cells'] as List).map((c) => c['timestamp_ms']), [
         4125,
         0,

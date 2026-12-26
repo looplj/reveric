@@ -260,7 +260,7 @@ void main() {
           production: tools.operationHost!.production,
           openSettings: (_) {},
         );
-        final help = (await run('help', '', {}))['output'] as String;
+        final help = (await run('help', '', {}))['content'] as String;
         for (final command in [
           'production',
           'styles',
@@ -301,7 +301,7 @@ void main() {
             parentToolCallId: 'script',
           ),
         );
-        final output = scriptHelp['output'] as String;
+        final output = scriptHelp['content'] as String;
         expect(output, contains('generate-image'));
         expect(output, contains('generate-video'));
         expect(output, contains('generate-audio'));
@@ -748,8 +748,8 @@ void main() {
       }
 
       final help = await run('help', 'assets', {});
-      expect(help['output'], contains('assets share: id required'));
-      expect(help['output'], contains('list accepts an optional work_id'));
+      expect(help['content'], contains('assets share: id required'));
+      expect(help['content'], contains('list accepts an optional work_id'));
       expect(await listedIds(), unorderedEquals(['local', 'unlisted']));
       expect(await listedIds('other'), ['foreign']);
       expect(
@@ -1690,16 +1690,19 @@ void main() {
           await run(command, 'unknown', {}),
         ]) {
           expect(
-            result['output'],
+            result['content'],
             contains(command == 'stagings' ? '导演台' : '画布作品工具'),
           );
-          expect(result['output'], isNot(contains('剧本工具使用规范')));
+          expect(result['content'], isNot(contains('剧本工具使用规范')));
         }
       }
-      expect((await run('help', '', {}))['output'], contains('画布作品工具'));
-      expect((await run('help', 'editing', {}))['output'], contains('媒体处理与剪辑'));
+      expect((await run('help', '', {}))['content'], contains('画布作品工具'));
       expect(
-        (await run('production', 'models', {}))['output'],
+        (await run('help', 'editing', {}))['content'],
+        contains('媒体处理与剪辑'),
+      );
+      expect(
+        (await run('production', 'models', {}))['content'],
         contains('Run providers models provider_id='),
       );
     },
@@ -1709,9 +1712,9 @@ void main() {
     'staging commands are available, subject generation is rejected',
     () async {
       final unknown = await run('stagings', 'not-a-staging-action', {});
-      expect(unknown['output'], contains('unknown stagings command'));
-      expect(unknown['output'], contains('导演台'));
-      expect(unknown['output'], isNot(contains('剧本工具使用规范')));
+      expect(unknown['content'], contains('unknown stagings command'));
+      expect(unknown['content'], contains('导演台'));
+      expect(unknown['content'], isNot(contains('剧本工具使用规范')));
       expect((await run('stagings', 'list', {}))['ok'], true);
       expect(
         (await run('characters', 'generate-avatar', {

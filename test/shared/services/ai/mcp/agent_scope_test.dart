@@ -163,6 +163,7 @@ class ImageResultConnection extends ExecutionConnection {
     'content': [
       {'type': 'text', 'text': 'Screenshot taken'},
       {'type': 'image', 'mimeType': 'image/png', 'data': data},
+      {'type': 'text', 'text': '截图结束'},
     ],
     'structuredContent': {'id': 'capture'},
   };
@@ -256,6 +257,7 @@ class UpdatingCodemodeRuntime extends FjsRuntime {
     expect(invalid['error_code'], 'mcp_invalid_arguments');
     final valid = await executeTool('mcp__notes__write', {'number': 4});
     expect(valid['ok'], true);
+    expect(valid['content'], 'production 12 application/json fake-secret');
     final refreshed = await discover('describeTool', {
       'name': 'mcp__notes__write',
     });
@@ -272,6 +274,8 @@ class UpdatingCodemodeRuntime extends FjsRuntime {
       },
     });
     expect(run['ok'], true);
+    expect(run['content'], valid['content']);
+    expect(run['structuredContent'], valid['structuredContent']);
     connection.removed = true;
     await connection.onToolsChanged!();
     final removed = await executeTool('mcp__notes__write', {'number': 4});
@@ -366,8 +370,18 @@ void main() {
           expect(image.data, imageConnection.data);
           expect(image.mimeType, 'image/png');
           final text = result.content.whereType<TextBlock>().single.text;
-          expect(text, contains('Screenshot taken'));
-          expect(text, contains('capture'));
+          final payload = jsonDecode(text);
+          expect(payload['content'], 'Screenshot taken\n截图结束');
+          expect(payload['structuredContent'], {'id': 'capture'});
+          expect(payload['attachments'], [
+            {
+              'type': 'image',
+              'mimeType': 'image/png',
+              'textOffset': 'Screenshot taken'.length,
+            },
+          ]);
+          expect(result.payload!['attachments'].single['data'], image.data);
+          expect(payload, isNot(contains('_metadata')));
           expect(text, isNot(contains(imageConnection.data)));
         }
 
@@ -384,6 +398,67 @@ void main() {
     );
   }
   test(
+    'MCP failures have the same payload through both entry points',
+    () async {
+      final dispatcher = McpAgentToolDispatcher(
+        inner: inner,
+        runTools: inner,
+        service: service,
+        isEnabled: () => true,
+      );
+      await dispatcher.prepareRequest(runStart: true);
+      const name = 'mcp__notes__write';
+      final definition = dispatcher.allToolDefs().singleWhere(
+        (tool) => tool.name == name,
+      );
+      final schema = sdk.JsonSchema.fromJson(definition.outputSchema!);
+      for (final number in [0, 3]) {
+        final arguments = <String, dynamic>{'number': number};
+        final direct = await dispatcher.executeTool(
+          name: name,
+          input: arguments,
+        );
+        final run = await dispatcher.executeTool(
+          name: 'Run',
+          input: {
+            'command': 'mcp',
+            'subcommand': 'call',
+            'options': {'name': name, 'arguments': arguments},
+          },
+        );
+        for (final reply in [direct, run]) {
+          schema.validate(reply);
+          expect(reply['ok'], false);
+          expect(
+            reply['executionState'],
+            number == 0 ? 'not_started' : 'failed',
+          );
+        }
+        for (final key in [
+          'content',
+          'error_code',
+          'error',
+          'structuredContent',
+        ]) {
+          expect(run[key], direct[key], reason: key);
+        }
+      }
+      final invalid = await dispatcher.executeTool(
+        name: 'Run',
+        input: {
+          'command': 'mcp',
+          'subcommand': 'call',
+          'options': {'name': name, 'arguments': []},
+        },
+      );
+      schema.validate(invalid);
+      expect(invalid['executionState'], 'not_started');
+      expect(invalid['error_code'], 'mcp_invalid_arguments');
+      expect(connection.calls, 2);
+    },
+  );
+
+  test(
     'nested MCP calls receive full data while direct replies are bounded',
     () async {
       connection = LargeResultConnection();
@@ -394,6 +469,7 @@ void main() {
         isEnabled: () => true,
       );
       await dispatcher.prepareRequest(runStart: true);
+      final previews = <String>[];
       for (final run in [false, true]) {
         final name = run ? 'Run' : 'mcp__notes__write';
         final input = run
@@ -416,9 +492,12 @@ void main() {
           600000,
         );
         final direct = await dispatcher.executeTool(name: name, input: input);
-        expect(jsonEncode(direct['content']), contains('[truncated]'));
+        expect(direct['content'], isA<String>());
+        previews.add(direct['content'] as String);
+        expect(direct['content'], contains('[truncated]'));
         expect(utf8.encode(jsonEncode(direct)).length, lessThan(34 * 1024));
       }
+      expect(previews.first, previews.last);
     },
   );
   test('Codemode uses refreshed schemas without version binding', () async {

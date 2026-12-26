@@ -73,6 +73,37 @@ void main() {
   }
 
   test(
+    'Run declares common payloads and returns help as plain content',
+    () async {
+      final definition = tools.buildToolDefs().singleWhere(
+        (tool) => tool.name == 'Run',
+      );
+      final properties =
+          definition.outputSchema!['anyOf'][0]['properties'] as Map;
+      expect(
+        properties.keys,
+        containsAll([
+          'entries',
+          'content',
+          'value',
+          'attachments',
+          'run_id',
+          'result',
+        ]),
+      );
+      expect(properties, isNot(contains('output')));
+      final help = await tools.executeTool(
+        name: 'Run',
+        input: {'command': 'help'},
+      );
+      expect(_accepts(definition.outputSchema!, help), isTrue);
+      expect(help['content'], contains('Available commands:'));
+      expect(help['content'], isNot(contains('[exit:')));
+      expect(help, isNot(contains('output')));
+    },
+  );
+
+  test(
     'builtin definitions expose output schemas through describeTool',
     () async {
       final runtime = McpRuntime(

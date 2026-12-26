@@ -62,7 +62,7 @@ mixin _AiToolManagerAgentRulesRunMixin on _AiToolManagerBase {
     return {
       'ok': true,
       'count': rules.length,
-      'rules': rules.sorted
+      'entries': rules.sorted
           .map(
             (rule) => {
               'id': rule.id,
@@ -297,7 +297,7 @@ mixin _AiToolManagerAgentRulesRunMixin on _AiToolManagerBase {
   Map<String, dynamic> _unknownAgentRulesSubcommand(String subcommand) {
     return {
       'ok': false,
-      'output': _unknownAgentRulesSubcommandText(subcommand),
+      'content': _unknownAgentRulesSubcommandText(subcommand),
       'error': 'unknown agent-rules command: $subcommand',
       'error_code': ToolErrorCode.invalid_argument.name,
     };

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
 import '../../models/mcp/call_result.dart';
+import '../../utils/utf16_safe_text.dart';
 
 class McpResultAdapter {
   /// Budget for the model's JSON text. Image bytes have their own limits.
@@ -17,8 +18,17 @@ class McpResultAdapter {
   static const _maxImageDimension = 4096;
 
   static McpCallResult normalize(Map<String, dynamic> raw) {
-    final content = <sdk.Content>[];
-    final text = <String>[];
+    final text = StringBuffer();
+    final attachments = <McpImageAttachment>[];
+    var hasText = false;
+    void appendText(String value) {
+      if (hasText) {
+        text.writeln();
+      }
+      text.write(value);
+      hasText = true;
+    }
+
     final unsupported = <String>{};
     final imageErrors = <String>{};
     var imageCount = 0;
@@ -26,8 +36,7 @@ class McpResultAdapter {
     for (final item in (raw['content'] as List? ?? [])) {
       switch (item) {
         case {'type': 'text', 'text': final String value}:
-          content.add(sdk.TextContent(text: value));
-          text.add(value);
+          appendText(value);
         case {'type': 'image'}:
           try {
             if (++imageCount > _maxImages) {
@@ -35,7 +44,7 @@ class McpResultAdapter {
             }
             final image = _readImage(item, imageBytes);
             imageBytes += image.bytes;
-            content.add(image.content);
+            attachments.add((textOffset: text.length, image: image.content));
           } on FormatException catch (error) {
             imageErrors.add(error.message);
           }
@@ -48,27 +57,26 @@ class McpResultAdapter {
       unsupported.add('structuredContent_non_object');
     }
     final failed = raw['isError'] == true;
+    final error = failed
+        ? String.fromCharCodes(text.toString().runes.take(2048))
+        : null;
+    if (unsupported.isNotEmpty) {
+      appendText(
+        '[Unsupported MCP content omitted: ${unsupported.join(', ')}]',
+      );
+    }
+    if (imageErrors.isNotEmpty) {
+      appendText('[MCP image omitted: ${imageErrors.join('; ')}]');
+    }
     return McpCallResult(
       executionState: failed
           ? McpExecutionState.failed
           : McpExecutionState.succeeded,
-      content: [
-        ...content,
-        if (unsupported.isNotEmpty)
-          sdk.TextContent(
-            text:
-                '[Unsupported MCP content omitted: ${unsupported.join(', ')}]',
-          ),
-        if (imageErrors.isNotEmpty)
-          sdk.TextContent(
-            text: '[MCP image omitted: ${imageErrors.join('; ')}]',
-          ),
-      ],
+      content: text.toString(),
+      attachments: attachments,
       structuredContent: structured is Map<String, dynamic> ? structured : null,
       errorCode: failed ? 'mcp_tool_error' : null,
-      error: failed
-          ? String.fromCharCodes(text.join('\n').runes.take(2048))
-          : null,
+      error: error,
     );
   }
 
@@ -122,21 +130,26 @@ class McpResultAdapter {
     );
   }
 
+  /// 两个调用入口共用正文预算，预留 Run 的命令与耗时字段。脚本获取完整结果。
+  static Map<String, dynamic> toolPayload(
+    McpCallResult result, {
+    required bool nested,
+  }) => (nested ? result : limit(result, modelBudget - 256)).toJson();
+
   static McpCallResult limit(McpCallResult result, int budget) {
-    if (result.textJsonBytes <= budget) {
+    if (result.content.length <= budget && result.textJsonBytes <= budget) {
       return result;
     }
-    // Only model-facing output and history previews are shortened here.
-    // Full-output storage and readback are not implemented; omitted preview
-    // content cannot be recovered through a result reference. Scripts receive
-    // the original result before this display-only conversion.
     var structured = result.structuredContent;
-    final images = result.content.whereType<sdk.ImageContent>().toList();
-    McpCallResult build(List<String> text) => McpCallResult(
+    McpCallResult build(
+      String content,
+      int Function(int) position,
+    ) => McpCallResult(
       executionState: result.executionState,
-      content: [
-        for (final value in text) sdk.TextContent(text: value),
-        ...images,
+      content: content,
+      attachments: [
+        for (final (:image, :textOffset) in result.attachments)
+          (image: image, textOffset: position(textOffset)),
       ],
       structuredContent: structured,
       errorCode: result.errorCode,
@@ -147,41 +160,57 @@ class McpResultAdapter {
           ? 'The operation succeeded; this output is a truncated preview. Do not repeat a write.'
           : result.recovery,
     );
-    // Keep small IDs and other structured results intact when text is large.
-    // If the object itself is too large, show it as a JSON text preview instead
-    // of inventing an incomplete object that looks usable by a program.
-    final preview = <String>[];
-    if (structured != null && build(const []).textJsonBytes > budget) {
-      preview.add(jsonEncode(structured));
+
+    // 结构化数据本身超限时才把它作为预览前缀，不能把残缺对象交给脚本。
+    var prefix = '';
+    if (structured != null && build('', (_) => 0).textJsonBytes > budget) {
+      prefix = jsonEncode(structured);
+      if (result.content.isNotEmpty) {
+        prefix += '\n';
+      }
       structured = null;
     }
-    preview.addAll(result.text);
-    final full = build(preview);
-    if (full.textJsonBytes <= budget) {
-      return full;
-    }
-    if (build(const []).textJsonBytes > budget) {
+    final empty = build('', (_) => 0);
+    if (empty.textJsonBytes > budget) {
       throw ArgumentError('MCP budget is too small for host status');
     }
-    final runes = preview.join('\n').runes.toList();
-    String excerpt(int count) {
-      final head = (count + 1) ~/ 2;
-      final tail = count ~/ 2;
-      return '${String.fromCharCodes(runes.take(head))}\n[truncated]\n'
-          '${String.fromCharCodes(runes.skip(runes.length - tail))}';
+    final text = prefix + result.content;
+    if (prefix.isNotEmpty && text.length <= budget) {
+      final full = build(text, (offset) => prefix.length + offset);
+      if (full.textJsonBytes <= budget) {
+        return full;
+      }
+    }
+
+    // 只处理预览预算内的首尾，切口避开 UTF-16 代理对。
+    int boundary(int index) =>
+        splitsSurrogatePair(text, index) ? index - 1 : index;
+
+    McpCallResult excerpt(int count) {
+      final head = text.substring(0, boundary((count + 1) ~/ 2));
+      final tail = text.substring(boundary(text.length - count ~/ 2));
+      final preview = '$head\n[truncated]\n$tail';
+      return build(preview, (offset) {
+        final index = prefix.length + offset;
+        if (index >= text.length - tail.length) {
+          return preview.length - (text.length - index);
+        }
+        // 省略段中的图片依原顺序放在截断标记前。
+        return index < head.length ? index : head.length;
+      });
     }
 
     var low = 0;
-    var high = runes.length;
+    var high = text.length < budget ? text.length : budget;
     while (low < high) {
       final middle = (low + high + 1) ~/ 2;
-      if (build([excerpt(middle)]).textJsonBytes <= budget) {
+      if (excerpt(middle).textJsonBytes <= budget) {
         low = middle;
       } else {
         high = middle - 1;
       }
     }
-    final bounded = build([excerpt(low)]);
-    return bounded.textJsonBytes <= budget ? bounded : build(const []);
+    final bounded = excerpt(low);
+    return bounded.textJsonBytes <= budget ? bounded : empty;
   }
 }

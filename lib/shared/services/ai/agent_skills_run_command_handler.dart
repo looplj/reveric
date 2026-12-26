@@ -117,7 +117,7 @@ class AgentSkillsRunCommandHandler {
         code: ToolErrorCode.unavailable,
       );
     }
-    return {'ok': true, 'skill': _skillJson(skill, detail: true)};
+    return {'ok': true, ..._skillJson(skill, detail: true)};
   }
 
   Future<Map<String, dynamic>> _create(Map<String, dynamic> command) async {
@@ -143,7 +143,7 @@ class AgentSkillsRunCommandHandler {
       final skill = await container
           .read(installedAgentSkillsProvider.notifier)
           .createNovelLocalSkill(input);
-      return {'ok': true, 'skill': _skillJson(skill)};
+      return {'ok': true, ..._skillJson(skill)};
     } on FormatException {
       return _invalidReference();
     } on NovelSkillNameConflictException catch (error) {
@@ -215,7 +215,7 @@ class AgentSkillsRunCommandHandler {
     try {
       final notifier = container.read(installedAgentSkillsProvider.notifier);
       final stored = await notifier.updateSnapshotFields(updated);
-      return {'ok': true, 'skill': _skillJson(stored), ...?detached};
+      return {'ok': true, ..._skillJson(stored), ...?detached};
     } on NovelSkillNameConflictException catch (error) {
       return _nameConflict(error.name);
     } catch (error, stackTrace) {
@@ -273,7 +273,7 @@ class AgentSkillsRunCommandHandler {
         'ok': true,
         'name': skill.name,
         'count': skill.references.length,
-        'references': [
+        'entries': [
           for (final reference in skill.references) {'path': reference.path},
         ],
       };
@@ -286,7 +286,7 @@ class AgentSkillsRunCommandHandler {
       'ok': true,
       'name': bundled.callName,
       'count': bundled.references.length,
-      'references': [
+      'entries': [
         for (final reference in bundled.references) {'path': reference.path},
       ],
     };
@@ -303,7 +303,7 @@ class AgentSkillsRunCommandHandler {
       if (reference == null) {
         return _referenceNotFound(skill.name, path);
       }
-      return {'ok': true, 'name': skill.name, 'reference': reference.toJson()};
+      return {'ok': true, 'name': skill.name, ...reference.toJson()};
     }
     final bundled = await _findBundledControlSkillByName(name);
     if (bundled == null) {
@@ -313,11 +313,7 @@ class AgentSkillsRunCommandHandler {
     if (reference == null) {
       return _referenceNotFound(bundled.callName, path);
     }
-    return {
-      'ok': true,
-      'name': bundled.callName,
-      'reference': reference.toJson(),
-    };
+    return {'ok': true, 'name': bundled.callName, ...reference.toJson()};
   }
 
   Future<Map<String, dynamic>> _referenceCreate(
@@ -700,7 +696,7 @@ class AgentSkillsRunCommandHandler {
             );
         return {
           'ok': true,
-          'skill': _skillJson(installed),
+          ..._skillJson(installed),
           if (overwrite) 'overwritten': true,
         };
       });
@@ -789,7 +785,7 @@ class AgentSkillsRunCommandHandler {
     final installed = await _findInstallation(id);
     return {
       'ok': true,
-      if (installed != null) 'skill': _skillJson(installed) else 'id': id,
+      if (installed != null) ..._skillJson(installed) else 'id': id,
     };
   }
 
@@ -872,7 +868,7 @@ class AgentSkillsRunCommandHandler {
         'name': updated.name,
         if (updated.skillRoot != null) 'skill_root': updated.skillRoot,
         'operation': operation,
-        'references': [
+        'entries': [
           for (final reference in updated.references) {'path': reference.path},
         ],
         ...?detached,

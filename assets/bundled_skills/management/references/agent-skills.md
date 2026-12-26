@@ -27,7 +27,7 @@ Run 的 `agent-skills` 命令始终操作**应用内全局技能列表**：创�
 Run {"command":"agent-skills","subcommand":"list","options":{}}
 ```
 
-列表、创建、更新和安装结果只含技能摘要。读取、更新和删除使用列表中的 `id`。需要核对已安装技能的触发条件或正文时，用 `read` 读取 `skill.when_to_use` 和 `skill.prompt`，停用的技能也可读取。查看安装来源中的版本用 `get`。
+`list` 和 `search` 从 `entries` 取列表。创建、更新和安装直接返回技能摘要。读取、更新和删除使用列表中的 `id`。需要核对已安装技能的触发条件或正文时，用 `read` 读取 `when_to_use` 和 `prompt`，停用的技能也可读取。查看安装来源中的版本用 `get`。
 
 ```text
 Run {"command":"agent-skills","subcommand":"read","options":{"id":"skill_xxx"}}
@@ -86,6 +86,7 @@ Run {"command":"agent-skills","subcommand":"reference-move","options":{"name":"�
 Run {"command":"agent-skills","subcommand":"reference-delete","options":{"name":"章节节奏审稿","path":"references/review/rubric.md"}}
 ```
 
+- `reference-list` 从 `entries` 取路径列表，`reference-get` 直接返回 `path` 和 `content`。
 - 创建前先 `reference-list`；覆盖正文、移动或删除前必须用 AskUser 明确确认。
 - `reference-update` 只改内容；改文件名或目录必须使用 `reference-move`。
 - 路径可嵌套，但不得使用 `..`、隐藏路径或不支持的文件类型。写入失败时直接报告失败，不得丢弃非法附件后假装成功。
@@ -117,7 +118,7 @@ Run {"command":"agent-skills","subcommand":"search","options":{"query":"writing-
 Run {"command":"agent-skills","subcommand":"install","options":{"source":"official","source_id":"小说写作"}}
 ```
 
-广场技能使用 `source: "marketplace"` 和同一条目的 `source_id`。安装成功后，用返回的 `skill.call_name` 立即调用 `AgentSkill` 继续当前任务。
+广场技能使用 `source: "marketplace"` 和同一条目的 `source_id`。安装成功后，用返回的 `call_name` 立即调用 `AgentSkill` 继续当前任务。
 
 ### 3. call_name 冲突
 

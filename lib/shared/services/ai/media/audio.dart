@@ -211,7 +211,7 @@ Future<Map<String, dynamic>> deliverAudioContent(
       'duration_ms': duration,
       'content_format': 'session_files_v1',
       'file_path': path,
-      'content': [
+      'attachments': [
         {
           'type': listen ? 'audio' : 'image',
           'file_path': path,

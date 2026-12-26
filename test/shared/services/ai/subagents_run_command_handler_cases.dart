@@ -119,17 +119,17 @@ void main() {
       'description': '检查连续性',
       'prompt': '新助手的指令',
     });
-    expect(created['subagent'], containsPair('id', 'created'));
-    expect(created['subagent'], isNot(contains('prompt')));
+    expect(created, containsPair('id', 'created'));
+    expect(created, isNot(contains('prompt')));
     final read = await handler.run({'action': 'read', 'id': _customAgent.id});
-    expect(read['subagent'], containsPair('prompt', _customAgent.prompt));
+    expect(read, containsPair('prompt', _customAgent.prompt));
     final updated = await handler.run({
       'action': 'update',
       'id': _customAgent.id,
       'enabled': false,
     });
-    expect(updated['subagent'], containsPair('enabled', false));
-    expect(updated['subagent'], isNot(contains('prompt')));
+    expect(updated, containsPair('enabled', false));
+    expect(updated, isNot(contains('prompt')));
     expect(_TestGlobalSubAgents.updated.single.prompt, _customAgent.prompt);
     for (final id in [_builtinAgent.id, 'unknown']) {
       final hidden = await handler.run({'action': 'read', 'id': id});

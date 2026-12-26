@@ -291,11 +291,7 @@ class _AgentSkillsRunCardBody extends StatelessWidget {
 
   Widget _buildMutationBody(BuildContext context) {
     final name = runSkillNameFromBlock(block, parsed);
-    final scope =
-        (block.result?['skill'] is Map
-            ? (block.result!['skill'] as Map)['scope']
-            : null) ??
-        parsed?.option('scope');
+    final scope = block.result?['scope'] ?? parsed?.option('scope');
     final scopeText = scope?.toString().trim();
     final chips = <String>[
       if (name != null && name.isNotEmpty) name,
@@ -329,11 +325,7 @@ class _AgentSkillsRunCardBody extends StatelessWidget {
   }
 
   String? _skillField(AiToolCallBlock block, String field) {
-    final skill = block.result?['skill'];
-    if (skill is! Map) {
-      return null;
-    }
-    final value = skill[field]?.toString().trim();
+    final value = block.result?[field]?.toString().trim();
     if (value == null || value.isEmpty) {
       return null;
     }
@@ -433,11 +425,7 @@ class _SubagentsRunCardBody extends StatelessWidget {
   }
 
   String? _subagentField(AiToolCallBlock block, String field) {
-    final subagent = block.result?['subagent'];
-    if (subagent is! Map) {
-      return null;
-    }
-    final value = subagent[field]?.toString().trim();
+    final value = block.result?[field]?.toString().trim();
     if (value == null || value.isEmpty) {
       return null;
     }
@@ -464,7 +452,7 @@ class _AgentRulesRunCardBody extends StatelessWidget {
   }
 
   Widget _buildListBody(BuildContext context) {
-    final rules = block.result?['rules'];
+    final rules = block.result?['entries'];
     final ruleNames = <String>[];
     if (rules is List) {
       for (final entry in rules) {
@@ -553,7 +541,7 @@ class _GenericRunCardBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final target = toolRowTarget(context, block, null);
-    final output = block.result?['output']?.toString().trim();
+    final content = block.result?['content'];
     final chips = <String>[
       if (target != null && target.isNotEmpty) target,
       if (parsed?.topLevel == 'debug' && block.result?['truncated'] == true)
@@ -564,11 +552,11 @@ class _GenericRunCardBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AiToolInfoChips(items: chips),
-        if (output != null && output.isNotEmpty) ...[
+        if (content is String && content.isNotEmpty) ...[
           const SizedBox(height: RevericSpacing.sm),
           AiToolPreviewBlock(
             label: context.t(LocaleKeys.toolExecutionResult),
-            text: output,
+            text: content,
             monospace: true,
             maxLines: 8,
           ),

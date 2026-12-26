@@ -488,7 +488,7 @@ bool messageHasAudio(
     if (payload == null) {
       return false;
     }
-    final content = fileContentPayload(payload)?['content'];
+    final content = fileContentPayload(payload)?['attachments'];
     return content is List &&
         content.any((item) => item is Map && item['type'] == 'audio');
   }

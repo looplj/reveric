@@ -48,7 +48,7 @@ void main() {
       result: {
         'ok': true,
         'command': 'maps draft',
-        'output': 'Map design draft is ready for review in Cartographer.',
+        'content': 'Map design draft is ready for review in Cartographer.',
       },
     );
 

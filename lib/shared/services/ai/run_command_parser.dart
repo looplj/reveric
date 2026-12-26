@@ -215,13 +215,6 @@ class ParsedRunCommand {
 }
 
 String? runSkillNameFromBlock(AiToolCallBlock block, ParsedRunCommand? parsed) {
-  final skill = block.result?['skill'];
-  if (skill is Map) {
-    final name = skill['name']?.toString().trim();
-    if (name != null && name.isNotEmpty) {
-      return name;
-    }
-  }
   final resultName = block.result?['name']?.toString().trim();
   if (resultName != null && resultName.isNotEmpty) {
     return resultName;
@@ -233,12 +226,9 @@ String? runSubagentNameFromBlock(
   AiToolCallBlock block,
   ParsedRunCommand? parsed,
 ) {
-  final subagent = block.result?['subagent'];
-  if (subagent is Map) {
-    final name = subagent['name']?.toString().trim();
-    if (name != null && name.isNotEmpty) {
-      return name;
-    }
+  final resultName = block.result?['name']?.toString().trim();
+  if (resultName != null && resultName.isNotEmpty) {
+    return resultName;
   }
   return parsed?.option('name');
 }

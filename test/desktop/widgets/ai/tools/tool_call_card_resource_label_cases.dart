@@ -682,33 +682,31 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets(
-    'canvas path labels localize collection and subcollection',
-    (tester) async {
-      await tester.pumpWidget(
-        _wrapDescriptorAssertions((context) {
-          for (final entry in {
-            '/canvas': '画布',
-            '/canvas/主线': '画布 · 主线',
-            '/canvas/主线/nodes': '画布 · 主线 · 节点',
-            '/canvas/主线/edges': '画布 · 主线 · 连线',
-            '/canvas/主线/layout': '画布 · 主线 · 布局',
-            '/canvas/主线/nodes/node_456': '画布 · 主线 · 节点',
-            '/canvas/主线/nodes/node_456/content': '画布 · 主线 · 节点',
-            '/canvas/主线/edges/edge_456': '画布 · 主线 · 连线',
-          }.entries) {
-            expect(
-              localizedToolPathLabel(context, entry.key),
-              entry.value,
-              reason: 'path ${entry.key} should localize to ${entry.value}',
-            );
-          }
-        }),
-      );
-      await tester.pumpAndSettle();
-    },
-    skip: !ideationCanvasEnabled,
-  );
+  testWidgets('canvas path labels localize collection and subcollection', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrapDescriptorAssertions((context) {
+        for (final entry in {
+          '/canvas': '画布',
+          '/canvas/主线': '画布 · 主线',
+          '/canvas/主线/nodes': '画布 · 主线 · 节点',
+          '/canvas/主线/edges': '画布 · 主线 · 连线',
+          '/canvas/主线/layout': '画布 · 主线 · 布局',
+          '/canvas/主线/nodes/node_456': '画布 · 主线 · 节点',
+          '/canvas/主线/nodes/node_456/content': '画布 · 主线 · 节点',
+          '/canvas/主线/edges/edge_456': '画布 · 主线 · 连线',
+        }.entries) {
+          expect(
+            localizedToolPathLabel(context, entry.key),
+            entry.value,
+            reason: 'path ${entry.key} should localize to ${entry.value}',
+          );
+        }
+      }),
+    );
+    await tester.pumpAndSettle();
+  }, skip: !ideationCanvasEnabled);
 
   testWidgets('production paths localize canvas, clips and settings', (
     tester,
@@ -1386,8 +1384,7 @@ void main() {
           status: AiToolCallStatus.success,
           result: {
             'command': 'agent-rules list',
-            'count': 2,
-            'rules': [
+            'entries': [
               {'name': '章节字数'},
               {'name': '人称'},
             ],

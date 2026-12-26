@@ -108,12 +108,6 @@ class FileReader {
       );
       result.addAll(page);
       result['mime_type'] = 'text/plain';
-      result['content'] = [
-        {
-          'type': 'text',
-          'text': jsonEncode({...result}..remove('content_format')),
-        },
-      ];
     } else if (kind == 'image') {
       final bytes = await copy.readAsBytes();
       final output = await Isolate.run(() => prepareImage(bytes));
@@ -127,11 +121,7 @@ class FileReader {
       await image.writeAsBytes(output, flush: true);
       result['file_path'] = files.reference(image);
       result['mime_type'] = 'image/jpeg';
-      result['content'] = [
-        {
-          'type': 'text',
-          'text': jsonEncode({...result}..remove('content_format')),
-        },
+      result['attachments'] = [
         {
           'type': 'image',
           'file_path': files.reference(image),
@@ -172,12 +162,6 @@ class FileReader {
         _ => '$kind/${ext.substring(1)}',
       };
       result['specifications'] = info;
-      result['content'] = [
-        {
-          'type': 'text',
-          'text': jsonEncode({...result}..remove('content_format')),
-        },
-      ];
     }
     if (cancellation.cancelled) {
       throw const ToolOperationException(
@@ -253,7 +237,7 @@ class FileReader {
         'File reading was cancelled.',
       );
     }
-    final result = <String, dynamic>{
+    return <String, dynamic>{
       'ok': true,
       'content_format': 'session_files_v1',
       'file_path': reference,
@@ -262,13 +246,6 @@ class FileReader {
       'mime_type': 'text/plain',
       ...page,
     };
-    result['content'] = [
-      {
-        'type': 'text',
-        'text': jsonEncode({...result}..remove('content_format')),
-      },
-    ];
-    return result;
   }
 }
 

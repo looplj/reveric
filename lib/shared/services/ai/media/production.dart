@@ -1022,7 +1022,7 @@ class ProductionToolHost {
       },
       'content_format': 'session_files_v1',
       'file_path': path,
-      'content': [
+      'attachments': [
         {'type': 'image', 'file_path': path, 'mime_type': 'image/jpeg'},
       ],
     }, files);

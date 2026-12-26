@@ -100,7 +100,7 @@ extension RunCallbacks on ProviderContainer {
     if (work == null || work.workId.trim().isEmpty) {
       return <String, dynamic>{
         'ok': false,
-        'output': '[error] Map cartographer is unavailable in this session.',
+        'content': '[error] Map cartographer is unavailable in this session.',
         'error': 'map cartographer unavailable',
         'error_code': ToolErrorCode.unavailable.name,
       };
@@ -120,7 +120,7 @@ extension RunCallbacks on ProviderContainer {
     if (target == null) {
       return <String, dynamic>{
         'ok': false,
-        'output': '[error] Location not found: ${draft.worldId}',
+        'content': '[error] Location not found: ${draft.worldId}',
         'error': 'location not found',
         'error_code': ToolErrorCode.invalid_argument.name,
       };
@@ -129,7 +129,7 @@ extension RunCallbacks on ProviderContainer {
     if (root == null) {
       return <String, dynamic>{
         'ok': false,
-        'output':
+        'content':
             '[error] Map drafts require a top-level world or one of its '
             'descendant locations.',
         'error': 'invalid map target',
@@ -141,7 +141,7 @@ extension RunCallbacks on ProviderContainer {
     ).submit(work: work, draft: draft, navigate: navigate);
     return <String, dynamic>{
       'ok': true,
-      'output': 'Map design draft is ready for review in Cartographer.',
+      'content': 'Map design draft is ready for review in Cartographer.',
       'location_id': target.id,
       'location_name': target.name,
       'world_id': root.id,

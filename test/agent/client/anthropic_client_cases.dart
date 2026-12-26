@@ -220,7 +220,7 @@ void main() {
           result: {
             'ok': true,
             'content_format': 'session_files_v1',
-            'content': [
+            'attachments': [
               {
                 'type': 'image',
                 'file_path': 'file_workspaces/work/sessions/session/copy.png',

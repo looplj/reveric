@@ -163,8 +163,11 @@ void main() {
             callId: 'call_run_help_no_fake_id_${input['subcommand'] ?? 'top'}',
           );
           expect(help['ok'], isTrue);
-          expect(help['output'].toString(), isNot(matches(fakeIdShape)));
-          expect(help['output'].toString(), isNot(matches(quotedIdValueShape)));
+          expect(help['content'].toString(), isNot(matches(fakeIdShape)));
+          expect(
+            help['content'].toString(),
+            isNot(matches(quotedIdValueShape)),
+          );
         }
       },
     );
@@ -584,7 +587,7 @@ void main() {
       );
       expect(list['ok'], isTrue);
       expect(list['count'], 1);
-      final listedRules = list['rules'] as List<dynamic>;
+      final listedRules = list['entries'] as List<dynamic>;
       final listedRule = listedRules.single as Map<String, dynamic>;
       expect(listedRule, isNot(contains('path')));
       expect(listedRule['read_command'], {
@@ -614,7 +617,7 @@ void main() {
         input: {'command': 'agent-rules', 'subcommand': 'list'},
         callId: 'call_run_agent_rules_list_after_update',
       );
-      final rules = updatedList['rules'] as List<dynamic>;
+      final rules = updatedList['entries'] as List<dynamic>;
       expect(rules.single['name'], '章节字数');
       expect(rules.single, isNot(contains('path')));
 

@@ -271,7 +271,7 @@ class McpToolBridge {
       return _result({
         'ok': true,
         'exit_code': 0,
-        'output': [
+        'content': [
           'Use help with subcommand=<group> for command details.',
           'Global commands:',
           for (final key in _globalCommands)
@@ -325,7 +325,7 @@ class McpToolBridge {
     if (help && result['ok'] == true) {
       return _result({
         ...result,
-        'output': '$target: ${actions.join(', ')}\n${result['output']}',
+        'content': '$target: ${actions.join(', ')}\n${result['content']}',
       });
     }
     return mcpRunResult(result);

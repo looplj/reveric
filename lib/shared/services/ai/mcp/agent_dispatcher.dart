@@ -229,11 +229,11 @@ class McpAgentToolDispatcher
               signal: cancellation.signal,
               onProgress: context?.lifecycleObserver?.onProgress,
             );
-        final bounded = context?.parentToolCallId != null
-            ? result
-            : McpResultAdapter.limit(result, McpResultAdapter.modelBudget);
         final payload = {
-          ...bounded.toJson(),
+          ...McpResultAdapter.toolPayload(
+            result,
+            nested: context?.parentToolCallId != null,
+          ),
           '_metadata': {
             ...?callMetadata(name, input, context),
             'execution_state': result.executionState.name,

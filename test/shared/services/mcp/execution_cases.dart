@@ -125,7 +125,7 @@ void main() {
   test('remote errors preserve server text and structured content', () async {
     final result = await dispatcher.call('mcp__notes__write', {'number': 3});
     expect(result.executionState, McpExecutionState.failed);
-    expect(result.text, ['credential=fake-secret']);
+    expect(result.content, 'credential=fake-secret');
     expect(result.structuredContent, {'detail': 'fake-secret'});
     expect(result.error, 'credential=fake-secret');
   });
@@ -161,7 +161,7 @@ void main() {
         final result = await caller.call('mcp__notes__write', {
           'number': 4,
         }, onProgress: progress.add);
-        expect(result.text, [text]);
+        expect(result.content, text);
         expect(result.structuredContent, {
           'text': text,
           'nested': [text, 12],
@@ -260,9 +260,9 @@ void main() {
       McpResultAdapter.modelBudget,
     );
     expect(preview.structuredContent, {'id': '123'});
-    expect(preview.text.single, startsWith('start '));
-    expect(preview.text.single, endsWith(' end'));
-    expect(preview.text.join('\n'), contains('[truncated]'));
+    expect(preview.content, startsWith('start '));
+    expect(preview.content, endsWith(' end'));
+    expect(preview.content, contains('[truncated]'));
     expect(preview.jsonBytes, lessThanOrEqualTo(McpResultAdapter.modelBudget));
   });
   test(
@@ -278,10 +278,9 @@ void main() {
         result,
         McpResultAdapter.modelBudget,
       );
-      expect(preview.text.single, contains('begin'));
-      expect(preview.text.single, contains('end'));
-      expect(preview.text.single, contains('[truncated]'));
-      expect(preview.text.join('\n'), contains('[truncated]'));
+      expect(preview.content, contains('begin'));
+      expect(preview.content, contains('end'));
+      expect(preview.content, contains('[truncated]'));
       expect(
         preview.jsonBytes,
         lessThanOrEqualTo(McpResultAdapter.modelBudget),
@@ -303,8 +302,10 @@ void main() {
     });
     expect(result.ok, true);
     expect((result.structuredContent!['large'] as String).length, 600000);
-    expect(result.text.first, '界😀' * 300000);
-    expect(result.text.last, '[Unsupported MCP content omitted: audio]');
+    expect(
+      result.content,
+      '${'界😀' * 300000}\n[Unsupported MCP content omitted: audio]',
+    );
     final model = McpResultAdapter.limit(result, McpResultAdapter.modelBudget);
     expect(model.ok, true);
     expect(model.jsonBytes, lessThanOrEqualTo(McpResultAdapter.modelBudget));
@@ -335,14 +336,99 @@ void main() {
       );
       final persisted = jsonDecode(jsonEncode(preview)) as Map<String, dynamic>;
       expect(McpCallResult.fromJson(persisted).toJson(), persisted);
-      expect((persisted['content'] as List).last, image);
-      expect(preview.text.single, contains('[truncated]'));
+      expect(persisted['content'], preview.content);
+      expect(persisted['attachments'], [image]);
+      expect(preview.content, contains('[truncated]'));
       expect(preview.structuredContent, {'id': '123'});
       expect(preview.jsonBytes, greaterThan(McpResultAdapter.modelBudget));
       expect(
         preview.textJsonBytes,
         lessThanOrEqualTo(McpResultAdapter.modelBudget),
       );
+    },
+  );
+
+  test(
+    'interleaved MCP images keep their positions after JSON and truncation',
+    () {
+      final image = {
+        'type': 'image',
+        'mimeType': 'image/png',
+        'data': base64Encode(img.encodePng(img.Image(width: 2, height: 1))),
+      };
+      const first = '图一😀';
+      const last = '图三';
+      final middle = '界😀' * 40000;
+      final result = McpResultAdapter.normalize({
+        'content': [
+          image,
+          {'type': 'text', 'text': first},
+          image,
+          image,
+          {'type': 'text', 'text': middle},
+          image,
+          {'type': 'text', 'text': last},
+          image,
+        ],
+      });
+      final json = result.toJson();
+      expect(json['content'], '$first\n$middle\n$last');
+      expect(McpCallResult.fromJson(json).toJson(), json);
+      expect(result.attachments.map((a) => a.textOffset), [
+        0,
+        first.length,
+        first.length,
+        first.length + 1 + middle.length,
+        result.content.length,
+      ]);
+      final preview = McpResultAdapter.limit(result, 1024);
+      expect(preview.textJsonBytes, lessThanOrEqualTo(1024));
+      expect(preview.content, contains('[truncated]'));
+      expect(preview.content, endsWith(last));
+      expect(utf8.decode(utf8.encode(preview.content)), preview.content);
+      expect(preview.attachments.map((a) => a.textOffset), [
+        0,
+        first.length,
+        first.length,
+        preview.content.length - last.length - 1,
+        preview.content.length,
+      ]);
+      final summary = preview.toJson(includeImageData: false);
+      expect(jsonEncode(summary), isNot(contains(image['data'])));
+      expect(summary['attachments'][1]['textOffset'], first.length);
+      expect(
+        McpCallResult.fromJson(preview.toJson()).toJson(),
+        preview.toJson(),
+      );
+    },
+  );
+
+  test(
+    'image-only and failed MCP replies have string content and no fake text',
+    () {
+      final result = McpResultAdapter.normalize({
+        'content': [
+          {
+            'type': 'image',
+            'mimeType': 'image/png',
+            'data': base64Encode(img.encodePng(img.Image(width: 2, height: 2))),
+          },
+        ],
+      });
+      final payload = result.toJson();
+      expect(payload['content'], '');
+      expect(payload['attachments'].single['type'], 'image');
+      expect(McpCallResult.fromJson(payload).toJson(), payload);
+      final failure = McpCallResult(
+        executionState: McpExecutionState.unknown,
+        errorCode: 'transport_error',
+        error: 'disconnected',
+        recovery: 'Check before retrying.',
+        cancelled: true,
+      ).toJson();
+      expect(failure['content'], '');
+      expect(failure['ok'], false);
+      expect(McpCallResult.fromJson(failure).toJson(), failure);
     },
   );
 
@@ -356,10 +442,10 @@ void main() {
       ],
     });
     expect(result.ok, true);
-    expect(result.content.whereType<sdk.ImageContent>(), isEmpty);
-    expect(result.text.first, 'screenshot attempt');
-    expect(result.text.last, contains('invalid base64'));
-    expect(result.text.last, contains('unsupported image MIME type'));
-    expect(result.text.last, contains('unreadable image'));
+    expect(result.attachments, isEmpty);
+    expect(result.content, startsWith('screenshot attempt\n'));
+    expect(result.content, contains('invalid base64'));
+    expect(result.content, contains('unsupported image MIME type'));
+    expect(result.content, contains('unreadable image'));
   });
 }

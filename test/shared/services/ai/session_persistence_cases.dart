@@ -857,7 +857,7 @@ void main() {
             startsWith('${files.sessionPath(fork)}/'),
           );
           expect(
-            result['content'].single['snapshot_path'],
+            result['attachments'].single['snapshot_path'],
             result['snapshot_path'],
           );
         }

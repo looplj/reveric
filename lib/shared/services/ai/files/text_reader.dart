@@ -130,7 +130,7 @@ Future<Map<String, dynamic>> readTextPage(
   var line = 0;
   var position = 0;
   Map<String, dynamic> result(bool more, {bool partial = false}) => {
-    'text': output.toString(),
+    'content': output.toString(),
     'has_more': more,
     'truncated': more,
     'next_offset': line,
@@ -381,8 +381,8 @@ Future<Map<String, dynamic>> grepTextFile(
   }
 
   return {
-    'text': textLines.join('\n'),
-    'matches': matches,
+    'content': textLines.join('\n'),
+    'entries': matches,
     'matched_count': matches.length,
     'has_more': hasMore,
     'truncated': hasMore,

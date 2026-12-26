@@ -5,29 +5,33 @@
 
 import 'dart:convert';
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
+import '../../utils/utf16_safe_text.dart';
 
 enum McpExecutionState { not_started, succeeded, failed, unknown }
+
+/// textOffset 是图片前已有正文的 UTF-16 长度，与 Dart 和 JavaScript 的字符串下标一致。
+typedef McpImageAttachment = ({int textOffset, sdk.ImageContent image});
 
 class McpCallResult {
   McpCallResult({
     required this.executionState,
-    List<sdk.Content> content = const [],
+    this.content = '',
+    List<McpImageAttachment> attachments = const [],
     this.structuredContent,
     this.errorCode,
     this.error,
     this.recovery,
     this.cancelled = false,
     this.rejected = false,
-  }) : content = List.unmodifiable(content) {
+  }) : attachments = List.unmodifiable(attachments) {
     if (executionState != McpExecutionState.succeeded &&
         (errorCode == null || error == null)) {
       throw ArgumentError('Unsuccessful MCP results require diagnostics');
     }
   }
   final McpExecutionState executionState;
-  final List<sdk.Content> content;
-  List<String> get text =>
-      content.whereType<sdk.TextContent>().map((item) => item.text).toList();
+  final String content;
+  final List<McpImageAttachment> attachments;
   final Map<String, dynamic>? structuredContent;
   final String? errorCode;
   final String? error;
@@ -45,28 +49,18 @@ class McpCallResult {
         'type': 'string',
         'enum': McpExecutionState.values.map((state) => state.name).toList(),
       },
-      'content': {
+      'content': {'type': 'string'},
+      'attachments': {
         'type': 'array',
         'items': {
-          'oneOf': [
-            {
-              'type': 'object',
-              'properties': {
-                'type': {'const': 'text'},
-                'text': {'type': 'string'},
-              },
-              'required': ['type', 'text'],
-            },
-            {
-              'type': 'object',
-              'properties': {
-                'type': {'const': 'image'},
-                'mimeType': {'type': 'string'},
-                'data': {'type': 'string'},
-              },
-              'required': ['type', 'mimeType', 'data'],
-            },
-          ],
+          'type': 'object',
+          'properties': {
+            'type': {'const': 'image'},
+            'mimeType': {'type': 'string'},
+            'data': {'type': 'string'},
+            'textOffset': {'type': 'integer', 'minimum': 0},
+          },
+          'required': ['type', 'mimeType', 'data'],
         },
       },
       'structuredContent': _nestSchema(structuredSchema ?? {'type': 'object'}),
@@ -85,17 +79,17 @@ class McpCallResult {
   Map<String, dynamic> toJson({bool includeImageData = true}) => {
     'ok': ok,
     'executionState': executionState.name,
-    'content': [
-      for (final item in content)
-        if (item is sdk.ImageContent)
+    'content': content,
+    if (attachments.isNotEmpty)
+      'attachments': [
+        for (final (:image, :textOffset) in attachments)
           {
             'type': 'image',
-            'mimeType': item.mimeType,
-            if (includeImageData) 'data': item.data,
-          }
-        else
-          item.toJson(),
-    ],
+            'mimeType': image.mimeType,
+            if (textOffset != content.length) 'textOffset': textOffset,
+            if (includeImageData) 'data': image.data,
+          },
+      ],
     if (structuredContent != null) 'structuredContent': structuredContent,
     if (!ok) 'error_code': errorCode,
     if (!ok) 'error': error,
@@ -103,20 +97,45 @@ class McpCallResult {
     if (cancelled) 'cancelled': true,
     if (rejected) 'rejected': true,
   };
-  factory McpCallResult.fromJson(Map<String, dynamic> json) => McpCallResult(
-    executionState: McpExecutionState.values.byName(
-      json['executionState'] as String,
-    ),
-    content: (json['content'] as List)
-        .map((item) => sdk.Content.fromJson(item as Map<String, dynamic>))
-        .toList(),
-    structuredContent: json['structuredContent'] as Map<String, dynamic>?,
-    errorCode: json['error_code'] as String?,
-    error: json['error'] as String?,
-    recovery: json['recovery'] as String?,
-    cancelled: json['cancelled'] == true,
-    rejected: json['rejected'] == true,
-  );
+  factory McpCallResult.fromJson(Map<String, dynamic> json) {
+    final content = json['content'] as String;
+    final attachments = <McpImageAttachment>[];
+    for (final item in json['attachments'] as List? ?? const []) {
+      if (item case {
+        'type': 'image',
+        'data': final String data,
+        'mimeType': final String mimeType,
+      }) {
+        final offset = item['textOffset'] as int? ?? content.length;
+        if (offset < 0 ||
+            offset > content.length ||
+            splitsSurrogatePair(content, offset) ||
+            (attachments.isNotEmpty && offset < attachments.last.textOffset)) {
+          throw const FormatException('Invalid MCP image position');
+        }
+        attachments.add((
+          textOffset: offset,
+          image: sdk.ImageContent(data: data, mimeType: mimeType),
+        ));
+      } else {
+        throw const FormatException('Invalid MCP image attachment');
+      }
+    }
+    return McpCallResult(
+      executionState: McpExecutionState.values.byName(
+        json['executionState'] as String,
+      ),
+      content: content,
+      attachments: attachments,
+      structuredContent: json['structuredContent'] as Map<String, dynamic>?,
+      errorCode: json['error_code'] as String?,
+      error: json['error'] as String?,
+      recovery: json['recovery'] as String?,
+      cancelled: json['cancelled'] == true,
+      rejected: json['rejected'] == true,
+    );
+  }
+
   int get jsonBytes => utf8.encode(jsonEncode(toJson())).length;
   int get textJsonBytes =>
       utf8.encode(jsonEncode(toJson(includeImageData: false))).length;

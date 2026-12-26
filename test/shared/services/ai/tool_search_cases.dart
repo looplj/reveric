@@ -244,12 +244,19 @@ void main() {
         ],
       );
       final handler = McpRunCommandHandler(catalog);
+      final servers = await handler.execute('list', {}, null);
+      expect(servers['ok'], true);
+      expect(servers['entries'].single['name'], 'notes');
+      expect(servers, isNot(contains('servers')));
+      final tools = await handler.execute('list', {'server': 'notes'}, null);
+      expect(tools['entries'].single['name'], 'mcp__notes__read_notes');
+      expect(tools, isNot(contains('tools')));
       final result = await handler.execute('search', {
         'query': 'read-notes',
         'limit': 1,
       }, null);
       expect(
-        (result['tools'] as List).single['name'],
+        (result['entries'] as List).single['name'],
         'mcp__notes__read_notes',
       );
       expect(result['exit_code'], 0);

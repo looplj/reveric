@@ -328,14 +328,17 @@ void main() {
         ...options,
         'object_id': rest['entries'].last['id'],
       });
-      expect(detail['data'], whole['objects'].last);
+      for (final entry in (whole['objects'].last as Map).entries) {
+        expect(detail[entry.key], entry.value);
+      }
+      expect(detail, isNot(contains('data')));
       expect(detail['staging_id'], id);
       expect(detail['version'], summary['version']);
       final world = await director('read-object', {
         'id': id,
         'collection': 'world',
       });
-      expect(world, containsPair('data', isNull));
+      expect(world, containsPair('value', isNull));
       expect(world['ok'], true);
       for (final collection in ['light', 'lighting']) {
         final light = await director('read-object', {
@@ -343,7 +346,7 @@ void main() {
           'collection': collection,
         });
         ok(light);
-        expect(light['data'], whole['lighting']);
+        expect(light['value'], whole['lighting']);
       }
     },
   );
@@ -373,8 +376,8 @@ void main() {
       objectId: page['entries'].single['id'],
     );
     ok(camera);
-    expect(camera['data']['id'], created['default_camera_id']);
-    expect(camera['data']['position'], hasLength(3));
+    expect(camera['id'], created['default_camera_id']);
+    expect(camera['position'], hasLength(3));
   });
 
   test(
@@ -533,7 +536,7 @@ void main() {
         'staging_id': id,
         'collection': 'world',
       });
-      expect(environment['data'], editedDoc['world']);
+      expect(environment['value'], editedDoc['world']);
       expect(editedDoc['world']['items'].first['visible'], false);
       expect(editedDoc['world']['items'].skip(1), items.skip(1));
       final bad = await apply([
@@ -607,7 +610,7 @@ void main() {
         'object_id': actor,
       });
       ok(object);
-      expect(object['object_id'], actor);
+      expect(object['id'], actor);
       expect(object['staging_id'], id);
       final performed = await director('apply', {
         'id': id,
@@ -656,8 +659,8 @@ void main() {
         name: 'Run',
         input: {'command': 'help', 'subcommand': 'stagings'},
       );
-      expect(help['output'], contains('导演台'));
-      expect(help['output'], isNot(contains('stagings_id')));
+      expect(help['content'], contains('导演台'));
+      expect(help['content'], isNot(contains('stagings_id')));
     },
   );
 
@@ -718,8 +721,8 @@ void main() {
         name: 'Run',
         input: {'command': 'help', 'subcommand': 'stagings'},
       );
-      expect(help['output'], contains('导演台'));
-      expect(help['output'], isNot(contains('stagings apply:')));
+      expect(help['content'], contains('导演台'));
+      expect(help['content'], isNot(contains('stagings apply:')));
       final oldCommand = await tools.executeTool(
         name: 'Run',
         input: {'command': 'director', 'subcommand': 'list'},
@@ -1370,7 +1373,7 @@ void main() {
         'object_id': id,
       });
       ok(current);
-      expect(current['data']['position'], [2, 0, 0]);
+      expect(current['position'], [2, 0, 0]);
       expect((await director('read', {'staging_id': base}))['version'], 3);
       final track = await applyEdit(base, 'tracks', 'create', {
         'data': {
@@ -1407,7 +1410,7 @@ void main() {
           'staging_id': base,
           'collection': 'tracks',
           'object_id': trackId,
-        }))['data']['keys'],
+        }))['keys'],
         hasLength(3),
       );
       final summary = await director('read', {'id': base});
@@ -1424,7 +1427,7 @@ void main() {
         'frame': 60,
       };
       final key = await director('read-object', keyOptions);
-      expect(key['data']['value'], [3, 0, 0]);
+      expect(key['value'], [3, 0, 0]);
       expect(key['frame'], 60);
       ok(
         await applyEdit(base, 'tracks', 'remove', {'id': trackId, 'frame': 60}),
@@ -1438,7 +1441,7 @@ void main() {
           'staging_id': base,
           'collection': 'tracks',
           'object_id': trackId,
-        }))['data']['keys'],
+        }))['keys'],
         hasLength(2),
       );
       final badRef = await applyEdit(base, 'tracks', 'create', {
@@ -1512,8 +1515,8 @@ void main() {
       'collection': 'cameras',
       'object_id': cameraId,
     });
-    expect(read['data']['id'], cameraId);
-    expect(read['data']['name'], 'Updated camera');
+    expect(read['id'], cameraId);
+    expect(read['name'], 'Updated camera');
     final missing = await applyEdit(base, 'cameras', 'write', {
       'data': {...camera, 'id': '33333333-3333-4333-8333-000000000001'},
     });
@@ -1979,8 +1982,9 @@ void main() {
       );
       final presets = await director('presets', {});
       ok(presets);
-      expect(presets['poses'], [
-        for (final id in poseIds) {'id': id},
+      final entries = presets['entries'] as List;
+      expect(entries.where((item) => item['catalog'] == 'poses'), [
+        for (final id in poseIds) {'catalog': 'poses', 'id': id},
       ]);
       final selected = await director('presets', {
         'catalog': 'poses',
@@ -1988,16 +1992,19 @@ void main() {
       });
       ok(selected);
       expect(selected.containsKey('props'), isFalse);
-      expect(selected['poses'], hasLength(1));
-      expect(selected['poses'][0]['id'], 'squat');
-      final variants = selected['poses'][0]['variants'] as List;
+      expect(selected['entries'], hasLength(1));
+      expect(selected['entries'][0]['id'], 'squat');
+      final variants = selected['entries'][0]['variants'] as List;
       for (final geometry in actorGeometries) {
         expect(
           variants.singleWhere((v) => v['geometry_key'] == geometry)['pose'],
           posePreset('squat', geometry).toJson(),
         );
       }
-      expect((presets['moves'] as List).map((m) => m['id']), moveKinds);
+      expect(
+        entries.where((item) => item['catalog'] == 'moves').map((m) => m['id']),
+        moveKinds,
+      );
       expect(schema.containsKey('action_clips'), isFalse);
       expect(presets.containsKey('actions'), isFalse);
       expect(presets.containsKey('view'), isFalse);
@@ -2017,7 +2024,7 @@ void main() {
         'query': '听风客栈·前堂',
       });
       ok(result);
-      final hall = jsonDecode(jsonEncode(result))['locations'].single;
+      final hall = jsonDecode(jsonEncode(result))['entries'].single;
       expect(hall['id'], 'inn_hall');
       expect(hall['name'], '听风客栈·前堂');
       expect(hall['description'], contains('掌柜'));
@@ -2030,14 +2037,14 @@ void main() {
         'query': '大堂 楼梯口 文戏',
       });
       ok(byCue);
-      expect(byCue['locations'].single, hall);
+      expect(byCue['entries'].single, hall);
       final byId = await director('presets', {
         'catalog': 'locations',
         'ids': ['inn_room', hall['id']],
       });
       ok(byId);
-      expect(byId['locations'].first['name'], '听风客栈·上房');
-      expect(byId['locations'].last['preserves_environment'], isFalse);
+      expect(byId['entries'].first['name'], '听风客栈·上房');
+      expect(byId['entries'].last['preserves_environment'], isFalse);
       final created = await director('create', {'title': hall['name']});
       ok(created);
       final staged = await director('apply', {
@@ -2065,10 +2072,10 @@ void main() {
         'query': '梯形板',
       });
       ok(assets);
-      final plate = assets['assets'].single;
+      final plate = assets['entries'].single;
       final catalog = await director('presets', {'catalog': 'attachments'});
       ok(catalog);
-      final wings = (catalog['attachments'] as List)
+      final wings = (catalog['entries'] as List)
           .where((item) => (item['id'] as String).endsWith('_wing'))
           .toList();
       expect(
@@ -2142,14 +2149,14 @@ void main() {
       'limit': 1,
     });
     ok(props);
-    final inn = jsonDecode(jsonEncode(props))['assets'].single;
+    final inn = jsonDecode(jsonEncode(props))['entries'].single;
     final scenery = await director('presets', {
       'catalog': 'assets',
       'group': 'world',
       'query': '道路',
     });
     ok(scenery);
-    final road = scenery['assets'].single;
+    final road = scenery['entries'].single;
     final created = await director('create', {'title': 'Street'});
     ok(created);
     final staged = await director('apply', {
@@ -2244,14 +2251,14 @@ void main() {
       });
       ok(result);
       expect(jsonEncode(result), isNot(contains(previewDirectory.path)));
-      final id = result['assets'].single['id'];
+      final id = result['entries'].single['id'];
       expect(id, 'prop.local.$digest.v1');
       final detail = await director('presets', {
         'catalog': 'assets',
         'ids': [id],
       });
       ok(detail);
-      final item = detail['assets'].single;
+      final item = detail['entries'].single;
       expect(item['group'], 'local');
       expect(item['geometry_key'], id);
       expect(item['local_size_m'], [1, 2, .5]);
@@ -2433,7 +2440,7 @@ void main() {
       }
       final filtered = await director('presets', {'catalog': 'cameras'});
       ok(filtered);
-      expect(filtered['cameras'], [
+      expect(filtered['entries'], [
         for (final id in cameraPresets) {'id': id},
       ]);
       expect(filtered.containsKey('props'), isFalse);
@@ -2827,9 +2834,9 @@ void main() {
       expect(unknown['error_code'], 'not_found');
       expect(unknown['error'], contains('Run stagings list'));
       final unknownAction = await director('not-a-staging-action', {});
-      expect(unknownAction['output'], contains('unknown stagings command'));
-      expect(unknownAction['output'], contains('导演台'));
-      expect(unknownAction['output'], isNot(contains('画布作品工具')));
+      expect(unknownAction['content'], contains('unknown stagings command'));
+      expect(unknownAction['content'], contains('导演台'));
+      expect(unknownAction['content'], isNot(contains('画布作品工具')));
       expect((await stagingService.require(stagingId)).version, before.version);
     },
   );

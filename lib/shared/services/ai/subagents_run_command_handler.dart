@@ -63,7 +63,7 @@ class SubagentsRunCommandHandler {
     if (agent == null || _isBuiltin(agent)) {
       return _failure('subagent not found: $id', code: ToolErrorCode.not_found);
     }
-    return {'ok': true, 'subagent': _agentJson(agent, detail: true)};
+    return {'ok': true, ..._agentJson(agent, detail: true)};
   }
 
   Future<Map<String, dynamic>> _create(Map<String, dynamic> command) async {
@@ -115,7 +115,7 @@ class SubagentsRunCommandHandler {
       final agent = await container
           .read(globalSubAgentsProvider.notifier)
           .createSubAgent(draft);
-      return {'ok': true, 'subagent': _agentJson(agent)};
+      return {'ok': true, ..._agentJson(agent)};
     } on SubAgentNameConflictException catch (error) {
       return _duplicateSlug(error.name);
     } catch (error, stackTrace) {
@@ -204,7 +204,7 @@ class SubagentsRunCommandHandler {
       await container
           .read(globalSubAgentsProvider.notifier)
           .updateSubAgent(updated);
-      return {'ok': true, 'subagent': _agentJson(updated)};
+      return {'ok': true, ..._agentJson(updated)};
     } on SubAgentNameConflictException catch (error) {
       return _duplicateSlug(error.name);
     } catch (error, stackTrace) {

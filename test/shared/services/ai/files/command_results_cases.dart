@@ -50,9 +50,7 @@ void main() {
       final content = await assembleToolResultContent(result, root: root.path);
       expect(content.whereType<ImageBlock>(), hasLength(1));
       expect(
-        jsonDecode(
-          content.whereType<TextBlock>().elementAt(1).text,
-        )['file_path'],
+        jsonDecode(content.whereType<TextBlock>().single.text)['file_path'],
         path,
       );
       final persisted = prepareSpawnAgentRunMessagesForPersistence([
@@ -153,14 +151,16 @@ void main() {
             ...metadata,
             'content_format': 'session_files_v1',
             'files': [metadata],
-            'content': [
-              {'type': 'text', 'text': jsonEncode(metadata)},
-            ],
           },
         }, files);
         expect(result['result']['files'].single, metadata);
         final blocks = await assembleToolResultContent(result, root: root.path);
-        expect(jsonDecode(blocks.whereType<TextBlock>().last.text), metadata);
+        expect(
+          jsonDecode(
+            blocks.whereType<TextBlock>().single.text,
+          )['result']['files'].single,
+          metadata,
+        );
         expect(jsonEncode(result), isNot(contains(files.root)));
       }
     },
@@ -184,14 +184,14 @@ void main() {
         'line': 0,
         'skip': 65536,
       });
-      expect(metadata['text'], prefix);
+      expect(metadata['content'], prefix);
       expect(result['continuation'], cursor);
       await original.writeAsString('${prefix}after edit');
       final next = await reader.read('chat', {
         'path': original.path,
         'continuation': cursor,
       }, MediaCancellation());
-      expect(next['text'], 'after edit');
+      expect(next['content'], 'after edit');
       expect(next['has_more'], isFalse);
     },
   );
@@ -244,11 +244,9 @@ void main() {
     ).read('chat', {'path': original.path}, MediaCancellation());
     final result = commandFileResult(stored, files);
     final content = await assembleToolResultContent(result, root: root.path);
-    final metadata = jsonDecode(
-      content.whereType<TextBlock>().elementAt(1).text,
-    );
+    final metadata = jsonDecode(content.whereType<TextBlock>().single.text);
     expect(metadata['file_path'], result['file_path']);
-    expect(metadata['text'], stored['text']);
+    expect(metadata['content'], stored['content']);
     expect(jsonEncode(result), contains(text));
   });
 }

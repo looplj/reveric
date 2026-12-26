@@ -239,7 +239,7 @@ void main() {
 
   test('help and error hints expose only permitted actions in scripts', () async {
     for (final alias in ['help', '--help']) {
-      final help = (await run({'command': alias}))['output'] as String;
+      final help = (await run({'command': alias}))['content'] as String;
       for (final forbidden in [
         'account:',
         'notify:',
@@ -272,14 +272,11 @@ void main() {
         'notify',
       ]) {
         final text =
-            (await run({'command': alias, 'subcommand': group}))['output']
+            (await run({'command': alias, 'subcommand': group}))['content']
                 as String;
         final reversed = await run({'command': group, 'subcommand': 'help'});
         expect(reversed['ok'], isTrue, reason: group);
-        expect(
-          (reversed['output'] as String).split('\n[exit:').first,
-          text.split('\n[exit:').first,
-        );
+        expect(reversed['content'], text);
         expect(text, isNot(contains('view-image')));
         expect(text, isNot(contains('visualize_audio')));
         expect(text, isNot(contains('listen_audio')));
@@ -288,7 +285,7 @@ void main() {
       }
     }
     final help =
-        (await run({'command': 'help'}, direct: true))['output'] as String;
+        (await run({'command': 'help'}, direct: true))['content'] as String;
     expect(help, isNot(contains('account')));
     final schema = tools
         .allToolDefs()
@@ -317,7 +314,7 @@ void main() {
           'command': 'agent-rules',
           'subcommand': 'list',
         });
-        expect((listed['rules'] as List).single['name'], 'Rule');
+        expect((listed['entries'] as List).single['name'], 'Rule');
         expect(
           (await run({
             'command': 'notify',

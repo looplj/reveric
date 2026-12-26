@@ -108,13 +108,13 @@ void main() {
       name: 'Run',
       input: {'command': 'help'},
     );
-    expect(help['output'], contains('\n  styles '));
+    expect(help['content'], contains('\n  styles '));
     final detailHelp = await tools.executeTool(
       name: 'Run',
       input: {'command': 'help', 'subcommand': 'styles'},
     );
-    expect(detailHelp['output'], contains('剧本工具使用规范'));
-    expect(detailHelp['output'], isNot(contains('styles list:')));
+    expect(detailHelp['content'], contains('剧本工具使用规范'));
+    expect(detailHelp['content'], isNot(contains('styles list:')));
     final result = await run('list');
     final entries = (result['entries'] as List).cast<Map>();
     expect(entries.any((row) => row['id'] == 'preset:pixel-art'), isTrue);

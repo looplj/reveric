@@ -94,7 +94,7 @@ void main() {
       final result = commandFileResult({
         'ok': true,
         'content_format': 'session_files_v1',
-        'content': [
+        'attachments': [
           {
             'type': 'audio',
             'file_path': block.path,

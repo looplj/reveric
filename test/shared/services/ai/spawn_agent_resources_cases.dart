@@ -175,7 +175,7 @@ void main() {
       },
     );
     expect(unavailable['ok'], isFalse);
-    expect(unavailable['output'], contains('unknown command: styles'));
+    expect(unavailable['content'], contains('unknown command: styles'));
   });
 
   test(

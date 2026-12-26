@@ -427,22 +427,19 @@ void main() {
         'audios:',
         'videos:',
       ]) {
-        expect(help['output'], contains(action));
+        expect(help['content'], contains(action));
       }
       final fileHelp = await client.call('Run', {
         'command': 'help',
         'subcommand': 'files',
       });
-      expect(fileHelp['output'], isNot(contains('view-image')));
+      expect(fileHelp['content'], isNot(contains('view-image')));
       final reversed = await client.call('Run', {
         'command': 'files',
         'subcommand': 'help',
       });
       expect(reversed['ok'], isTrue);
-      expect(
-        (reversed['output'] as String).split('\n[exit:').first,
-        (fileHelp['output'] as String).split('\n[exit:').first,
-      );
+      expect(reversed['content'], fileHelp['content']);
       for (final (command, action) in [
         ('images', 'view'),
         ('audios', 'listen'),
@@ -452,7 +449,7 @@ void main() {
           'command': 'help',
           'subcommand': command,
         });
-        expect(details['output'], contains(action));
+        expect(details['content'], contains(action));
         final missing = await client.call('Run', {
           'command': command,
           'subcommand': action,
@@ -473,9 +470,9 @@ void main() {
         }, isError: true);
         expect(denied['error_code'], 'permission_denied');
       }
-      expect(fileHelp['output'], isNot(contains('remove')));
+      expect(fileHelp['content'], isNot(contains('remove')));
       for (final command in ['notify', 'mcp', 'debug']) {
-        expect(help['output'], isNot(contains('  $command:')));
+        expect(help['content'], isNot(contains('  $command:')));
         final denied = await client.call('Run', {
           'command': command,
         }, isError: true);
@@ -519,9 +516,9 @@ void main() {
           });
       final created = await rules(a, 'create');
       expect(created['id'], isNotEmpty);
-      expect((await rules(b, 'list'))['rules'], isEmpty);
+      expect((await rules(b, 'list'))['entries'], isEmpty);
       expect(
-        (await rules(a, 'list'))['rules'],
+        (await rules(a, 'list'))['entries'],
         contains(containsPair('id', created['id'])),
       );
       final assets = await client.call('Run', {
@@ -584,7 +581,7 @@ void main() {
         'Run',
         args('read-text', outside.absolute.path),
       );
-      expect(read['result']['text'], contains('private'));
+      expect(read['result']['content'], contains('private'));
       final listing = await client.call(
         'Run',
         args('list', '${temporary.absolute.path}/*.txt'),
@@ -617,7 +614,7 @@ void main() {
       final payload = {
         'ok': true,
         'content_format': 'session_files_v1',
-        'content': [
+        'attachments': [
           {'type': 'audio', 'file_path': '/untrusted/path'},
         ],
       };
@@ -1070,7 +1067,7 @@ void main() {
     final cameras = await readStage('read-collection', 'cameras');
     expect(cameras['entries'], overview['cameras']);
     final light = await readStage('read-object', 'light');
-    expect(light['data'], contains('ambient_intensity'));
+    expect(light['value'], contains('ambient_intensity'));
 
     final contentPath = '$nodesPath/$textId/content';
     await connection.call('Edit', {

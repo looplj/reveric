@@ -909,7 +909,7 @@ mixin _AiToolManagerRunMixin
       'ok': true,
       'command': 'debug log',
       'file': p.basename(path),
-      'output': page.output,
+      'content': page.output,
       'has_more': page.hasMore,
       'truncated': page.truncated,
       'total_lines': page.totalLines,
@@ -2338,13 +2338,8 @@ mixin _AiToolManagerRunMixin
     );
     return {
       ...result,
-      ..._runTextResult(
-        stdout: result['output'] as String? ?? result['error'] as String? ?? '',
-        exitCode: result['ok'] == true ? 0 : 1,
-        startedAt: startedAt,
-        error: result['error'] as String?,
-        errorCode: result['error_code'] as String?,
-      ),
+      'exit_code': result['ok'] == true ? 0 : 1,
+      'duration_ms': DateTime.now().difference(startedAt).inMilliseconds,
     };
   }
 }
@@ -2357,10 +2352,9 @@ Map<String, dynamic> _runTextResult({
   String? errorCode,
 }) {
   final elapsedMs = DateTime.now().difference(startedAt).inMilliseconds;
-  final output = '$stdout\n[exit:$exitCode | ${elapsedMs}ms]';
   final result = <String, dynamic>{
     'ok': exitCode == 0,
-    'output': output,
+    'content': stdout,
     'exit_code': exitCode,
     'duration_ms': elapsedMs,
   };
@@ -2888,7 +2882,7 @@ order: asc/desc (read defaults asc, search desc). list uses updated_at/id descen
 limit: distinct messages or sessions, default 20, range 1..100.
 max_chars: total text Unicode code points, default 12000, range 1000..20000.
 Results contain true message/block IDs, stable part_index, text_offset, and truncated flags.
-Read data.items; output only reports counts. Work search adds session_id/session_title/session_mode.
+Read entries; pagination uses has_more and next_cursor. Work search adds session_id/session_title/session_mode.
 Continue with next_cursor and unchanged options; only limit/max_chars may change.
 A cursor whose target disappeared is invalid: restart the query. No snapshot or retention is created.
 Examples:

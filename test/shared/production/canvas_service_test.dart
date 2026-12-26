@@ -2554,9 +2554,9 @@ void main() {
         assetHelp.toString(),
         contains('assets certify: id and provider_id required'),
       );
-      expect(assetHelp['output'], isNot(contains('view-image')));
+      expect(assetHelp['content'], isNot(contains('view-image')));
       expect(
-        assetHelp['output'],
+        assetHelp['content'],
         contains('assets resolve-path: asset_id required'),
       );
       TestWidgetsFlutterBinding.ensureInitialized();
@@ -2597,7 +2597,7 @@ void main() {
       expect(view['source_file_path'], 'tool-image.png');
       expect(view['file_path'], startsWith('sessions/test/'));
       expect(
-        (view['content'] as List).map((item) => (item as Map)['type']),
+        (view['attachments'] as List).map((item) => (item as Map)['type']),
         contains('image'),
       );
       expect(

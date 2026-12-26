@@ -5,6 +5,7 @@
 //   lib/shared/services/ai/tools_run.dart
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
 import '../../../agent/agent_tool_dispatcher.dart';
+import '../../../models/mcp/call_result.dart';
 import '../../mcp/tool_dispatcher.dart';
 import '../../mcp/runtime.dart';
 import '../../mcp/result_adapter.dart';
@@ -34,9 +35,10 @@ class McpRunCommandHandler {
     ToolExecutionContext? context,
   ) async {
     final watch = Stopwatch()..start();
-    // call 与直接调用共享 MCP 结果结构，目录操作使用发现接口字段。
+    // 保留 MCP 调用的执行状态，目录操作使用内置列表契约。
     final stateKey = action == 'call' ? 'executionState' : 'execution_state';
     Map<String, dynamic> payload;
+    var dispatched = false;
     try {
       String requiredString(String field) {
         final value = options[field];
@@ -54,6 +56,9 @@ class McpRunCommandHandler {
                   cursor: options['cursor'] as String?,
                 )
               : catalog.listMcpServers(cursor: options['cursor'] as String?);
+          payload['entries'] = payload.remove(
+            options.containsKey('server') ? 'tools' : 'servers',
+          );
         case 'search':
           payload = await catalog.searchTool(
             requiredString('query'),
@@ -63,6 +68,7 @@ class McpRunCommandHandler {
                 : null,
             limit: options['limit'] as int? ?? 8,
           );
+          payload['entries'] = payload.remove('tools');
         case 'describe':
           payload = await catalog.describeTool(requiredString('name'));
           if (payload['source'] != 'mcp') {
@@ -79,6 +85,7 @@ class McpRunCommandHandler {
             cancellation.abort,
           );
           try {
+            dispatched = true;
             final result =
                 await McpToolDispatcher(
                   catalog.runtime,
@@ -89,14 +96,10 @@ class McpRunCommandHandler {
                   signal: cancellation.signal,
                   onProgress: context?.lifecycleObserver?.onProgress,
                 );
-            payload =
-                (context?.parentToolCallId != null
-                        ? result
-                        : McpResultAdapter.limit(
-                            result,
-                            McpResultAdapter.modelBudget - 256,
-                          ))
-                    .toJson();
+            payload = McpResultAdapter.toolPayload(
+              result,
+              nested: context?.parentToolCallId != null,
+            );
           } finally {
             unlink?.call();
             cancellation.abort();
@@ -105,17 +108,28 @@ class McpRunCommandHandler {
           throw ArgumentError('Unknown MCP action; use Run help mcp');
       }
     } catch (error) {
-      payload = {
-        'ok': false,
-        'error_code': error is McpSessionFailure
-            ? error.code
-            : 'mcp_discovery_error',
-        if (error is McpSessionFailure) stateKey: 'not_started',
-        'error': error.toString(),
-      };
+      if (action == 'call') {
+        payload = McpCallResult(
+          executionState: dispatched
+              ? McpExecutionState.unknown
+              : McpExecutionState.not_started,
+          errorCode: dispatched ? 'internal' : 'mcp_invalid_arguments',
+          error: error.toString(),
+        ).toJson();
+      } else {
+        payload = {
+          'ok': false,
+          'error_code': error is McpSessionFailure
+              ? error.code
+              : 'mcp_discovery_error',
+          if (error is McpSessionFailure) stateKey: 'not_started',
+          'error': error.toString(),
+        };
+      }
     }
     final tool = catalog.runtime.knownTools[options['name']];
     return prepareToolResult({
+      'ok': payload['ok'] != false,
       ...payload,
       '_metadata': {
         'tool_source': 'mcp',

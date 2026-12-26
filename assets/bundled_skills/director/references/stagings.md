@@ -43,13 +43,13 @@
 
 - 先用 `read`。摘要含 `id/title/version`、`document_id`、默认机位、帧率、时长、输出设置、`has_world` 和 `collection_counts`。六个同名数组各列前 50 项，包含人物和道具的名称、类型和可选的 `set_dressing` 标记、机位名称、轨道目标和属性及关键帧数、路径和运镜的时间范围、切镜帧号与字幕。只有 `view=full` 会返回完整 `document`。
 - `read-collection` 的 `collection` 取 `objects`、`cameras`、`tracks`、`motion_paths`、`camera_moves` 或 `camera_cuts`。`entries` 每项直接是资源摘要或完整资源，`view=full` 也按页返回。默认 `offset=0`、`limit=50`，每页最多 200 项。查看 `total`，若 `has_more=true`，沿用相同条件并将 `next_offset` 传给下一次的 `offset`。跨页时核对 `version`，版本变化后重新读取。
-- `read-object` 将完整单项放在 `data`。查轨道上的某个关键帧时用 `collection=tracks`、轨道的 `object_id` 和整数 `frame`。只返回该帧已有的关键帧，查询插值状态用 `sample`。
-- 查完整布景用 `collection=world`，尚无环境时 `data` 为 null。查灯光用 `collection=lighting`（也接受 `light`）。这两项都省略 `object_id` 和 `frame`。
+- `read-object` 直接返回单项字段，资源标识取 `id`。查轨道上的某个关键帧时用 `collection=tracks`、轨道的 `object_id` 和整数 `frame`。只返回该帧已有的关键帧，查询插值状态用 `sample`。
+- 查完整布景用 `collection=world`，尚无环境时 `value` 为 null。查灯光用 `collection=lighting`（也接受 `light`）。这两项从 `value` 读取，都省略 `object_id` 和 `frame`。
 - `frames` 同步返回带帧号的图片拼图，不保存到素材或画布。
 
 编辑完整文档或需要核对字段时查询 `schema`，了解文档、姿态、属性、路径、机位目标、运镜与切镜的字段、类型、单位、范围和控制规则。选景直接查 `presets`，无需先读取完整 `schema`。
 
-`presets` 默认只返回道具、姿势、机位和运镜的 ID 目录。传 `catalog=props|poses|cameras|moves` 只查询该类，再传非空 `ids` 数组获取指定条目的详情。`ids` 必须配合 `catalog`，未知分类或 ID 会报错。姿势详情的 `variants` 数组同时返回各人物模型的 `geometry_key` 和完整 `pose`，查询不传模型参数。机位详情仍只有 ID。
+`presets` 从 `entries` 取列表，默认每项含分类 `catalog` 和 `id`。传 `catalog=props|poses|cameras|moves` 只查询该类，再传非空 `ids` 数组获取指定条目的详情。`ids` 必须配合 `catalog`，未知分类或 ID 会报错。姿势详情的 `variants` 数组同时返回各人物模型的 `geometry_key` 和完整 `pose`，查询不传模型参数。机位详情仍只有 ID。
 
 `create` 新建独立工程，不传 `staging_id`，省略 `document` 时从空白工程开始。`create`、`duplicate`、`write`、`restore` 成功后返回 `id/title/version`、`document_id` 和 `default_camera_id`。后续操作用返回的 `id` 作为 `staging_id`。复制后通过摘要或集合页获取新的内部资源 ID。`create` 与 `duplicate` 只保存独立导演文档，不会自动放到画布上；需要放上画布（或随后执行 `render`/`export`）时，按当前作品的制作画布附件创建 `type=staging`、`ref_type=staging`、`ref_id={staging_id}` 节点，挂载后再调用 `preview` 刷新卡片预览。
 

@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:image/image.dart' as img;
 import '../../../agent/message.dart';
 import '../../../agent/tool_result.dart';
+import '../../../models/mcp/call_result.dart';
 import '../../../utils/storage_paths.dart';
 import 'session_files.dart';
 
@@ -61,28 +62,13 @@ Map<String, dynamic> commandFileResult(
   }
 
   final result = item(payload);
-  for (final key in ['content', 'files']) {
+  for (final key in ['attachments', 'files']) {
     if (payload[key] case final List values) {
       result[key] = values.map((value) {
         if (value is! Map<String, dynamic>) {
           return value;
         }
-        final converted = item(value);
-        // FileReader emits one JSON metadata text block alongside its content.
-        // Convert only that envelope, never paths mentioned in file text.
-        if (key == 'content' &&
-            payload['content_format'] == 'session_files_v1' &&
-            payload['kind'] != null &&
-            value['type'] == 'text' &&
-            value['text'] is String) {
-          final metadata = jsonDecode(value['text'] as String);
-          if (metadata is Map<String, dynamic> &&
-              metadata['file_path'] == payload['file_path'] &&
-              metadata['kind'] == payload['kind']) {
-            converted['text'] = jsonEncode(item(metadata));
-          }
-        }
-        return converted;
+        return item(value);
       }).toList();
     }
   }
@@ -93,7 +79,6 @@ Map<String, dynamic> commandFileResult(
 }
 
 /// Only the explicitly versioned file-result contract contains model content.
-/// Other tools may use a field called content with unrelated business meaning.
 Map<String, dynamic>? fileContentPayload(Map<String, dynamic> payload) {
   // A cancel receipt preserves the original result for status reporting.
   // Never reattach its files on delivery or when restoring chat history.
@@ -101,7 +86,7 @@ Map<String, dynamic>? fileContentPayload(Map<String, dynamic> payload) {
     return null;
   }
   if (payload['content_format'] == 'session_files_v1') {
-    return payload;
+    return payload['attachments'] is List ? payload : null;
   }
   final result = payload['result'];
   if (result is Map<String, dynamic>) {
@@ -118,7 +103,7 @@ Iterable<String> resultFilePaths(Map<String, dynamic> payload) sync* {
     if (snapshot is String) {
       yield snapshot;
     }
-    for (final item in payload['content'] as List? ?? const []) {
+    for (final item in payload['attachments'] as List? ?? const []) {
       if (item is Map &&
           (item['type'] == 'image' || item['type'] == 'audio') &&
           (item['snapshot_path'] ?? item['file_path']) is String) {
@@ -202,13 +187,11 @@ Future<List<MessageBlock>> assembleToolResultContent(
   final blocks = <MessageBlock>[TextBlock(jsonEncode(payload))];
   final files = SessionFiles(root: root);
   var total = 0;
-  for (final item in result['content'] as List? ?? const []) {
+  for (final item in result['attachments'] as List) {
     if (item is! Map) {
       continue;
     }
-    if (item['type'] == 'text' && item['text'] is String) {
-      blocks.add(TextBlock(item['text'] as String));
-    } else if (item['type'] == 'audio') {
+    if (item['type'] == 'audio') {
       final path = item['snapshot_path'] ?? item['file_path'];
       try {
         if (path is! String ||
@@ -277,28 +260,21 @@ Future<List<MessageBlock>> assembleToolResultContent(
 }
 
 List<MessageBlock>? _assembleMcpToolResult(Map<String, dynamic> payload) {
-  if (payload['executionState'] is! String || payload['content'] is! List) {
+  if (payload['executionState'] is! String || payload['attachments'] is! List) {
     return null;
   }
-  final images = <ImageBlock>[];
-  final summary = <Object?>[];
-  for (final item in payload['content'] as List) {
-    if (item case {
-      'type': 'image',
-      'mimeType': final String mimeType,
-      'data': final String data,
-    }) {
-      images.add(ImageBlock(data: data, mimeType: mimeType));
-      summary.add({'type': 'image', 'mimeType': mimeType});
-    } else {
-      summary.add(item);
-    }
-  }
-  if (images.isEmpty) {
-    return null;
-  }
-  final modelPayload = {...payload, 'content': summary}..remove('_metadata');
-  return [TextBlock(jsonEncode(modelPayload)), ...images];
+  final result = McpCallResult.fromJson(payload);
+  // 图片单独投递，JSON 留下与正文对应的位置。实时消息与历史回放走同一路径。
+  final modelPayload = {...payload, ...result.toJson(includeImageData: false)}
+    ..remove('_metadata');
+  return [
+    TextBlock(jsonEncode(modelPayload)),
+    for (final attachment in result.attachments)
+      ImageBlock(
+        data: attachment.image.data,
+        mimeType: attachment.image.mimeType,
+      ),
+  ];
 }
 
 Future<Map<String, dynamic>> prepareToolResult(

@@ -349,7 +349,13 @@ Map<String, dynamic> _builtinToolOutputSchema(String name) {
     // Run 的命名空间独立定义业务返回；这里描述共有执行状态和异步回执。
     'Run' => (
       <String, dynamic>{
-        'output': <String, dynamic>{},
+        'entries': _outputMaps,
+        'content': _outputString,
+        'attachments': _outputMaps,
+        'value': <String, dynamic>{},
+        'next_cursor': {
+          'type': ['string', 'null'],
+        },
         'run_id': _outputString,
         'status': _outputString,
         'background': _outputBoolean,

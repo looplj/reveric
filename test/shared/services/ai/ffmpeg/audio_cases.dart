@@ -78,7 +78,7 @@ void main() {
         ]),
       );
       expect(jsonEncode(result), isNot(contains(source.parent.path)));
-      final part = result['content'].single;
+      final part = result['attachments'].single;
       expect(part['duration_ms'], 1000);
       expect(part['mime_type'], 'audio/wav');
       final audio = await files.resolve(part['file_path']);
@@ -104,7 +104,7 @@ void main() {
         samples[2 * i + 1] = -v;
       }
       final result = await run(false);
-      final part = result['content'].single;
+      final part = result['attachments'].single;
       expect(part['mime_type'], 'image/jpeg');
       final file = await files.resolve(part['file_path']);
       final chart = img.decodeJpg(await file.readAsBytes())!;

@@ -247,13 +247,13 @@ void main() {
         name: 'Run',
         input: {'command': 'help'},
       );
-      expect(help['output'], contains('providers'));
+      expect(help['content'], contains('providers'));
       final details = await manager.executeTool(
         name: 'Run',
         input: {'command': 'help', 'subcommand': 'providers'},
       );
-      expect(details['output'], contains('capabilities and defaults'));
-      expect(details['output'], isNot(contains('providers model:')));
+      expect(details['content'], contains('capabilities and defaults'));
+      expect(details['content'], isNot(contains('providers model:')));
       final before = jsonEncode(
         manager.allToolDefs().map((def) => def.inputSchema).toList(),
       );
@@ -298,7 +298,7 @@ void main() {
       name: 'Run',
       input: {'command': 'help'},
     );
-    expect(generalHelp['output'], contains('Available commands:'));
+    expect(generalHelp['content'], contains('Available commands:'));
 
     for (final (options, missing) in <(Map<String, dynamic>, String)>[
       ({'kind': 'video'}, 'provider_id'),
@@ -313,8 +313,8 @@ void main() {
       expect(hint, isA<String>());
       expect(hint, contains('provider_id required'));
       expect(hint, contains('optional kind=chat|image|video|audio|asr'));
-      expect(result['output'], contains(hint));
-      expect(result['output'], isNot(contains('Available commands:')));
+      expect(result['content'], contains(hint));
+      expect(result['content'], isNot(contains('Available commands:')));
 
       // The supplied example must be executable after choosing a listed provider.
       final example = RegExp(
@@ -509,13 +509,13 @@ void main() {
           name: 'Run',
           input: {'command': 'help'},
         );
-        expect(help['output'], contains('\n  providers '));
+        expect(help['content'], contains('\n  providers '));
         final directed = await manager.executeTool(
           name: 'Run',
           input: {'command': 'help', 'subcommand': 'providers'},
         );
         expect(
-          directed['output'],
+          directed['content'],
           contains('optional kind=chat|image|video|audio|asr'),
         );
         expect((await run('list'))['entries'], isNotEmpty);

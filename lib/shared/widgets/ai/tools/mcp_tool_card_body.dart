@@ -24,16 +24,6 @@ class McpToolCardBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final result = block.result;
     final typo = RevericTheme.typographyOf(context);
-    final content = result?['content'];
-    final texts = content is List
-        ? content
-              .whereType<Map>()
-              .where((item) => item['type'] == 'text')
-              .map((item) => item['text'])
-              .whereType<String>()
-              .join('\n')
-        : '';
-    final structured = result?['structuredContent'];
     final progress = result?['mcp_progress'];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,17 +39,7 @@ class McpToolCardBody extends StatelessWidget {
           Text(context.t(LocaleKeys.settingsMcpUnknown), style: typo.ui),
         if (result?['ok'] == false && result?['executionState'] != 'unknown')
           Text(context.t(LocaleKeys.settingsMcpError), style: typo.ui),
-        if (result?['ok'] != false && (texts.isNotEmpty || structured != null))
-          AiToolPreviewBlock(
-            label: context.t(LocaleKeys.toolPreview),
-            text: texts.isNotEmpty ? texts : jsonEncode(structured),
-            maxLines: 8,
-            monospace: texts.isEmpty,
-          ),
-        if (content is List)
-          for (final item in content)
-            if (item case {'type': 'image', 'data': final String data})
-              _imagePreview(context, data),
+        if (result?['executionState'] is String) ..._previews(context, result!),
         if (result != null &&
             !result.containsKey('executionState') &&
             !result.containsKey('mcp_progress') &&
@@ -72,6 +52,45 @@ class McpToolCardBody extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  Iterable<Widget> _previews(
+    BuildContext context,
+    Map<String, dynamic> result,
+  ) sync* {
+    final content = result['content'];
+    final text = result['ok'] != false && content is String ? content : '';
+    final structured = result['structuredContent'];
+    Widget preview(String value, {bool monospace = false}) =>
+        AiToolPreviewBlock(
+          label: context.t(LocaleKeys.toolPreview),
+          text: value,
+          maxLines: 8,
+          monospace: monospace,
+        );
+    if (result['ok'] != false && text.isEmpty && structured != null) {
+      yield preview(jsonEncode(structured), monospace: true);
+    }
+    var start = 0;
+    if (result['attachments'] case final List attachments) {
+      for (final item in attachments) {
+        // Codemode 的子调用预览只保留图片元数据。
+        if (item case {'type': 'image', 'data': final String data}) {
+          final offset = item['textOffset'];
+          final end = offset is int
+              ? offset.clamp(start, text.length)
+              : text.length;
+          if (end > start) {
+            yield preview(text.substring(start, end));
+            start = text.startsWith('\n', end) ? end + 1 : end;
+          }
+          yield _imagePreview(context, data);
+        }
+      }
+    }
+    if (start < text.length) {
+      yield preview(text.substring(start));
+    }
   }
 
   Widget _imagePreview(BuildContext context, String data) {

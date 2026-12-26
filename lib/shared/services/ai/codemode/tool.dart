@@ -44,7 +44,7 @@ const codemodeToolDef = ToolDef(
       '  Glob → matches[]，truncated\n'
       '  Grep → text，truncated\n'
       '  GraphSearch → layers[].relations[]\n'
-      '  Run → 返回值随子命令而定；通过 Run help 查询可在脚本中调用的命令。后台操作返回 run_id，可通过 Run operations 查询、等待或取消。\n'
+      '  Run → 列表取 entries，正文、帮助和日志取 content，单值取 value，详情直接读资源字段；操作回执用 run_id，完成后从 result 取结果。通过 Run help 查询可在脚本中调用的命令。可通过 Run operations 查询、等待或取消。\n'
       '  Create → path，id?\n'
       '  Write → ok；updated?、created?、ignored_fields?。updated=true 表示发生更新，false 或缺省表示未更新。\n'
       '  Edit → edited，match_count\n'

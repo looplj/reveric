@@ -865,10 +865,7 @@ String? _runReferenceTarget(AiToolCallBlock block, ParsedRunCommand parsed) {
   if (parsed.subcommand == 'reference-list') {
     return runSkillNameFromBlock(block, parsed);
   }
-  final reference = block.result?['reference'];
-  final path =
-      (reference is Map ? reference['path']?.toString() : null) ??
-      parsed.option('path');
+  final path = block.result?['path']?.toString() ?? parsed.option('path');
   final newPath = parsed.option('new_path');
   if (parsed.subcommand == 'reference-move' &&
       path != null &&
@@ -1059,7 +1056,7 @@ String? _runRowTarget(BuildContext context, AiToolCallBlock block) {
   if (topLevel == 'agent-rules') {
     final subcommand = parsed?.subcommand;
     if (subcommand == 'list') {
-      final rules = block.result?['rules'];
+      final rules = block.result?['entries'];
       final count = block.result?['count'];
       final resolvedCount = count is int
           ? count
@@ -1188,7 +1185,7 @@ String? _runHeaderSubtitle(
   if (topLevel == 'agent-rules') {
     final subcommand = parsed?.subcommand;
     if (subcommand == 'list') {
-      final rules = block.result?['rules'];
+      final rules = block.result?['entries'];
       final count = block.result?['count'];
       final resolvedCount = count is int
           ? count
@@ -1212,8 +1209,7 @@ String? _runHeaderSubtitle(
     return verb;
   }
   if (topLevel == 'sessions') {
-    final data = block.result?['data'];
-    final items = data is Map ? data['items'] : null;
+    final items = block.result?['entries'];
     if (items is List) {
       return '$verb · ${context.t(LocaleKeys.toolResultCountFmt, namedArgs: {'count': '${items.length}'})}';
     }

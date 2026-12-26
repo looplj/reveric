@@ -47,7 +47,7 @@ class _ForkToolMedia {
     }
     // Match the single timed preview emitted by deliverAudioContent. Run
     // also accepts nested arguments, so the raw subcommand is not authoritative.
-    final content = value['content'];
+    final content = value['attachments'];
     if (value['duration_ms'] is! int ||
         content is! List ||
         content.length != 1) {
@@ -83,7 +83,7 @@ class _ForkToolMedia {
     return commandFileResult({
       ...value,
       ...ref,
-      'content': [
+      'attachments': [
         <String, dynamic>{...item, ...ref},
       ],
     }, files);

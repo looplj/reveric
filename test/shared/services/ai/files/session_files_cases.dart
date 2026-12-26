@@ -196,10 +196,10 @@ void main() {
       while (true) {
         final page = await readTextPage(source, options);
         expect(
-          utf8.encode(page['text'] as String).length,
+          utf8.encode(page['content'] as String).length,
           lessThanOrEqualTo(65536),
         );
-        result.write(page['text']);
+        result.write(page['content']);
         if (page['has_more'] != true) {
           break;
         }
@@ -220,7 +220,7 @@ void main() {
       final payload = <String, dynamic>{
         'ok': true,
         'content_format': 'session_files_v1',
-        'content': [
+        'attachments': [
           {
             'type': 'image',
             'file_path': files.reference(image),
@@ -333,10 +333,10 @@ void main() {
       expect(first['matched_count'], 1);
       expect(first['has_more'], isTrue);
       expect(first['next_offset'], 1);
-      final firstMatch = (first['matches'] as List).single as Map;
+      final firstMatch = (first['entries'] as List).single as Map;
       expect(firstMatch['line'], 2);
       expect(firstMatch['offset'], 1);
-      expect(first['text'], '1-序章 引子\n2:林渊登场\n3-平淡无奇的一天');
+      expect(first['content'], '1-序章 引子\n2:林渊登场\n3-平淡无奇的一天');
 
       final second = await reader.grep('chat', {
         'path': first['file_path'] as String,
@@ -347,7 +347,7 @@ void main() {
       }, MediaCancellation());
       expect(second['matched_count'], 1);
       expect(second['has_more'], isFalse);
-      final secondMatch = (second['matches'] as List).single as Map;
+      final secondMatch = (second['entries'] as List).single as Map;
       expect(secondMatch['line'], 8);
       expect(secondMatch['offset'], 7);
 
@@ -356,7 +356,7 @@ void main() {
         'offset': secondMatch['offset'],
         'limit': 2,
       }, MediaCancellation());
-      expect(readBack['text'], startsWith('第三章 LINYUAN 归来'));
+      expect(readBack['content'], startsWith('第三章 LINYUAN 归来'));
 
       final literal = await grepTextFile(source, {
         'pattern': '[重要]',
@@ -364,7 +364,7 @@ void main() {
         'max_line_len': 6,
       });
       expect(literal['matched_count'], 1);
-      expect((literal['matches'] as List).single['text'], '第二章 伏笔...');
+      expect((literal['entries'] as List).single['text'], '第二章 伏笔...');
 
       await expectLater(
         grepTextFile(source, {'pattern': '[unclosed'}),

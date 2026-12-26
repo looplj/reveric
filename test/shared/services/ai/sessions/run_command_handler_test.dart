@@ -77,7 +77,9 @@ void main() {
 
   List<dynamic> items(Map<String, dynamic> r) {
     expect(r['ok'], true, reason: '$r');
-    return (r['data'] as Map)['items'] as List;
+    expect(r, isNot(contains('data')));
+    expect(r, isNot(contains('output')));
+    return r['entries'] as List;
   }
 
   test(
@@ -96,7 +98,7 @@ void main() {
       do {
         final r = await handler.run('list', {'limit': 2, 'cursor': ?cursor});
         all.addAll(items(r).map((e) => e['id'] as String));
-        cursor = (r['data'] as Map)['next_cursor'] as String?;
+        cursor = r['next_cursor'] as String?;
       } while (cursor != null);
       expect(all.toSet(), {
         'a',
@@ -200,7 +202,7 @@ void main() {
       expect(found.single['id'], 'zmatch');
       expect(found.single['session_id'], 'b');
       expect(found.single['session_title'], 'Untitled b');
-      expect((r['data'] as Map)['has_more'], false);
+      expect(r['has_more'], false);
       expect(access.active, 0);
     },
   );
@@ -245,7 +247,7 @@ void main() {
         expect(parts.single['id'], 'error');
         expect(parts.single['part_index'], 2);
         texts.add(parts.single['text'] as String);
-        cursor = (r['data'] as Map)['next_cursor'] as String?;
+        cursor = r['next_cursor'] as String?;
       } while (cursor != null);
       expect(texts.join(), contains(long));
       expect(texts.length, 3);
@@ -278,7 +280,7 @@ void main() {
             'cursor': ?cursor,
           });
           result.addAll(items(r).map((e) => e['id'] as String));
-          cursor = (r['data'] as Map)['next_cursor'] as String?;
+          cursor = r['next_cursor'] as String?;
         } while (cursor != null);
         expect(result, order == 'asc' ? ['a', 'b', 'c'] : ['c', 'b', 'a']);
       }
@@ -297,7 +299,7 @@ void main() {
         'id': 'long',
         'max_chars': 1000,
       });
-      final cursor = (r['data'] as Map)['next_cursor'];
+      final cursor = r['next_cursor'];
       expect(
         (await handler.run('get', {
           'session_id': 'a',
@@ -354,7 +356,7 @@ void main() {
       };
       final firstPage = await handler.run('get', options);
       expect(items(firstPage), hasLength(1));
-      final cursor = (firstPage['data'] as Map)['next_cursor'];
+      final cursor = firstPage['next_cursor'];
       expect(cursor, isNotNull);
 
       await message(

@@ -54,6 +54,16 @@ void main() {
         'arguments': <String, dynamic>{},
       }, null);
       sdk.JsonSchema.fromJson(schema).validate(result);
+      expect(result['content'], '{"results":["found"]}');
+      expect(
+        () => sdk.JsonSchema.fromJson(schema).validate({
+          ...result,
+          'content': [
+            {'type': 'text', 'text': 'old'},
+          ],
+        }),
+        throwsA(anything),
+      );
       expect((result['structuredContent'] as Map)['results'], ['found']);
       // The advertised payload schema must reject a malformed payload too.
       expect(
@@ -80,7 +90,8 @@ void main() {
       ).toJson(full: true);
       final schema = definition['output_schema'] as Map<String, dynamic>;
       final properties = schema['properties'] as Map;
-      expect(properties, contains('content'));
+      expect(properties['content']['type'], 'string');
+      expect(properties['attachments']['type'], 'array');
       expect(properties, contains('structuredContent'));
       expect(schema['required'], isNot(contains('structuredContent')));
     },
@@ -195,13 +206,15 @@ void main() {
       );
       final handler = McpRunCommandHandler(catalog);
       final found = <String>[];
-      var page = first;
+      var page = await handler.execute('list', {'server': 'notes'}, null);
+      expect(page['entries'], first['tools']);
       while (true) {
         expect(page['complete'], isTrue);
         expect(page['pending_servers'], isEmpty);
         expect(page['failed_servers'], isEmpty);
         expect(page.keys, isNot(anyElement(matches('[A-Z]'))));
-        final items = page['tools'] as List;
+        expect(page, isNot(contains('tools')));
+        final items = page['entries'] as List;
         expect(items, isNotEmpty);
         found.addAll(items.map((t) => t['name'] as String));
         if (page['truncated'] != true) {

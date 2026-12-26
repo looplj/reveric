@@ -175,7 +175,7 @@ Map<String, dynamic> _stagingObject(
         'World and lighting do not accept object_id or frame.',
       );
     }
-    return {'data': document[collection == 'light' ? 'lighting' : collection]};
+    return {'value': document[collection == 'light' ? 'lighting' : collection]};
   }
   final items = _stagingEntries(document, collection);
   final id = _productionCommandText(options, 'object_id');
@@ -187,7 +187,7 @@ Map<String, dynamic> _stagingObject(
     throw const DocumentError('object_id', 'not_found');
   }
   if (!options.containsKey('frame')) {
-    return {'object_id': id, 'data': item};
+    return item;
   }
   final frame = _productionCommandInteger(options, 'frame');
   final key = (item['keys'] as List)
@@ -197,7 +197,7 @@ Map<String, dynamic> _stagingObject(
   if (key == null) {
     throw const DocumentError('frame', 'not_found');
   }
-  return {'object_id': id, 'frame': frame, 'data': key};
+  return {'object_id': id, ...key.cast<String, dynamic>()};
 }
 
 extension _StagingsCommands on _AiToolManagerBase {
@@ -363,17 +363,27 @@ extension _StagingsCommands on _AiToolManagerBase {
             options['catalog'] == 'assets' &&
             (options['group'] == null || options['group'] == 'local') &&
             (ids == null || (ids is List && ids.any(LocalProp.matches)));
+        final presets = director.directorPresets(
+          options: options,
+          locationLabels: options['catalog'] == 'locations'
+              ? await director.loadLocationLabels()
+              : null,
+          localProps: needsLibrary
+              ? await DirectorPropLibrary.list()
+              : const [],
+        );
+        if (options['catalog'] case final String catalog) {
+          final entries = presets.remove(catalog);
+          return {'ok': true, ...presets, 'entries': entries};
+        }
         return {
           'ok': true,
-          ...director.directorPresets(
-            options: options,
-            locationLabels: options['catalog'] == 'locations'
-                ? await director.loadLocationLabels()
-                : null,
-            localProps: needsLibrary
-                ? await DirectorPropLibrary.list()
-                : const [],
-          ),
+          'entries': [
+            for (final group in presets.entries)
+              for (final item
+                  in (group.value as List).cast<Map<String, dynamic>>())
+                {'catalog': group.key, ...item},
+          ],
         };
       }
       final service = _contentService.forNovel(_work.workId).directorScenes;
@@ -688,7 +698,7 @@ extension _StagingsCommands on _AiToolManagerBase {
             'file_path': path,
             if (!batch) ...{
               'content_format': 'session_files_v1',
-              'content': [
+              'attachments': [
                 {'type': 'image', 'file_path': path, 'mime_type': 'image/png'},
               ],
             },
@@ -1011,7 +1021,7 @@ extension _StagingsCommands on _AiToolManagerBase {
       'cells': sheet.cells,
       'content_format': 'session_files_v1',
       'file_path': path,
-      'content': [
+      'attachments': [
         {'type': 'image', 'file_path': path, 'mime_type': 'image/jpeg'},
       ],
     }, files);

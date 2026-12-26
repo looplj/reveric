@@ -111,7 +111,7 @@ void main() {
       });
       expect(updated['ok'], isTrue, reason: '$updated');
       expect(await script.readAsBytes(), [1, 2, 3]);
-      expect((updated['skill'] as Map)['skill_root'], root);
+      expect(updated['skill_root'], root);
 
       final reference = await handler.run({
         'action': 'reference-create',
@@ -170,10 +170,8 @@ void main() {
         'name': selected.name,
         'path': 'references/guide.md',
       });
-      expect(read['reference'], {
-        'path': 'references/guide.md',
-        'content': 'Body updated on disk',
-      });
+      expect(read['path'], 'references/guide.md');
+      expect(read['content'], 'Body updated on disk');
       expect(store.fullReads, 0);
       expect(store.packagesRead, [selected.id]);
     },
@@ -317,8 +315,8 @@ void main() {
 
       final installed = await handler.run(command);
       expect(installed['ok'], isTrue, reason: '$installed');
-      expect((installed['skill'] as Map)['call_name'], name);
-      expect(installed['skill'], isNot(contains('prompt')));
+      expect(installed['call_name'], name);
+      expect(installed, isNot(contains('prompt')));
       final notifier = container.read(installedAgentSkillsProvider.notifier);
       final loaded = await notifier.readPackageByName(name, forExecution: true);
       expect(loaded?.prompt, contains('Use the sample text.'));
@@ -436,7 +434,7 @@ void main() {
       'name': '章节审稿',
       'prompt': '审查章节',
     });
-    final skillId = (created['skill']! as Map<String, dynamic>)['id'] as String;
+    final skillId = created['id'] as String;
 
     for (final path in ['a', 'b', 'c']) {
       final result = await handler.run({
@@ -510,10 +508,9 @@ void main() {
         'when-to-use': '撰写大纲时',
         'prompt': '本地指令',
       });
-      expect(created['skill'], isNot(contains('prompt')));
-      expect(created['skill'], isNot(contains('when_to_use')));
-      final skillId =
-          (created['skill']! as Map<String, dynamic>)['id'] as String;
+      expect(created, isNot(contains('prompt')));
+      expect(created, isNot(contains('when_to_use')));
+      final skillId = created['id'] as String;
 
       final updated = await handler.run({
         'action': 'update',
@@ -524,13 +521,13 @@ void main() {
 
       expect(updated['ok'], isTrue);
       expect(updated.containsKey('converted_to_local'), isFalse);
-      expect(updated['skill'], isNot(contains('prompt')));
-      expect(updated['skill'], isNot(contains('when_to_use')));
+      expect(updated, isNot(contains('prompt')));
+      expect(updated, isNot(contains('when_to_use')));
       final read = await handler.run({'action': 'read', 'id': skillId});
-      expect(read['skill'], containsPair('id', skillId));
-      expect(read['skill'], containsPair('prompt', '改过的指令'));
-      expect(read['skill'], containsPair('when_to_use', '撰写大纲时'));
-      expect(read['skill'], containsPair('enabled', false));
+      expect(read, containsPair('id', skillId));
+      expect(read, containsPair('prompt', '改过的指令'));
+      expect(read, containsPair('when_to_use', '撰写大纲时'));
+      expect(read, containsPair('enabled', false));
       final unknown = await handler.run({'action': 'read', 'id': 'unknown'});
       expect(unknown['error_code'], 'not_found');
       final missing = await handler.run({'action': 'read'});
@@ -593,14 +590,14 @@ void main() {
       'action': 'reference-list',
       'name': '章节审稿',
     });
-    expect(listed['references'], [
+    expect(listed['entries'], [
       {'path': 'references/review/rubric.md'},
     ]);
     expect(listed['count'], 1);
 
     final disabled = await handler.run({
       'action': 'update',
-      'id': (created['skill']! as Map<String, dynamic>)['id'],
+      'id': created['id'],
       'enabled': 'false',
     });
     expect(disabled['ok'], isTrue);
@@ -611,10 +608,8 @@ void main() {
       'name': '章节审稿',
       'path': 'references/review/rubric.md',
     });
-    expect(disabledRead['reference'], {
-      'path': 'references/review/rubric.md',
-      'content': '# 初版量表',
-    });
+    expect(disabledRead['path'], 'references/review/rubric.md');
+    expect(disabledRead['content'], '# 初版量表');
 
     final updated = await handler.run({
       'action': 'reference-update',
@@ -630,7 +625,7 @@ void main() {
       'path': 'references/review/rubric.md',
       'new_path': 'references/rubric.md',
     });
-    expect(moved['references'], [
+    expect(moved['entries'], [
       {'path': 'references/rubric.md'},
     ]);
 
@@ -639,17 +634,15 @@ void main() {
       'name': '章节审稿',
       'path': 'references/rubric.md',
     });
-    expect(fetched['reference'], {
-      'path': 'references/rubric.md',
-      'content': '# 更新量表',
-    });
+    expect(fetched['path'], 'references/rubric.md');
+    expect(fetched['content'], '# 更新量表');
 
     final deleted = await handler.run({
       'action': 'reference-delete',
       'name': '章节审稿',
       'path': 'references/rubric.md',
     });
-    expect(deleted['references'], isEmpty);
+    expect(deleted['entries'], isEmpty);
 
     final invalid = await handler.run({
       'action': 'reference-create',
@@ -677,10 +670,7 @@ void main() {
         'path': 'references/ffmpeg.md',
       });
       expect(direct['ok'], true, reason: '$direct');
-      expect(
-        (direct['reference'] as Map)['content'],
-        contains('首次使用不需要预读 capabilities'),
-      );
+      expect(direct['content'], contains('首次使用不需要预读 capabilities'));
       for (final name in ['创作向导', '剧本工具使用规范', '故事连续性维护']) {
         final listed = await handler.run({
           'action': 'reference-list',
@@ -713,7 +703,7 @@ void main() {
       'name': '故事连续性维护',
     });
     expect(listed['ok'], isTrue);
-    expect(listed['references'], [
+    expect(listed['entries'], [
       {'path': 'references/novel.md'},
       {'path': 'references/relations.md'},
       {'path': 'references/screenplay.md'},
@@ -725,8 +715,7 @@ void main() {
         'path': 'references/$kind.md',
       });
       expect(fetched['ok'], isTrue);
-      final content =
-          (fetched['reference']! as Map<String, dynamic>)['content'] as String;
+      final content = fetched['content'] as String;
       if (kind == 'novel') {
         for (final field in ['brief', 'events', 'tension', 'emotion']) {
           expect(content, contains('{chapter_path}/$field'));
@@ -780,7 +769,7 @@ void main() {
         'name': '创作向导',
       });
       expect(listed['ok'], isTrue);
-      expect(listed['references'], [
+      expect(listed['entries'], [
         {'path': 'references/fanfic.md'},
         {'path': 'references/imitation.md'},
         {'path': 'references/original.md'},
@@ -793,10 +782,7 @@ void main() {
         'path': 'references/fanfic.md',
       });
       expect(fetched['ok'], isTrue);
-      expect(
-        (fetched['reference']! as Map<String, dynamic>)['content'],
-        contains('故事线平行'),
-      );
+      expect(fetched['content'], contains('故事线平行'));
 
       final write = await handler.run({
         'action': 'reference-create',
@@ -823,7 +809,7 @@ void main() {
         'name': '系统管理',
       });
       expect(listed['ok'], isTrue);
-      expect(listed['references'], [
+      expect(listed['entries'], [
         {'path': 'references/agent-rules.md'},
         {'path': 'references/agent-skills.md'},
         {'path': 'references/providers.md'},
@@ -832,7 +818,7 @@ void main() {
         {'path': 'references/subagents.md'},
         {'path': 'references/themes.md'},
       ]);
-      for (final reference in listed['references'] as List) {
+      for (final reference in listed['entries'] as List) {
         final path = (reference as Map)['path'] as String;
         final fetched = await handler.run({
           'action': 'reference-get',
@@ -840,12 +826,11 @@ void main() {
           'path': path,
         });
         expect(fetched['ok'], isTrue);
-        expect(fetched['reference'], {
-          'path': path,
-          'content': File(
-            'assets/bundled_skills/management/$path',
-          ).readAsStringSync(),
-        });
+        expect(fetched['path'], path);
+        expect(
+          fetched['content'],
+          File('assets/bundled_skills/management/$path').readAsStringSync(),
+        );
       }
       for (final action in [
         'reference-create',

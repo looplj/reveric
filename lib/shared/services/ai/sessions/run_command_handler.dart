@@ -275,21 +275,18 @@ class SessionsRunCommandHandler {
       );
       final more = rows.length > limit;
       final items = rows.take(limit).map(_sessionJson).toList();
-      return _success(
-        {
-          'work_id': work,
-          'items': items,
-          'has_more': more,
-          'next_cursor': more
-              ? _encodeCursor(fingerprint, {
-                  'message': rows[limit - 1].id,
-                  'updated': rows[limit - 1].updatedAt.toIso8601String(),
-                })
-              : null,
-        },
-        'session',
-        items.length,
-      );
+      return {
+        'ok': true,
+        'work_id': work,
+        'entries': items,
+        'has_more': more,
+        'next_cursor': more
+            ? _encodeCursor(fingerprint, {
+                'message': rows[limit - 1].id,
+                'updated': rows[limit - 1].updatedAt.toIso8601String(),
+              })
+            : null,
+      };
     }
     final lease = await access.acquire(work);
     try {
@@ -433,18 +430,15 @@ class SessionsRunCommandHandler {
           break;
         }
       }
-      return _success(
-        {
-          'work_id': work,
-          'session_id': sessionId,
-          if (scope == 'work') 'scope': 'work',
-          'items': items,
-          'has_more': next != null,
-          'next_cursor': next,
-        },
-        'message',
-        items.length,
-      );
+      return {
+        'ok': true,
+        'work_id': work,
+        'session_id': sessionId,
+        if (scope == 'work') 'scope': 'work',
+        'entries': items,
+        'has_more': next != null,
+        'next_cursor': next,
+      };
     } finally {
       lease.release();
     }
@@ -461,15 +455,6 @@ Map<String, dynamic> _sessionJson(AiChatSession row) => {
   'parent_id': row.parentId,
   'created_at': row.createdAt.toUtc().toIso8601String(),
   'updated_at': row.updatedAt.toUtc().toIso8601String(),
-};
-Map<String, dynamic> _success(
-  Map<String, dynamic> data,
-  String noun,
-  int count,
-) => {
-  'ok': true,
-  'output': 'Returned $count $noun${count == 1 ? '' : 's'}.',
-  'data': data,
 };
 String? _string(Map<String, dynamic> o, String key) {
   if (!o.containsKey(key)) {

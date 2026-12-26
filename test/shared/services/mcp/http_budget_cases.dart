@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:mcp_dart/mcp_dart.dart' as sdk;
 import 'package:reveric/shared/models/mcp/config.dart';
 import 'package:reveric/shared/services/mcp/client_adapter.dart';
 import 'package:reveric/shared/services/mcp/result_adapter.dart';
@@ -81,14 +80,14 @@ server.serve_forever()
       final after = ProcessInfo.currentRss;
       final peak = ProcessInfo.maxRss;
       expect(result.ok, true);
-      expect(result.text.single, '界😀' * 1048576);
+      expect(result.content, '界😀' * 1048576);
       final preview = McpResultAdapter.limit(
         result,
         McpResultAdapter.modelBudget,
       );
       expect(preview.ok, true);
-      expect(preview.text.join('\n'), contains('[truncated]'));
-      final image = preview.content.whereType<sdk.ImageContent>().single;
+      expect(preview.content, contains('[truncated]'));
+      final image = preview.attachments.single.image;
       expect(image.data, imageData);
       expect(image.mimeType, 'image/png');
       expect(
