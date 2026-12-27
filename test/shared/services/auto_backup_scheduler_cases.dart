@@ -5,7 +5,10 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:reveric/shared/services/auto_backup_scheduler.dart';
 import 'package:reveric/shared/services/backup_service.dart';
 
@@ -70,6 +73,88 @@ void main() {
   });
 
   group('AutoBackupScheduler', () {
+    test(
+      'only a complete scheduled backup rotates the five local automatic copies',
+      () async {
+        final root = await Directory.systemTemp.createTemp(
+          'reveric_auto_backup_',
+        );
+        addTearDown(() => root.delete(recursive: true));
+        Future<File> seed(String name) =>
+            File(p.join(root.path, name)).writeAsString(name);
+        final prior = [
+          for (var i = 0; i < 5; i++)
+            await seed('reveric_backup_auto_170000000000000$i.zip'),
+        ];
+        final protected = [
+          await seed('reveric_backup_20261225_123456.zip'),
+          await seed('reveric_backup_auto_123.zip'),
+          await seed('reveric_before_restore_1600000000000000.zip'),
+          await seed('other.zip'),
+        ];
+        final current = await seed('reveric_backup_20261227_123456.zip');
+        Future<bool> run(BackupResult result) async {
+          final scheduler = AutoBackupScheduler(
+            schedule: _schedule(
+              directory: root.path,
+              frequency: BackupFrequency.daily,
+            ),
+            executeBackup: (_) async => result,
+            onBackupCompleted: (_) async {},
+          );
+          addTearDown(scheduler.dispose);
+          return scheduler.checkNow();
+        }
+
+        expect(
+          await run(
+            BackupResult(
+              success: false,
+              backupPath: current.path,
+              failureReason: BackupFailureReason.webDavUploadFailed,
+            ),
+          ),
+          isFalse,
+        );
+        expect(
+          await run(
+            BackupResult(
+              success: true,
+              backupPath: current.path,
+              warnings: const [BackupWarning(path: 'file', reason: 'missing')],
+            ),
+          ),
+          isTrue,
+        );
+        expect(await prior.first.exists(), isTrue);
+        expect(await current.exists(), isTrue);
+        expect(
+          await run(BackupResult(success: true, backupPath: current.path)),
+          isTrue,
+        );
+        expect(await prior.first.exists(), isFalse);
+        for (final file in [...prior.skip(1), ...protected]) {
+          expect(await file.exists(), isTrue);
+        }
+        final remaining = await root
+            .list()
+            .where(
+              (entry) => RegExp(
+                r'^reveric_backup_auto_\d{16}\.zip$',
+              ).hasMatch(p.basename(entry.path)),
+            )
+            .toList();
+        expect(remaining, hasLength(5));
+        final newest = remaining.singleWhere(
+          (entry) => !prior.any((file) => file.path == entry.path),
+        );
+        expect(
+          await File(newest.path).readAsString(),
+          p.basename(current.path),
+        );
+      },
+    );
+
     test('runs a missed occurrence and records completion', () async {
       final now = DateTime(2026, 8, 4, 12);
       final directories = <String>[];

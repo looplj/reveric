@@ -11,6 +11,7 @@ import 'dart:async';
 
 import '../logger/app_logger.dart';
 import 'backup_service.dart';
+import 'backup_retention.dart';
 
 enum BackupFrequency { manual, daily, weekly, monthly }
 
@@ -156,6 +157,10 @@ class AutoBackupScheduler {
         return false;
       }
 
+      final path = result.backupPath;
+      if (path != null && !result.hasWarnings) {
+        await BackupRetention.automatic(schedule.directory, path);
+      }
       final completedAt = _clock();
       await _onBackupCompleted(completedAt);
       _log.info(

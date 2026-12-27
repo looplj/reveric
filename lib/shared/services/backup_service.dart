@@ -22,6 +22,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'production/backup_media.dart';
 import 'agent_skill_file_store.dart';
 import 'backup_zip.dart';
+import 'backup_retention.dart';
 import 'plugins/host.dart';
 import 'plugins/runtime.dart';
 import '../logger/app_logger.dart';
@@ -600,6 +601,7 @@ class BackupService {
       'reveric_before_restore_$timestamp.zip',
     );
     await File(sourcePath).rename(safetyPath);
+    await BackupRetention.beforeRestore(safetyPath);
     _log.info('Restore safety backup created path=$safetyPath');
     return safetyPath;
   }
@@ -1756,9 +1758,22 @@ Future<String> _createZipFromDir({
   required String outputDirPath,
   required String zipName,
 }) async {
-  final zipPath = p.join(outputDirPath, zipName);
-  await createBackupZip(Directory(tempDirPath), zipPath);
-  return zipPath;
+  // 同一秒内手动和自动备份可以先后完成，不得覆盖另一份已经生成的包。
+  var file = File(p.join(outputDirPath, zipName));
+  try {
+    await file.create(exclusive: true);
+  } on PathExistsException {
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    file = File(
+      p.join(
+        outputDirPath,
+        '${p.basenameWithoutExtension(zipName)}_$stamp.zip',
+      ),
+    );
+    await file.create(exclusive: true);
+  }
+  await createBackupZip(Directory(tempDirPath), file.path);
+  return file.path;
 }
 
 /// 在 isolate 中解压 zip 文件到目标目录。

@@ -11,7 +11,11 @@
   - 主库：`ai_chat_sessions`
   - 主库 `todos`：仅随作品未打开、无后台 Agent、无保留引用且整棵过期的会话树，按同一 session ID 集合清理（2026-09-08 用户确认）。同时包含可唯一确定作品归属、整组过期且通过相同保护检查的孤儿子树及缺失 session ID 的残留消息/Todo/active 指针组（2026-09-08 用户确认实施）。仅剩 Todo 无法归属、跨作品冲突、循环及内容库扫描不完整时保留；不扩展到订阅或附件。
   - 内容库：`ai_chat_messages`、`working_changes`、`change_commits`、`change_commit_items`、`novel_state_snapshots`（仅 `superseded`）
-  - 软删除记录（2026-09-17 用户确认）：按 `deleted_at > 0 AND deleted_at < cutoff` 清理 `storage_cleanup/soft_deleted.dart` 中的固定名单。主库为 `memories`、`agents`、`ai_shortcut_actions`、`ai_providers`；内容库为章节、人物、物品、伏笔、Agent 规则、文档、大纲及节拍、画布及节点、剧本及子表、地点、地图及地图地点。保留在用作品保护，但**不因仍有引用而保留已过期软删除记录**。不扩展到作品登记、图片记录、关联边或业务文件。
+  - 软删除记录（2026-09-17 用户确认）：按 `deleted_at > 0 AND deleted_at < cutoff` 清理 `storage_cleanup/soft_deleted.dart` 中的固定名单。主库为 `memories`、`agents`、`ai_shortcut_actions`、`ai_providers`；内容库为章节、人物、物品、伏笔、Agent 规则、文档、大纲及节拍、画布及节点、剧本及子表、地点、地图及地图地点。保留在用作品保护，但**不因仍有引用而保留已过期软删除记录**。其他范围见下列单独授权。
+  - 软删除名单补充（2026-12-27 用户确认）：同样按删除时间和在用保护清理主库 `tool_permission_rules`、`novel_collections`、`custom_themes`、`production_styles` 和内容库 `chapter_highlights`、`canvas_edges`、`production_clips`、`video_editings`、`video_stagings`。不扩展到未软删除的关联记录或历史版本。
+  - 已删除素材（2026-12-27 用户确认）：按同一保留期和在用保护，从 `assets` 的过期软删除记录定位作品及共享素材，清理该素材的 `provider_assets` 和 `image_asset_references.asset_id` 关联行。仅按登记的工作区相对路径删除不再被引用的受管媒体文件，保留共用文件和内置音色。文件删除失败保留记录供重试。禁止扫描目录查找残留、跟随符号链接或删除外部原件、会话附件、远端素材。
+  - 本地备份轮换（2026-12-27 用户确认）：新自动备份成功且无警告后，仅轮换该目录内带自动标记的备份，保留最近 5 份。恢复前安全备份成功后，仅轮换应用 `restore_backups/` 内的安全备份，保留最近 3 份。手动备份、来源不明的旧备份和 WebDAV 远端文件不在范围内。只检查目录第一层的常规文件，保护刚生成的备份，不跟随符号链接。
+  - 历史日志轮换（2026-12-27）：直接使用 `logger` 的 `maxRotatedFilesCount: 8`，优先淘汰旧的 `startup_*.log`。当前 `latest.log` 不计入上限，同目录的 Windows 诊断文件占用保留名额。
   - 派生缓存文件，仅限 `<ApplicationSupport>/network_image_cache/` 下由 `NetworkImageDiskCache` 自己写入的条目及其 `.tmp` 残留（2026-09-16 用户确认）。只删该目录第一层，不递归子目录，不按用户选择的路径删除任何内容。判据是「删掉之后能按原 URL 原样重新下载」，因此这些文件不算用户业务数据、不适用软删除；带鉴权、由用户导入或本地生成的图片（`images/`、`novel_covers/`、`ai_images/` 等）一律不在范围内，也不得据此类推到其他缓存目录。
 - 新增任何硬删除路径，包括 DAO `hardDelete`、直接 SQL `DELETE` 和删除业务数据文件，必须先获得用户明确确认。
 - 用户授权的是具体删除范围，不得把一次确认扩张为后续实体或通用硬删除权限。

@@ -213,7 +213,7 @@ void main() {
     });
   });
 
-  group('LogManager.prepareLatestLogFile', () {
+  group('LogManager file rotation', () {
     late Directory tempDir;
 
     setUp(() async {
@@ -226,36 +226,61 @@ void main() {
       }
     });
 
-    test('keeps latest.log when it is at or below the size limit', () async {
-      final latestLog = File(p.join(tempDir.path, 'latest.log'));
-      await latestLog.writeAsBytes(List.filled(16, 65));
+    Future<void> startLogger() async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(channel, (call) async => tempDir.path);
+      addTearDown(() async {
+        await LogManager.instance.dispose();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      await LogManager.instance.initialize();
+      expect(LogManager.instance.isInitialized, isTrue);
+    }
 
-      await LogManager.prepareLatestLogFile(
-        tempDir.path,
-        maxLatestLogSizeBytes: 16,
-      );
-
-      expect(latestLog.existsSync(), isTrue);
-      expect(await latestLog.length(), 16);
-      expect(await _startupLogFiles(tempDir), isEmpty);
+    test('keeps a small current log on startup', () async {
+      final dir = await Directory(p.join(tempDir.path, 'logs')).create();
+      final latest = await File(
+        p.join(dir.path, 'latest.log'),
+      ).writeAsString('previous');
+      await startLogger();
+      expect(await latest.readAsString(), startsWith('previous'));
+      expect(await _startupLogFiles(dir), isEmpty);
     });
 
-    test('archives latest.log only after it exceeds the size limit', () async {
-      final latestLog = File(p.join(tempDir.path, 'latest.log'));
-      await latestLog.writeAsBytes(List.filled(17, 65));
-
-      await LogManager.prepareLatestLogFile(
-        tempDir.path,
-        maxLatestLogSizeBytes: 16,
-      );
-
-      expect(latestLog.existsSync(), isTrue);
-      expect(await latestLog.length(), 0);
-
-      final startupLogs = await _startupLogFiles(tempDir);
-      expect(startupLogs, hasLength(1));
-      expect(await startupLogs.single.length(), 17);
-    });
+    test(
+      'logger rotates a large log and discards old archives first',
+      () async {
+        final dir = await Directory(p.join(tempDir.path, 'logs')).create();
+        final latest = await File(
+          p.join(dir.path, 'latest.log'),
+        ).open(mode: FileMode.write);
+        await latest.truncate(16 * 1024 * 1024 + 1);
+        await latest.close();
+        final marker = await File(
+          p.join(dir.path, 'session_running.marker'),
+        ).create();
+        final response = await File(
+          p.join(dir.path, 'window_response.log'),
+        ).create();
+        for (var i = 0; i < 9; i++) {
+          await File(
+            p.join(dir.path, 'startup_2025-01-0${i + 1}T01-00-00.000.log'),
+          ).create();
+        }
+        await startLogger();
+        expect(await marker.exists(), isTrue);
+        expect(await response.exists(), isTrue);
+        final archives = await _startupLogFiles(dir);
+        expect(archives, hasLength(6));
+        expect(archives.any((f) => f.lengthSync() > 16 * 1024 * 1024), isTrue);
+        expect(
+          archives.any((f) => f.path.contains('startup_2025-01-01')),
+          isFalse,
+        );
+      },
+    );
 
     test('appendCheckpointSync persists a checkpoint immediately', () {
       final file = File(p.join(tempDir.path, 'latest.log'));

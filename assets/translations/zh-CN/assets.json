@@ -20,7 +20,7 @@
   "assets.media_frame_caption_without_number": "{time} · 帧号未知",
   "assets.media_video_shortcuts": "空格：播放 / 暂停 · ←/→：后退 / 前进 {seconds} 秒 · Esc：关闭",
   "assets.media_export_failed": "导出失败，请使用新文件名，并检查权限和可用空间。",
-  "assets.media_delete_confirm": "将此资产从素材库隐藏？本地文件和已有引用会保留。",
+  "assets.media_delete_confirm": "确定删除此素材吗？",
   "assets.library_title": "资产库",
   "assets.library_subtitle": "统一查看与管理全部视频、图片和音频资产",
   "assets.library_scope_all": "全部作品",

@@ -292,24 +292,7 @@ extension on StorageCleanupService {
         db.imageBatches,
       );
       for (final batch in _batches(assets.removedIds)) {
-        final vars = batch.map(Variable<String>.new).toList();
-        await run(
-          'DELETE FROM image_asset_references '
-          'WHERE asset_id IN (${placeholders(batch)})',
-          db.imageAssetReferences,
-          vars,
-        );
-        await run(
-          'DELETE FROM provider_assets '
-          'WHERE asset_id IN (${placeholders(batch)})',
-          db.providerAssets,
-          vars,
-        );
-        await run(
-          'DELETE FROM assets WHERE id IN (${placeholders(batch)})',
-          db.assets,
-          vars,
-        );
+        await _deleteAssetRows(batch);
       }
       for (final batch in _batches(assets.keptIds)) {
         await db.customUpdate(

@@ -17,7 +17,6 @@ import 'compact_printer.dart';
 
 class LogManager {
   static const int _maxLogFileSizeKB = 16 * 1024;
-  static const int _maxLogFileSizeBytes = _maxLogFileSizeKB * 1024;
 
   static final LogManager _instance = LogManager._internal();
   factory LogManager() => _instance;
@@ -59,7 +58,6 @@ class LogManager {
     try {
       final appDir = await getApplicationSupportDirectory();
       _logDirectory = p.join(appDir.path, 'logs');
-      await prepareLatestLogFile(_logDirectory!);
 
       debugPrint('[LogManager] Log directory: $_logDirectory');
 
@@ -68,6 +66,19 @@ class LogManager {
         fileHeader:
             '=== Reveric Startup Log ===\nStart Time: ${DateTime.now().toIso8601String()}\nPlatform: ${Platform.operatingSystem}\n',
         maxFileSizeKB: _maxLogFileSizeKB,
+        maxRotatedFilesCount: 8,
+        // logger 会统计同目录的其他文件，优先淘汰归档，保护 Windows 响应日志和崩溃标记。
+        fileSorter: (a, b) {
+          final left = p.basename(a.path);
+          final right = p.basename(b.path);
+          final archiveA = left.startsWith('startup_') && left.endsWith('.log');
+          final archiveB =
+              right.startsWith('startup_') && right.endsWith('.log');
+          if (archiveA != archiveB) {
+            return archiveA ? -1 : 1;
+          }
+          return left.compareTo(right);
+        },
         latestFileName: 'latest.log',
         fileNameFormatter: _startupLogFileName,
         maxDelay: const Duration(milliseconds: 100),
@@ -115,45 +126,6 @@ class LogManager {
     }
     _currentLevel = level;
     info('Log level changed to $level');
-  }
-
-  @visibleForTesting
-  static Future<void> prepareLatestLogFile(
-    String logDirectory, {
-    int maxLatestLogSizeBytes = _maxLogFileSizeBytes,
-  }) async {
-    final dir = Directory(logDirectory);
-    if (!dir.existsSync()) {
-      await dir.create(recursive: true);
-    }
-
-    final latestLogFile = File(p.join(logDirectory, 'latest.log'));
-    if (latestLogFile.existsSync()) {
-      try {
-        if (await latestLogFile.length() > maxLatestLogSizeBytes) {
-          await latestLogFile.rename(_nextStartupLogPath(logDirectory));
-        }
-      } on FileSystemException catch (e) {
-        if (e.osError?.errorCode != 2 && !e.message.contains('Cannot rename')) {
-          rethrow;
-        }
-      }
-    }
-
-    if (!latestLogFile.existsSync()) {
-      await latestLogFile.create();
-    }
-  }
-
-  static String _nextStartupLogPath(String logDirectory) {
-    final timestamp = DateTime.now().toIso8601String().replaceAll(':', '-');
-    var path = p.join(logDirectory, 'startup_$timestamp.log');
-    var index = 1;
-    while (File(path).existsSync()) {
-      path = p.join(logDirectory, 'startup_${timestamp}_$index.log');
-      index += 1;
-    }
-    return path;
   }
 
   static String _startupLogFileName(DateTime timestamp) {

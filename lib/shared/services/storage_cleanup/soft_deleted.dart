@@ -9,15 +9,24 @@
 part of '../storage_cleanup_service.dart';
 
 // 不自动枚举所有含 deleted_at 的表：新增表不等于获得硬删除授权。
-// 作品登记、图片资产/批次不在名单中；会话及历史沿用原有专用清理策略。
+// 作品、素材、会话和历史各有专用清理流程，图片批次不在名单中。
 const _softDeletedMainTables = <String, String?>{
   'agents': 'novel_id',
+  'assets': 'novel_id',
+  'tool_permission_rules': 'work_id',
+  'novel_collections': null,
+  'custom_themes': null,
+  'production_styles': null,
   'ai_shortcut_actions': null,
   'ai_providers': null,
 };
 
 const _softDeletedContentTables = [
+  'canvas_edges',
   'canvas_nodes',
+  'production_clips',
+  'video_editings',
+  'video_stagings',
   'canvases',
   'screenplay_scene_characters',
   'screenplay_scene_elements',
@@ -33,6 +42,7 @@ const _softDeletedContentTables = [
   'foreshadowings',
   'character_profiles',
   'items',
+  'chapter_highlights',
   'chapter_nodes',
   'agent_rules',
   'documents',
@@ -73,6 +83,7 @@ extension on StorageCleanupService {
               name,
               cutoff,
               result,
+              contents: contents,
               novelId: novelId,
               sessions: sessions,
               registry: registry,
@@ -93,6 +104,7 @@ extension on StorageCleanupService {
           entry.key,
           cutoff,
           result,
+          contents: contents,
           scope: '${entry.value} = ?',
           scopeVariables: [Variable<String>(novelId)],
           novelId: novelId,
@@ -108,6 +120,7 @@ extension on StorageCleanupService {
         entry.key,
         cutoff,
         result,
+        contents: contents,
         scope: column == null
             ? '1'
             : "($column IS NULL OR $column = '' OR $column NOT IN (SELECT id FROM novels))",
@@ -138,6 +151,7 @@ extension on StorageCleanupService {
     String? novelId,
     required Map<String, CleanupSession> sessions,
     required Map<String, String?> registry,
+    required Map<String, NovelContentDatabase> contents,
   }) async {
     final table = database.allTables.singleWhere(
       (t) => t.actualTableName == name,
@@ -145,6 +159,7 @@ extension on StorageCleanupService {
     final key = name == 'outlines' ? 'document_id' : 'id';
     final predicate = 'deleted_at > 0 AND deleted_at < ? AND ($scope)';
     final variables = [Variable<DateTime>(cutoff), ...scopeVariables];
+    String? afterId;
     while (true) {
       final permits = <NovelCleanupPermit>[];
       var ids = <String>[];
@@ -169,19 +184,32 @@ extension on StorageCleanupService {
         }
         final rows = await database
             .customSelect(
-              'SELECT $key AS id FROM $name WHERE $predicate ORDER BY $key LIMIT 400',
-              variables: variables,
+              'SELECT $key AS id FROM $name WHERE $predicate '
+              '${afterId == null ? '' : 'AND $key > ? '}ORDER BY $key LIMIT 400',
+              variables: [
+                ...variables,
+                if (afterId != null) Variable<String>(afterId),
+              ],
             )
             .get();
         ids = rows.map((r) => r.read<String>('id')).toList();
         if (ids.isEmpty) {
           return;
         }
+        // 本轮跳过被保护或文件删除失败的素材，避免它们挡住后续批次。
+        afterId = ids.last;
+        final references = name == 'assets'
+            ? await _assetReferences(owners, registry, contents)
+            : null;
         // 打开意图可在查询候选期间到达；提交前再检查一次。
         for (final owner in owners) {
           if (await _softDeleteProtected(owner, sessions)) {
             return;
           }
+        }
+        if (references != null) {
+          await _purgeAssetBatch(ids, predicate, variables, references, result);
+          continue;
         }
         final counts = await database.transaction(() async {
           final deleted = await database.customUpdate(

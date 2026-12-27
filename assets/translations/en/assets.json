@@ -20,7 +20,7 @@
   "assets.media_frame_caption_without_number": "{time} · Frame number unavailable",
   "assets.media_video_shortcuts": "Space: Play/pause · ←/→: Skip {seconds}s · Esc: Close",
   "assets.media_export_failed": "Export failed. Choose a new filename and check permissions and free space.",
-  "assets.media_delete_confirm": "Hide this asset from the library? Its local file and existing references will be retained.",
+  "assets.media_delete_confirm": "Delete this asset?",
   "assets.library_title": "Asset Library",
   "assets.library_subtitle": "View and manage all your videos, images, and audio assets in one place",
   "assets.library_scope_all": "All works",

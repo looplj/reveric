@@ -5,6 +5,7 @@
 //   lib/shared/database/app_database.dart
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/services/storage_cleanup/soft_deleted.dart
+//   lib/shared/services/storage_cleanup/deleted_assets.dart
 //   lib/shared/services/storage_cleanup/deleted_works.dart
 
 import 'dart:async';
@@ -21,9 +22,11 @@ import 'novel_maintenance_coordinator.dart';
 import '../database/app_database.dart';
 import '../logger/app_logger.dart';
 import '../database/novel_content_database.dart';
+import '../models/production/builtin_voices.dart';
 import '../utils/storage_paths.dart';
 
 part 'storage_cleanup/soft_deleted.dart';
+part 'storage_cleanup/deleted_assets.dart';
 part 'storage_cleanup/deleted_works.dart';
 
 /// 清理结果
@@ -110,6 +113,7 @@ class CleanupResult {
 /// - novel_state_snapshots（仅 superseded；每个小说的内容库）
 /// - ai_chat_sessions（主数据库）
 /// - soft_deleted.dart 固定名单中的软删除记录（从 deleted_at 起算）
+/// - 超过保留期的已删除素材及其独占的工作区媒体文件
 /// - 回收站中超过保留期的作品及其全部数据（deleted_works.dart）
 /// - network_image_cache/（App 私有目录下的远端图片缓存文件，可按原 URL 重下）
 final _log = AppLogger.forModule('StorageCleanup');

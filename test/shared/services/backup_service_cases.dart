@@ -1560,6 +1560,37 @@ void main() {
   });
 
   test(
+    'restore keeps the newest three safety backups and ignores unrelated files',
+    () async {
+      _writeLibrary(appSupportDir, {'work': (title: 'Work', marker: 'backup')});
+      final service = BackupService();
+      final backup = await service.backupToZip(outputDirectory: outputDir.path);
+      final safety = await Directory(
+        p.join(appSupportDir.path, 'restore_backups'),
+      ).create();
+      final old = [
+        for (var i = 0; i < 3; i++)
+          await File(
+            p.join(safety.path, 'reveric_before_restore_170000000000000$i.zip'),
+          ).writeAsString('backup'),
+      ];
+      final manual = await File(
+        p.join(safety.path, 'reveric_backup_20261110_123456.zip'),
+      ).create();
+      final result = await service.restoreFromZip(
+        backup.backupPath!,
+        mode: RestoreMode.fullReplacement,
+      );
+      expect(result.success, isTrue);
+      expect(await File(result.safetyBackupPath!).length(), greaterThan(0));
+      expect(await old.first.exists(), isFalse);
+      for (final file in [...old.skip(1), manual, File(backup.backupPath!)]) {
+        expect(await file.exists(), isTrue);
+      }
+    },
+  );
+
+  test(
     'full replacement removes current-only novels and restores backup',
     () async {
       _writeLibrary(appSupportDir, {

@@ -289,11 +289,20 @@ void main() {
                 .subtract(const Duration(days: 1))
                 .millisecondsSinceEpoch ~/
             1000;
-        const main = ['agents', 'ai_shortcut_actions', 'ai_providers'];
+        const main = [
+          'agents',
+          'ai_shortcut_actions',
+          'ai_providers',
+          'tool_permission_rules',
+          'novel_collections',
+          'custom_themes',
+          'production_styles',
+        ];
         const content = [
           'character_profiles',
           'items',
           'chapter_nodes',
+          'chapter_highlights',
           'foreshadowings',
           'agent_rules',
           'documents',
@@ -301,6 +310,10 @@ void main() {
           'outline_beats',
           'canvases',
           'canvas_nodes',
+          'canvas_edges',
+          'production_clips',
+          'video_editings',
+          'video_stagings',
           'screenplays',
           'screenplay_seasons',
           'screenplay_episodes',
@@ -331,7 +344,6 @@ void main() {
             }
           }
         }
-        await _seedCleanupRow(f.app, 'assets', 'image', deletedAt: old);
         await _seedCleanupRow(f.app, 'image_batches', 'batch', deletedAt: old);
         // 回收站未到期：作品登记不随软删除名单回收。
         await f.app.customStatement('UPDATE novels SET deleted_at = ?', [
@@ -358,7 +370,6 @@ void main() {
           }
         }
         expect(await f.app.select(f.app.novels).get(), hasLength(1));
-        expect(await f.app.select(f.app.assets).get(), hasLength(1));
         expect(await f.app.select(f.app.imageBatches).get(), hasLength(1));
         expect(result.totalDeleted, 3 + 3 + 1 + main.length + content.length);
         final second = await f.service.runNow();
@@ -1148,6 +1159,257 @@ void main() {
               .millisecondsSinceEpoch ~/
           1000;
 
+      test('purges only expired media and their local mappings', () async {
+        final root = await configureStorage();
+        final parent = await Directory(p.join(root.path, 'custom')).create();
+        await RevericPaths.initialize(fileWorkspaceParent: parent.path);
+        final f = await _sessionFixture();
+        const video = 'file_workspaces/novel/videos/v.mp4';
+        const audio = 'file_workspaces/shared/audio/a.wav';
+        const photo = 'file_workspaces/novel/images/p.png';
+        const recent = 'file_workspaces/novel/images/r.png';
+        final first = await writeFile(parent, video);
+        final second = await writeFile(parent, audio);
+        final shared = await writeFile(parent, photo);
+        final retained = await writeFile(parent, recent);
+        final untouched = await writeFile(parent, '$video.unregistered');
+        final original = await writeFile(root, video);
+        for (final (id, path, days) in [
+          ('video', video, 31),
+          ('audio', audio, 31),
+          ('missing', '$video.missing', 31),
+          ('photo', photo, 31),
+          ('alias', photo.replaceAll('/', r'\'), 0),
+          ('recent', recent, 1),
+          ('other', recent, 31),
+        ]) {
+          await _seedCleanupRow(
+            f.app,
+            'assets',
+            id,
+            deletedAt: days == 0 ? 0 : secondsAgo(days),
+            values: {
+              'path': path,
+              'type': id == 'audio'
+                  ? 'audio'
+                  : path.contains('videos')
+                  ? 'video'
+                  : 'image',
+              'in_library': 1,
+              'novel_id': id == 'audio' ? null : 'novel',
+            },
+          );
+        }
+        for (final table in ['provider_assets', 'image_asset_references']) {
+          for (final id in ['video', 'alias']) {
+            await _seedCleanupRow(
+              f.app,
+              table,
+              id,
+              deletedAt: 0,
+              values: {'asset_id': id},
+            );
+          }
+        }
+        final lease = f.coordinator.open('novel');
+        expect((await f.service.runNow()).deletedSoftRows, isEmpty);
+        expect(await second.exists(), isTrue);
+        lease.release();
+        final result = await f.service.runNow();
+        expect(result.failedSoftDeleteBatches, 0);
+        expect(result.deletedSoftRows['assets'], 5);
+        expect(await first.exists(), isFalse);
+        expect(await second.exists(), isFalse);
+        for (final file in [shared, retained, untouched, original]) {
+          expect(await file.exists(), isTrue);
+        }
+        for (final table in ['provider_assets', 'image_asset_references']) {
+          final rows = await f.app
+              .customSelect('SELECT asset_id FROM $table')
+              .get();
+          expect(rows.single.read<String>('asset_id'), 'alias');
+        }
+        expect((await f.service.runNow()).deletedSoftRows, isEmpty);
+      });
+
+      test('defers referenced assets until the references are gone', () async {
+        final root = await configureStorage();
+        final f = await _sessionFixture();
+        final files = <String, File>{};
+        for (final id in [
+          'cover',
+          'canvas',
+          'editing',
+          'map',
+          'task',
+          'input',
+          'output',
+        ]) {
+          final path = 'file_workspaces/shared/images/$id.png';
+          files[id] = await writeFile(root, path);
+          await _seedCleanupRow(
+            f.app,
+            'assets',
+            id,
+            values: {'type': 'image', 'novel_id': null, 'path': path},
+          );
+        }
+        await f.app.customStatement(
+          "UPDATE novels SET cover_asset_id = 'cover'",
+        );
+        await _seedCleanupRow(
+          f.content,
+          'canvas_nodes',
+          'node',
+          deletedAt: 0,
+          values: {'ref_type': 'asset', 'ref_id': 'canvas'},
+        );
+        await _seedCleanupRow(
+          f.content,
+          'video_editings',
+          'edit',
+          deletedAt: 0,
+          values: {'document': '{"tracks":[{"asset_id":"editing"}]}'},
+        );
+        await _seedCleanupRow(
+          f.content,
+          'novel_maps',
+          'world',
+          deletedAt: 0,
+          values: {
+            'settings': '{"image":"file_workspaces/shared/images/map.png"}',
+          },
+        );
+        await _seedCleanupRow(
+          f.app,
+          'generation_tasks',
+          'pending',
+          deletedAt: 0,
+          values: {
+            'status': 'saving',
+            'path': 'file_workspaces/shared/images/task.png',
+            'request_json': '{"inputs":[{"asset_id":"input"}]}',
+            'image_outputs':
+                '{"items":[{"path":"file_workspaces/shared/images/output.png"}]}',
+          },
+        );
+        final first = await f.service.runNow();
+        expect(first.failedSoftDeleteBatches, 0);
+        expect(first.deletedSoftRows, isEmpty);
+        for (final file in files.values) {
+          expect(await file.exists(), isTrue);
+        }
+        await f.app.customStatement('UPDATE novels SET cover_asset_id = NULL');
+        await f.app.customStatement(
+          "UPDATE generation_tasks SET status = 'completed'",
+        );
+        for (final table in ['canvas_nodes', 'video_editings', 'novel_maps']) {
+          await f.content.customStatement('UPDATE $table SET deleted_at = ?', [
+            secondsAgo(40),
+          ]);
+        }
+        expect(
+          (await f.service.runNow()).deletedSoftRows['assets'],
+          files.length,
+        );
+        for (final file in files.values) {
+          expect(await file.exists(), isFalse);
+        }
+      });
+
+      test('rechecks deletion time after selecting an asset', () async {
+        final root = await configureStorage();
+        final barrier = _SqlBarrier();
+        final f = await _sessionFixture(barrier: barrier);
+        const path = 'file_workspaces/novel/images/restored.png';
+        final file = await writeFile(root, path);
+        await _seedCleanupRow(
+          f.app,
+          'assets',
+          'restored',
+          values: {'type': 'image', 'path': path},
+        );
+        barrier.afterSelect = (sql) async {
+          if (sql.startsWith('SELECT id AS id FROM assets')) {
+            barrier.afterSelect = null;
+            await f.app.customStatement('UPDATE assets SET deleted_at = 0');
+          }
+        };
+        final result = await f.service.runNow();
+        expect(result.failedSoftDeleteBatches, 0);
+        expect(barrier.afterSelect, isNull);
+        expect(await file.exists(), isTrue);
+        expect(await f.app.assetDao.getAsset('restored'), isNotNull);
+      });
+
+      test(
+        'keeps unsafe targets and retries a failed file without blocking others',
+        () async {
+          final root = await configureStorage();
+          final f = await _sessionFixture();
+          const blocked = 'file_workspaces/novel/images/blocked';
+          final directory = await Directory(
+            p.join(root.path, blocked),
+          ).create(recursive: true);
+          final external = await writeFile(root, 'outside.png');
+          if (!Platform.isWindows) {
+            await Link(
+              p.join(directory.parent.path, 'linked'),
+            ).create(root.path);
+          }
+          final attachment = await writeFile(
+            root,
+            'file_workspaces/novel/sessions/unknown/file.png',
+          );
+          for (final (id, path) in [
+            ('blocked', blocked),
+            if (!Platform.isWindows)
+              ('link', 'file_workspaces/novel/images/linked/outside.png'),
+            ('absolute', external.path),
+            ('traversal', 'file_workspaces/novel/images/../../../outside.png'),
+            ('attachment', p.relative(attachment.path, from: root.path)),
+            ('missing', '$blocked.png'),
+          ]) {
+            await _seedCleanupRow(
+              f.app,
+              'assets',
+              id,
+              values: {'path': path, 'type': 'image'},
+            );
+          }
+          await _seedCleanupRow(
+            f.app,
+            'provider_assets',
+            'mapping',
+            deletedAt: 0,
+            values: {'asset_id': 'blocked'},
+          );
+          final result = await f.service.runNow();
+          expect(result.failedSoftDeleteBatches, greaterThan(0));
+          expect(await directory.exists(), isTrue);
+          expect(await external.exists(), isTrue);
+          expect(await attachment.exists(), isTrue);
+          expect(
+            await f.app
+                .customSelect("SELECT id FROM assets WHERE id = 'missing'")
+                .get(),
+            isEmpty,
+          );
+          expect(
+            await f.app.customSelect('SELECT id FROM provider_assets').get(),
+            hasLength(1),
+          );
+          await directory.delete();
+          final file = await writeFile(root, blocked);
+          await f.service.runNow();
+          expect(await file.exists(), isFalse);
+          expect(
+            await f.app.customSelect('SELECT id FROM provider_assets').get(),
+            isEmpty,
+          );
+        },
+      );
+
       test(
         'purges an expired work with its records and files, keeping library images and usage',
         () async {
@@ -1471,6 +1733,7 @@ Future<void> _seedCleanupRow(
         row[name] = old;
       case 'deleted_at':
         row[name] = deletedAt ?? old;
+      case 'work_id':
       case 'novel_id':
       case 'source_novel_id':
         row[name] = 'novel';
