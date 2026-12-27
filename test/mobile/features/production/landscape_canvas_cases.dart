@@ -1,9 +1,10 @@
-// 职责: 验证移动画布竖屏/横屏触控手势、底部/侧边编辑弹层与规格面板适配。
+// 职责: 验证移动画布的触控手势、编辑弹层、规格面板与媒体预览。
 // 关联文件:
 //   lib/shared/widgets/production/region.dart
 //   lib/shared/widgets/production/board.dart
 //   lib/mobile/features/production/platform.dart
 //   lib/mobile/widgets/sheet.dart
+//   lib/mobile/widgets/production_media_preview.dart
 
 import 'dart:io';
 
@@ -643,6 +644,55 @@ void main() {
     },
   );
 
+  const exceedsCapabilities =
+      'MediaCodecVideoRenderer error, format=Format(5040, 2160), '
+      'format_supported=NO_EXCEEDS_CAPABILITIES';
+  const playbackHint = '试试分辨率较低的版本，或在电脑上观看。';
+  for (final (reason, error, expected) in [
+    (
+      'video renderer exceeds device capabilities',
+      PlatformException(code: 'VideoError', message: exceedsCapabilities),
+      playbackHint,
+    ),
+    (
+      'Media3 reports a decoder limit',
+      PlatformException(code: 'VideoError', details: {'errorCode': 4004}),
+      playbackHint,
+    ),
+    (
+      'source error',
+      PlatformException(code: 'VideoError', message: 'Source error'),
+      '暂时无法播放，请稍后重试',
+    ),
+  ]) {
+    testWidgets('mobile preview explains $reason', (tester) async {
+      final playback = _PreviewPlayback()..openError = error;
+      addTearDown(playback.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [playbackServiceProvider.overrideWithValue(playback)],
+          child: directorTestApp(
+            const MobileProductionMediaPage(
+              source: (
+                path: 'http://127.0.0.1:9123/preview',
+                type: 'video',
+                startAt: Duration.zero,
+                origin: PreviewOrigin.proxy,
+              ),
+            ),
+            locale: const Locale('zh', 'CN'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(expected), findsOneWidget);
+      expect(find.textContaining('MediaCodec'), findsNothing);
+      if (expected != playbackHint) {
+        expect(find.text(playbackHint), findsNothing);
+      }
+    });
+  }
+
   testWidgets('mobile preview opens audio paused and honors video autoplay', (
     tester,
   ) async {
@@ -684,6 +734,12 @@ void main() {
         await tester.tap(find.byTooltip('Play'));
         await tester.pumpAndSettle();
         expect(playback.player.value.isPlaying, isTrue);
+      } else {
+        playback.player.value = const VideoPlayerValue.erroneous(
+          exceedsCapabilities,
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('lower resolution'), findsOneWidget);
       }
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -703,6 +759,8 @@ class _PreviewResolver implements MediaPathResolver {
 }
 
 class _PreviewPlayback extends PlaybackService {
+  PlatformException? openError;
+
   @override
   final player = _PreviewPlayer();
 
@@ -712,6 +770,9 @@ class _PreviewPlayback extends PlaybackService {
     required String path,
     bool play = false,
   }) async {
+    if (openError case final error?) {
+      throw error;
+    }
     player.value = VideoPlayerValue(
       duration: const Duration(seconds: 3),
       size: const Size(160, 90),

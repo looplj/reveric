@@ -13,10 +13,12 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 //   .agents/rules/error-handling.md
+//   .agents/rules/i18n.md
 
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -296,10 +298,10 @@ class MobileProductionPlayer extends HookConsumerWidget {
       };
     }, [playback, owner, media]);
     if (opening.hasError) {
-      return Center(
-        child: RevericPlaceholder.error(
-          title: context.t(LocaleKeys.productionMediaUnavailable),
-        ),
+      return _playbackError(
+        context,
+        opening.error,
+        video: source.type == 'video',
       );
     }
     if (opening.connectionState != ConnectionState.done) {
@@ -314,6 +316,39 @@ class MobileProductionPlayer extends HookConsumerWidget {
       audio: source.type == 'audio',
     );
   }
+}
+
+Widget _playbackError(
+  BuildContext context,
+  Object? error, {
+  required bool video,
+}) {
+  // Media3 在打开时提供错误码，播放中断时 video_player 只保留错误描述。
+  const marker = 'format_supported=NO_EXCEEDS_CAPABILITIES';
+  final exceedsCapabilities =
+      video &&
+      switch (error) {
+        PlatformException(code: 'VideoError', details: {'errorCode': 4004}) =>
+          true,
+        PlatformException(code: 'VideoError', :final message) =>
+          message?.contains(marker) ?? false,
+        String description => description.contains(marker),
+        _ => false,
+      };
+  return Center(
+    child: SingleChildScrollView(
+      child: RevericPlaceholder.error(
+        title: context.t(
+          exceedsCapabilities
+              ? LocaleKeys.productionVideoExceedsCapabilities
+              : LocaleKeys.productionPlaybackFailed,
+        ),
+        description: exceedsCapabilities
+            ? context.t(LocaleKeys.productionVideoExceedsCapabilitiesHint)
+            : null,
+      ),
+    ),
+  );
 }
 
 class _PlayerControls extends HookWidget {
@@ -333,11 +368,7 @@ class _PlayerControls extends HookWidget {
             child: VideoPlayer(player),
           );
     if (value.hasError) {
-      return Center(
-        child: RevericPlaceholder.error(
-          title: context.t(LocaleKeys.productionMediaUnavailable),
-        ),
-      );
+      return _playbackError(context, value.errorDescription, video: !audio);
     }
     return Column(
       children: [

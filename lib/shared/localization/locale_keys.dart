@@ -497,6 +497,11 @@ abstract final class LocaleKeys {
   static const productionPhotosEmpty = 'screenplay.production.photosEmpty';
   static const productionMediaUnavailable =
       'screenplay.production.mediaUnavailable';
+  static const productionPlaybackFailed = 'screenplay.production.playbackFailed';
+  static const productionVideoExceedsCapabilities =
+      'screenplay.production.videoExceedsCapabilities';
+  static const productionVideoExceedsCapabilitiesHint =
+      'screenplay.production.videoExceedsCapabilitiesHint';
   static const productionFileMissing = 'screenplay.production.fileMissing';
   static const productionImage = 'screenplay.production.image';
   static const productionList = 'screenplay.production.list';
