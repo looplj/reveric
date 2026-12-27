@@ -1176,6 +1176,13 @@ Future<List<String>> fetchProviderModels(
           body['data'] as List,
           cache,
         ),
+      // 目录还包含图片、视频和音频模型，用 model_type 区分。
+      AiProviderType.haryai =>
+        (body['data'] as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .where((m) => m['model_type'] == 'text')
+            .map((m) => m['id'] as String)
+            .toList(),
       _ =>
         (body['data'] as List<dynamic>)
             .map((m) => (m as Map<String, dynamic>)['id'] as String)
