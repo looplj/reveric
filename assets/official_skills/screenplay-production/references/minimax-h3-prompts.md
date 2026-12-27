@@ -38,7 +38,7 @@ non_diegetic_music: ...
 
 ## Ref2VA：六个字段
 
-依次写 `subject_definitions`、`summary`、`retention_analysis`、`detailed_description`、`overall_soundscape`、`non_diegetic_music`。直接指向已绑定素材时使用完整 `<ref input_id="…" label="…" />`。
+依次写 `subject_definitions`、`summary`、`retention_analysis`、`detailed_description`、`overall_soundscape`、`non_diegetic_music`。直接指向已绑定素材时使用完整 `<ref input_id="…" label="…" />`。前三栏简明交代主体、任务和保留范围，把篇幅留给 `detailed_description` 中逐镜发生的变化。
 
 - `subject_definitions`：每行定义一个要沿用的可见主体，如人物、环境、道具或动作。用 `<Subject N>` 标记，写明素材来源和要沿用的特征，如 `<Subject 1> is the young woman in <ref input_id="…" label="林岚" />, with shoulder-length black hair and a grey wool coat.` 同一主体来自多张素材时，合在同一行交代各自提供的特征。独立承担首帧、尾帧、构图锚点、视频结构或音频参考的素材单独一行，写明对应的镜头或声音及其用途。
 - `summary`：用一小段文字概括目标视频的主要动作脉络及关键参考素材的用途。段首用方括号标明任务类型，如 `[reference generation]` 或 `[keyframe completion + reference generation]`。沿用已定义的引用标签。
@@ -65,6 +65,8 @@ non_diegetic_music: ...
 先保证每镜起始构图、动作与状态变化、运镜、声音与末帧终点完整连贯，再放入 H3 字段；帧模式同样保留完整的动作与状态变化。
 
 Ref2VA 先按共用成稿检查核对场内状态、逐镜可见范围与正文落点，再交叉核对 `subject_definitions`、`retention_analysis` 与 `detailed_description`。每个必要主体的来源、出镜镜头和正文中的可见位置应一致；画外或被遮挡的主体按剧情需要交代位置与声音。
+
+接近长度上限时，先删前三栏互相重复的描述，保留各栏必需的主体对应、任务类型和参考关系。核对 `detailed_description` 里仍能看到原稿的动作如何衔接、材质怎样随受力或光线改变、镜头跟到哪里、余波持续多久。
 
 ## 镜头、运镜与切点
 

@@ -168,6 +168,7 @@ const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
       'assets/official_skills/screenplay-production/references/examples/shot-dialogue.md',
       'assets/official_skills/screenplay-production/references/examples/shot-handoff.md',
       'assets/official_skills/screenplay-production/references/examples/shot-reveal.md',
+      'assets/official_skills/screenplay-production/references/examples/shot-scale.md',
       'assets/official_skills/screenplay-production/references/examples/shot-stylized-action.md',
       'assets/official_skills/screenplay-production/references/gpt-image-prompts.md',
       'assets/official_skills/screenplay-production/references/image-character-sheets.md',
@@ -193,9 +194,9 @@ const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
     ],
     version: 14,
     contentHash:
-        'dbf8c77da8fbfa638c124533a61d04455a6a1064f725521b3ba186bbe25df57a',
+        '7b63371c3ccf3d8c78f9e2b6e3dc1c2e3a24d140a166df0a7d60c70356cc2539',
     sortOrder: 6,
-    updatedAt: '2026-12-26T19:32:36+08:00',
+    updatedAt: '2026-12-28T15:33:00+08:00',
   ),
 ];
 

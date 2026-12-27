@@ -23,4 +23,4 @@ Medium shot, a woman in her thirties with a grey wool coat slides a brass key ac
 - **对白与语言**：在引号前指明说话人与口语语种（如 `The man says in Mandarin in a low, slow voice, "你真的要走？"`），原话逐字保留。
 - **音效与环境音**：音效写 `SFX: ...`，环境底声写 `Ambient noise: ...`；配乐没有独立字段，用句子或 `SFX:` 说明配器与进入时机。声音驱动人物反应或动作时，按因果顺序写进动作句。
 - **多图参考（仅当运行时支持 `reference` 模式）**：用身份称呼衔接完整 `<ref input_id="…" label="…" />`（如 `Using the provided images for the woman <ref input_id="…" label="林岚" /> and the apartment <ref input_id="…" label="客厅" />, create a medium shot of ...`），每张图对应单个明确主体且不超过运行时上限。
-- **首帧／首尾帧**：直接写镜头运动、主体变化与两端过渡，不重复外观与负面清单（需要安静空境就正面写 `an empty street`，不堆砌“no ...”）。
+- **首帧／首尾帧**：直接写镜头运动、主体变化与两端过渡，省去静态外观复述与负面清单（需要安静空境就正面写 `an empty street`，不堆砌“no ...”）。

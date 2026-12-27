@@ -13,12 +13,12 @@ metadata:
 
 按「工具技能」（剧本作品用「剧本工具使用规范」，画布作品用「画布作品工具」）读取实际生效风格、文本输入与字段契约；自动注入的风格不重复抄写，保留用户指定风格。独立文件加工与多轨拼剪使用「媒体处理与剪辑」。
 
-## 核心制作主干（先图定空间，再视频动起来）
+## 核心制作主干
 
-1. **先定风格与空间真源**：确认视觉风格、角色定妆/音色与关键场景道具；涉及多人固定站位、座位或复杂布局的场次，先产出目标画幅的**带主角色空间布局锚定图**（或用导演台定机位），不拿对称空场图直接赌视频空间。
-2. **关键帧先行，按三类衔接定首帧**：换机位、换景别、切画风或精细道具特写，先在图片层由布局锚定图（或前段实拍帧）生成并验收本镜首帧关键帧，再交视频模型演绎动态；同机位不断镜续拍时，根据任务选用源视频延长或出点帧起拍（细则见 [制片流程](references/production.md)）。
-3. **控制单段任务熵**：单段视频聚焦一个主导机位或一组稳定空间关系，不把多个不同朝向机位、大幅画风切换或复杂屏幕读字硬塞进单次长生成；跨方位切镜交给关键帧与剪辑硬切。
-4. **分阶段独立把关**。保存提示词与配置后，核验开工条件与逻辑，修完硬伤并通过审查后再提交该片段生成。关键帧成批产出或视频出片后，先盲看画面，记录空间关系与道具状态，再对照基准核验。发现错位先返修，不把错误帧传给下一段（细则见 [制片流程](references/production.md)）。
+1. **先定风格与共用素材**：确认视觉风格、角色定妆、跨镜对白音色与关键场景道具；需要提前统一复杂多人站位或走位路线时，按需补充空间布局参考或用导演台预演。
+2. **先编排变化，再决定怎么拍**。按 [分镜指南](references/storyboard.md) 找出改变局面或观众判断的那一刻。同一轴线内可以连续演完，也可以围绕它紧凑切镜。写视频提示词时先写出能看见、听见的过程，再适配模型格式。
+3. **按场景与模型能力权衡参考与首帧**。结合当前模型的多图参考能力、镜头动态需求与跨段衔接要求，自主判断采用多图参考直出、补充空间布局参考、绑定首帧（或前段出点帧）还是源视频延长，细则见 [制片流程](references/production.md)。
+4. **分阶段独立把关**。保存提示词与配置后，先核验开工条件与逻辑，修完硬伤并通过审查后再提交该片段生成。关键帧或视频出片后先盲看画面，核对空间关系、人物与道具状态，再对照基准核验；发现错位先返修，不把错误结果传给下游（细则见 [制片流程](references/production.md)）。
 
 ## 进入任务与工作边界
 
@@ -31,17 +31,17 @@ metadata:
 
 | 用户任务 | 首先读取 | 条件追加与后续路线 |
 |---|---|---|
-| 从剧本或创意制作短片，或接手已有作品完成整片 | [制片流程](references/production.md) 的风格与共用素材两节 | 先定风格，再准备角色、音色与空间布局锚定图（新建人物定妆按 [人物定妆、转面与状态变体](references/image-character-sheets.md) 做四宫格）；后续按阶段读取下方附件。全流程参考见 [整场制作案例](references/examples/scene-example.md) |
+| 从剧本或创意制作短片，或接手已有作品完成整片 | [制片流程](references/production.md) 的风格与共用素材两节 | 先定风格，再准备角色定妆（新建人物定妆按 [人物定妆、转面与状态变体](references/image-character-sheets.md) 做四宫格）、音色与场景道具；后续按阶段读取下方附件。全流程参考见 [整场制作案例](references/examples/scene-example.md) |
 | 设计或调整人物外貌、服装与气质 | [人物选角与造型](references/character-design.md) | 写图像成稿时进入下方人物场景图或定妆图路线 |
 | 已有造型，制作人物与环境同框的图片 | [人物场景图、复杂姿态与镜面构图](references/image-scene-portrait.md) | 用已有素材时追加 [图片资产与参考](references/image-references.md)；成稿按 [图像模型提示词适配](references/image-prompts.md) 选模型附件 |
 | 制作或修改人物定妆板（含四宫格）、转面图或状态变体 | [图片资产与参考](references/image-references.md) → [人物定妆、转面与状态变体](references/image-character-sheets.md) | 需重新定造型先走人物设计路线；成稿按 [图像模型提示词适配](references/image-prompts.md) |
 | 设计或修正连续走位、绕障碍、跨镜接位，或用导演台布景、排机位、预演 | [分镜指南](references/storyboard.md) 的占位与导演台节 | 决定参考方式前先读。使用 3D 导演台时，再读「工具技能」的导演文档附件 |
-| 制作场景图、布局锚定图、道具图、站位图、首尾帧或分镜拼图 | [图片资产与参考](references/image-references.md) → [图片提示词配方](references/image-recipes.md) | 站位/起点未定时读 [分镜指南](references/storyboard.md)；成稿按 [图像模型提示词适配](references/image-prompts.md) |
-| 拆分镜，调整站位、动作、景别或切点 | [分镜指南](references/storyboard.md) | 涉及跨段接缝、三类衔接或总时长读 [制片流程](references/production.md)；写正文时入视频路线 |
-| 编写、实质改写或审查视频提示词 | [视频提示词](references/video-prompts.md) → [镜头任务配方](references/shot-recipes.md) | 涉及空间与镜头设计变化先读 [分镜指南](references/storyboard.md)；具体案例按配方表取用，按视频模型系列选读格式附件 |
+| 制作场景图、空间布局参考、道具图、站位图、首尾帧或分镜拼图 | [图片资产与参考](references/image-references.md) → [图片提示词配方](references/image-recipes.md) | 站位/起点未定时读 [分镜指南](references/storyboard.md)；成稿按 [图像模型提示词适配](references/image-prompts.md) |
+| 拆分镜，调整站位、动作、景别或切点 | [分镜指南](references/storyboard.md) | 涉及跨段接缝、参考与首帧取舍或总时长读 [制片流程](references/production.md)；写正文时入视频路线 |
+| 编写、实质改写或审查视频提示词 | [视频提示词](references/video-prompts.md) → [镜头任务配方](references/shot-recipes.md) | 从剧情新编、调整人物行为、空间或切点时先读 [分镜指南](references/storyboard.md)。新写或重写成稿时，先按配方表选读一份最接近的完整范例，再按所用模型适配 |
 | 用 AI 修改原视频画面或声音、向前或向后延长视频 | [模型能力与配置](references/model-capabilities.md) → [视频提示词](references/video-prompts.md) 的对应模型附件 | 先查看源片和接缝，再按「工具技能」的分镜与媒体节点附件绑定源视频；仅裁切或拼接交给「媒体处理与剪辑」 |
 | 仅更换模型、画幅、时长或输入方式 | [模型能力与配置](references/model-capabilities.md) | 图片入 [图像模型提示词适配](references/image-prompts.md)，视频入 [视频提示词](references/video-prompts.md) 按新模型重排 |
-| 提交生成、绑定参考、采用结果 | [制片流程](references/production.md) 依赖与提交顺序节 | 先完成开工前审查并等待放行，再按三类衔接排定串并行与首帧关键帧；操作前必读「工具技能」分镜与媒体节点附件，模型未核查时读 [模型能力与配置](references/model-capabilities.md) |
+| 提交生成、绑定参考、采用结果 | [制片流程](references/production.md) 依赖与提交顺序节 | 先完成开工前审查并等待放行，再按实际画面依赖排定串并行提交顺序；操作前必读「工具技能」分镜与媒体节点附件，模型未核查时读 [模型能力与配置](references/model-capabilities.md) |
 | 检查、补拍或返修生成结果 | [结果诊断与改写对照](references/troubleshooting.md) → [制片流程](references/production.md) 验收与替换节 | 读帧/音轨/接缝对比用「媒体处理与剪辑」；纯提交故障先按「工具技能」查配置与输入 |
 
 调用 `<skill_resources>` 时 `name` 使用「剧本制片」，按上表精确路径直接 `reference-get`；未知附件路径时再 `reference-list`。
