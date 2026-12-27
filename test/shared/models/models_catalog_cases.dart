@@ -67,7 +67,12 @@ void main() {
       for (final type in ['openai', 'codex', 'api88']) {
         expect(supports(type, astra), isTrue, reason: type);
       }
-      for (final model in [gemini, 'gemini-3.8-flash', 'gemini-2.5-pro']) {
+      for (final model in [
+        gemini,
+        'gemini-helium',
+        'gemini-3.8-flash',
+        'gemini-2.5-pro',
+      ]) {
         expect(supports('gemini', model), isTrue, reason: model);
         expect(supports('api88', model), isTrue, reason: model);
         expect(supports('openai', model), isFalse, reason: model);
@@ -157,7 +162,7 @@ void main() {
       expect(lookupCatalogReasoningEfforts('gemini-4-unknown'), isNull);
       expect(
         aiProviderBuiltinDefaults.firstWhere((p) => p.id == 'gemini').models,
-        containsAll(['gemini-4-hydrogen', 'gemini-4-neon']),
+        containsAll(['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-helium']),
       );
     },
   );
@@ -308,6 +313,7 @@ void main() {
         'gemini-4-carbon',
         'gemini-4-neon',
         'gemini-4-argon',
+        'google/gemini-helium-latest',
         'gemini-flash-latest',
         'qwen3.8-max',
         'qwen3.6-plus',
@@ -315,6 +321,8 @@ void main() {
         'kimi-k2.7-code',
         'glm-5.3-flash',
         'glm-5v-turbo',
+        'workbuddy/hy4.1-flash',
+        'tencent/Hy4.1-flash-20261224',
         'grok-4.7',
         'doubao-seed-2-1-pro-260915',
         'minimax-m3',
@@ -443,6 +451,10 @@ void main() {
       // kimi-k2.5 在 catalog 中标记 useThinkingField。
       expect(resolveReasoningEffort('none', modelId: 'kimi-k2.5'), 'none');
       expect(resolveReasoningEffort('on', modelId: 'kimi-k2.5'), 'on');
+      expect(
+        resolveReasoningEffort('none', modelId: 'workbuddy/hy4.1-flash'),
+        'none',
+      );
     });
 
     test('非 thinking 字段模型的开关值映射为 null，不发送无效 reasoning_effort', () {
@@ -476,7 +488,6 @@ void main() {
                 ...unknownIds,
                 ...gptIds,
                 'grok-4.20-non-reasoning',
-                'deepseek-v4-flash-free',
                 'kimi-k2.5',
               ],
               imageModels: ['custom-image'],
@@ -532,7 +543,6 @@ void main() {
           expect(reasoningEffortForOption(option, 'max'), 'max');
         }
         expect(options['grok-4.20-non-reasoning']!.reasoningEfforts, isNull);
-        expect(options['deepseek-v4-flash-free']!.reasoningEfforts, isNull);
         expect(options['kimi-k2.5']!.reasoningEfforts, ['none', 'on']);
         expect(
           settings
@@ -701,6 +711,7 @@ void main() {
       ('qwen3.7-flash', 1000000, 128000, ['low', 'medium', 'high']),
       ('glm-5.3', 1000000, 128000, ['low', 'high', 'max']),
       ('glm-5.3-flash', 1000000, 128000, ['low', 'high', 'max']),
+      ('workbuddy/hy4.1-flash', 1000000, 64000, ['none', 'high']),
       (
         'claude-opus-5',
         1000000,
@@ -716,6 +727,12 @@ void main() {
       ('gemini-4-carbon', 1000000, 64000, ['low', 'medium', 'high']),
       ('gemini-4-neon', 1000000, 64000, ['low', 'medium', 'high', 'xhigh']),
       ('gemini-4-argon-preview', 1000000, 64000, ['low', 'medium', 'high']),
+      (
+        'gemini-helium',
+        1000000,
+        64000,
+        ['minimal', 'low', 'medium', 'high', 'xhigh'],
+      ),
     ];
     for (final (id, context, output, efforts) in cases) {
       expect(lookupCatalogLimit(id)?.context, context, reason: id);
@@ -726,20 +743,19 @@ void main() {
     expect(lookupCatalogLimit('qwen3.8-max-0902')?.context, 1000000);
   });
 
-  test(
-    'free model aliases use the shared 200K configuration before family rules',
-    () {
-      for (final modelId in const [
-        'glm-5.3-flash-free',
-        'mimo-v2.5-free',
-        'deepseek-v4-flash-free',
-        'deepseek-v4.1-flash-free',
-      ]) {
-        expect(lookupCatalogLimit(modelId)?.context, 200000, reason: modelId);
-        expect(lookupCatalogImageInput(modelId), isFalse, reason: modelId);
-      }
-    },
-  );
+  test('free suffixes inherit the model family configuration', () {
+    final matcher = ModelCatalogMatcher(modelsCatalog);
+    for (final id in [
+      'glm-5.3-flash',
+      'mimo-v2.5',
+      'deepseek-v4-flash',
+      'deepseek-v4.1-flash',
+    ]) {
+      final entry = matcher.lookup(id)!;
+      expect(matcher.lookup('$id-free'), same(entry), reason: id);
+      expect(matcher.lookup('$id-free-latest'), same(entry), reason: id);
+    }
+  });
 
   test('request temperature combines provider opt-in and catalog aliases', () {
     const options = AgentConfig(temperature: 0.3);
@@ -760,7 +776,7 @@ void main() {
     expect(
       enabled
           .copyWith(reasoningEffort: 'high')
-          .requestTemperature('deepseek-v4-flash-free'),
+          .requestTemperature('glm-5.3-flash'),
       0.3,
     );
   });
@@ -801,6 +817,7 @@ void main() {
         'gpt-6.2-sol',
         'gpt-6.2-next',
         'gpt-6-next',
+        'google/gemini-helium',
         'kimi-k3',
         'kimi-k2.6',
         'kimi-k2.7-code',

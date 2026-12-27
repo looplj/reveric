@@ -39,6 +39,7 @@ void main() {
     ('gemini-2.5-flash', false),
     ('gemini-3.8-flash', true),
     ('gemini-4-carbon', true),
+    ('gemini-helium', true),
   ]) {
     test('audio in user and tool messages for $model', () {
       const clip = AudioBlock(
@@ -245,6 +246,8 @@ void main() {
   group('Gemini thinking configuration', () {
     for (final streaming in [false, true]) {
       for (final (model, effort, budget, wire) in [
+        ('gemini-helium', 'minimal', null, 'MINIMAL'),
+        ('google/gemini-helium-latest', 'xhigh', null, 'XHIGH'),
         ('gemini-4-hydrogen', 'xhigh', null, 'XHIGH'),
         ('gemini-4-neon', 'xhigh', null, 'XHIGH'),
         ('google/gemini-4-hydrogen-preview', 'medium', null, 'MEDIUM'),

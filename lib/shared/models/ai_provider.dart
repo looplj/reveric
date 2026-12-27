@@ -841,6 +841,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     models: [
       'gemini-4-hydrogen',
+      'gemini-helium',
       'gemini-4-neon',
       'gemini-4-carbon',
       'gemini-4-argon',

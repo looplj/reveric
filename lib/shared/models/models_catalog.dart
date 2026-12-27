@@ -343,6 +343,16 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
     supportsMultimodalToolResults: true,
     limit: _gemini4Limit,
   ),
+  // https://ai.google.dev/gemini-api/docs/whats-new-gemini-helium
+  'gemini-helium': ModelCatalogEntry(
+    matches: ['gemini-helium-*'],
+    temperatureSupport: ModelTemperatureSupport.fixed,
+    modalities: _geminiInputModalities,
+    reasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+    useThinkingLevel: true,
+    supportsMultimodalToolResults: true,
+    limit: _gemini4Limit,
+  ),
   // https://ai.google.dev/gemini-api/docs/thinking
   'gemini-3.8-flash': ModelCatalogEntry(
     matches: ['gemini-3.8-flash-*'],
@@ -655,6 +665,17 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
     limit: ModelCatalogLimit(context: _200k, output: _128k),
   ),
 
+  // ── Tencent / Hunyuan ───────────────────────────────────────────────────
+  // https://huggingface.co/tencent/Hy4.1-flash
+  // https://openrouter.ai/tencent/hy4.1-flash/providers
+  'hy4.1-flash': ModelCatalogEntry(
+    matches: ['hy4.1-flash-*'],
+    modalities: ModelCatalogModalities(input: ['text', 'image']),
+    reasoningEfforts: ['none', 'high'],
+    useThinkingField: true,
+    limit: ModelCatalogLimit(context: _1m, output: _64k),
+  ),
+
   // ── xAI / Grok ───────────────────────────────────────────────────────────
   // grok-4.20/4.3: 1M context; grok-4.5/4.6/4.7: 500K
   // https://docs.x.ai/docs/models
@@ -860,20 +881,6 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
     modalities: ModelCatalogModalities(input: ['text']),
     reasoningEfforts: ['low', 'medium', 'high'],
     limit: ModelCatalogLimit(context: _1m, output: _32k),
-  ),
-  // 免费模型别名的共用限制，精确别名优先于系列通配规则。
-  'deepseek-v4-flash-free': ModelCatalogEntry(
-    matches: [
-      'deepseek-v4-flash-free-*',
-      'glm-5.3-flash-free',
-      'glm-5.3-flash-free-*',
-      'mimo-v2.5-free',
-      'mimo-v2.5-free-*',
-      'deepseek-v4.1-flash-free',
-      'deepseek-v4.1-flash-free-*',
-    ],
-    modalities: ModelCatalogModalities(input: ['text']),
-    limit: ModelCatalogLimit(context: _200k),
   ),
 };
 
