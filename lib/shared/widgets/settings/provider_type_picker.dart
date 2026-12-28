@@ -66,6 +66,7 @@ List<String> providerTypePickerTypes() {
     'agnes',
     'openrouter',
     'trustedrouter',
+    'haryai',
   ];
   const firstTrailingRank = 2;
   final compatibleRank = firstTrailingRank + trailingPlatforms.length;
