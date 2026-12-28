@@ -35,6 +35,7 @@ Future<http.Response> sendUpload(
   http.BaseRequest request,
   String stage, {
   required String apiKey,
+  bool sensitive = false,
   Duration timeout = const Duration(minutes: 2),
 }) async {
   try {
@@ -44,7 +45,7 @@ Future<http.Response> sendUpload(
   } catch (error) {
     log.warning(
       'stage=$stage ${request.method} host=${request.url.host} '
-      'type=${error.runtimeType} ${safeMediaDiagnostic(error, apiKey)}',
+      'type=${error.runtimeType} ${sensitive ? '[signed upload]' : safeMediaDiagnostic(error, apiKey)}',
     );
     throw uploadError(VideoErrorCode.unavailable, '${stage}_unknown');
   }
@@ -56,6 +57,7 @@ void checkUploadStatus(
   http.Response response,
   String stage, {
   required String apiKey,
+  bool sensitive = false,
   int? expected,
 }) {
   final status = response.statusCode;
@@ -64,7 +66,7 @@ void checkUploadStatus(
   }
   log.warning(
     'stage=$stage host=${response.request?.url.host} status=$status '
-    '${safeMediaDiagnostic(response.body, apiKey)}',
+    '${sensitive ? '[signed upload]' : safeMediaDiagnostic(response.body, apiKey)}',
   );
   throw uploadError(
     switch (status) {

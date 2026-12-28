@@ -99,3 +99,13 @@ Future<void> seedDefaultModelGoProvider(AppDatabase database) async {
     await database.aiProviderDao.upsert(aiProviderBuiltinById('modelgo')!);
   });
 }
+
+Future<void> seedDefaultApiBarProvider(AppDatabase database) async {
+  await database.transaction(() async {
+    final existing = await database.aiProviderDao.getAllIncludingDeleted();
+    if (existing.any((provider) => provider.id == 'apibar')) {
+      return;
+    }
+    await database.aiProviderDao.upsert(aiProviderBuiltinById('apibar')!);
+  });
+}

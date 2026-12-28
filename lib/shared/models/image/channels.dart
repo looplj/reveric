@@ -27,6 +27,7 @@ enum ImageProtocol {
   openrouter_image,
   atlascloud_image,
   openai_images,
+  apibar_images,
   new_api_images,
   codex_image,
   gemini_image,
@@ -118,6 +119,9 @@ const _openrouterDefaults = ImageRequestDefaults(
   responseFormat: ConfigValue(null),
   outputFormat: ConfigValue(null),
 );
+
+/// APIBar 的公开模型目录按供应商实例登记，刷新时整份替换。
+final apiBarImageModels = <String, Map<String, ImageChannelModel>>{};
 
 final imageChannelModels = <ImageProtocol, Map<String, ImageChannelModel>>{
   ..._listedImageChannels,
@@ -1074,6 +1078,9 @@ ImageChannelModel? lookupImageChannelModel(
   String? modelId, {
   String? providerId,
 }) {
+  if (providerType == 'apibar') {
+    return apiBarImageModels[providerId]?[modelId?.trim()];
+  }
   if (providerType == 'modelgo') {
     return _modelGoImage(
       modelId?.trim(),

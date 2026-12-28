@@ -1,6 +1,7 @@
 // 职责: 参考图上传前的按需压缩 — 纯计算，可在 isolate 中执行，决定是否缩放/重编码
 // 关联文件:
 //   lib/shared/services/ai/image.dart
+//   lib/shared/services/ai/uploads/apibar.dart
 //   lib/shared/services/map_place_name_reader.dart
 
 import 'dart:typed_data';
@@ -172,4 +173,47 @@ ImageReferenceCompressionResult compressImageReference(
         'ratio=${(encoded.length / originalBytes).toStringAsFixed(3)} '
         'quality=$quality dimensions=${working.width}x${working.height}',
   );
+}
+
+/// APIBar 保留原分辨率，优先选取能压到 1.9 MB 的最高质量，最低 Q90。
+Uint8List? compressApiBarPng(Uint8List bytes) {
+  const targetBytes = 1900000;
+  final decoder = img.PngDecoder();
+  final info = decoder.startDecode(bytes);
+  if (info == null || info.width <= 0 || info.height <= 0) {
+    throw const FormatException('Invalid PNG header');
+  }
+  if (decoder.info.isAnimated ||
+      decoder.info.bits > 8 ||
+      info.width > 65535 ||
+      info.height > 65535 ||
+      info.width * info.height > 24000000) {
+    return null;
+  }
+  var image = decoder.decodeFrame(0);
+  if (image == null) {
+    throw const FormatException('Invalid PNG frame');
+  }
+  // JPEG 编码器会原地混合背景。先铺一次白底，避免多档编码让半透明区域逐次变亮。
+  if (image.hasAlpha) {
+    final background = img.Image(width: image.width, height: image.height)
+      ..clear(img.ColorRgb8(255, 255, 255));
+    image = img.compositeImage(background, image);
+  }
+  late Uint8List jpeg;
+  for (final quality in const [95, 92, 90]) {
+    jpeg = img.encodeJpg(
+      image,
+      quality: quality,
+      chroma: img.JpegChroma.yuv420,
+    );
+    if (jpeg.length <= targetBytes || bytes.length <= targetBytes) {
+      break;
+    }
+  }
+  if (bytes.length > targetBytes) {
+    return jpeg.length < bytes.length ? jpeg : null;
+  }
+  // 原图已达标时，至少节省 20% 才值得有损转码。
+  return jpeg.length * 5 <= bytes.length * 4 ? jpeg : null;
 }

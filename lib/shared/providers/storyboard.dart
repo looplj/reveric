@@ -17,6 +17,7 @@ import '../models/plugin/provider_registry.dart';
 import '../models/work_ref.dart';
 import '../services/remote_access/production.dart';
 import 'remote_reading.dart';
+import '../services/ai/apibar.dart';
 import '../services/ai/purefox_media.dart';
 import '../services/production/canvas_service.dart';
 import '../services/production/generation_tasks.dart';
@@ -255,6 +256,7 @@ final storyboardModelOptionsProvider = StreamProvider.autoDispose
       for (final revision in [
         pluginProviderModels,
         openRouterMediaModelRevision,
+        apiBarModelRevision,
         purefoxMediaModelRevision,
       ]) {
         revision.addListener(refresh);

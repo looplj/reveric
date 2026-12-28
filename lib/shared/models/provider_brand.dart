@@ -4,7 +4,10 @@
 //   lib/shared/widgets/settings/provider_overview.dart
 //   lib/shared/widgets/settings/provider_logo.dart
 
+const apiBarOrigin = 'https://apibar.net';
+
 const providerChannelUrls = {
+  'apibar': '$apiBarOrigin/console/#/keys',
   'mimo': 'https://mimo.mi.com/platform/console',
   'metaso': 'https://metaso.cn/minimax-h3/?s=Reveric',
   'compshare':
@@ -42,6 +45,7 @@ const providerChannelUrls = {
 };
 
 const providerLogoAssets = <String, String>{
+  'apibar': 'assets/icons/providers/apibar.svg',
   'openai': 'assets/icons/providers/openai.png',
   'openai_compatible': 'assets/icons/providers/openai.png',
   'anthropic': 'assets/icons/providers/anthropic.png',

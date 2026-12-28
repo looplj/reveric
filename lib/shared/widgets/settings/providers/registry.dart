@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import 'api88.dart';
+import 'apibar.dart';
 import 'apikey.dart';
 import 'compshare.dart';
 import 'infistar.dart';
@@ -41,6 +42,7 @@ const providerShowcases = <String, ProviderShowcase>{
   'apikey': apikeyShowcase,
   'noonoo': noonooShowcase,
   'infistar': infistarShowcase,
+  'apibar': apiBarShowcase,
 };
 
 /// 供应商列表中的促销标语；未登记时回退到能力摘要。

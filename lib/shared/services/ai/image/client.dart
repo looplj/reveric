@@ -78,6 +78,9 @@ abstract class ImageClient {
   /// 不支持参考图编辑的协议返回 false。
   bool get supportsEdit => true;
 
+  /// 提交或查询回执建议的下次查询间隔，未指定时由任务服务调度。
+  Duration? get retryAfter => null;
+
   Future<ProviderSubmitResult> submit(
     SubmitImageInput request,
     ImageOutputContext outputs,
@@ -420,6 +423,7 @@ void throwForImageHttpFailure({
     debugMessage:
         'HTTP $code for ${safeImageUriForLog(uri)} response=${safeImageSerializeForLog(data)}',
     code: errorCode,
+    statusCode: statusCode,
     failureCode: code >= 400 && code < 500 ? 'rejected' : 'submission_unknown',
   );
 }

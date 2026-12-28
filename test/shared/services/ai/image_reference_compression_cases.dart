@@ -6,11 +6,61 @@
 
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:reveric/shared/services/ai/image_reference_compression.dart';
 
 void main() {
+  test('APIBar encodes transparent PNG at Q95 without resizing', () {
+    final image = img.Image(width: 2304, height: 160, numChannels: 4);
+    for (final pixel in image) {
+      if (pixel.x >= 64) {
+        pixel.setRgba(pixel.x % 256, pixel.y, 72, 255);
+      }
+    }
+    final png = img.encodePng(image, level: 0);
+    expect(png.length, greaterThan(1024 * 1024));
+    final jpeg = compressApiBarPng(png)!;
+    expect(
+      jpeg,
+      img.encodeJpg(image, quality: 95, chroma: img.JpegChroma.yuv420),
+    );
+    final decoded = img.decodeJpg(jpeg)!;
+    expect((decoded.width, decoded.height), (image.width, image.height));
+    final background = decoded.getPixel(10, 10);
+    expect([
+      background.r,
+      background.g,
+      background.b,
+    ], everyElement(greaterThan(250)));
+  });
+
+  // 三种噪声图分别在 Q92、Q90 达标，或到 Q90 后仍超过 1.9 MB。
+  for (final (height, quality, fits) in [
+    (1152, 92, true),
+    (1360, 90, true),
+    (1440, 90, false),
+  ]) {
+    test('APIBar selects Q$quality for 1536x$height without resizing', () {
+      final image = _noisyImage(width: 1536, height: height);
+      final png = img.encodePng(image, level: 0);
+      final jpeg = compressApiBarPng(png)!;
+      final expected = img.encodeJpg(
+        image,
+        quality: quality,
+        chroma: img.JpegChroma.yuv420,
+      );
+      expect(jpeg.length <= 1900000, fits);
+      expect(listEquals(jpeg, expected), isTrue);
+    });
+  }
+
+  test('APIBar keeps the original PNG when JPEG saves too little', () {
+    final png = img.encodePng(img.Image(width: 1024, height: 1024));
+    expect(compressApiBarPng(png), isNull);
+  });
+
   test('compresses and downscales an oversized reference', () {
     final sourceBytes = Uint8List.fromList(
       img.encodePng(_noisyImage(width: 2200, height: 1600)),

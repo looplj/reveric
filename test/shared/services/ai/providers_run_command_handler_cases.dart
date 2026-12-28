@@ -11,12 +11,14 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/image/channels.dart';
+import 'package:reveric/shared/models/provider_model.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/ai/provider_resources.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/apibar_models.dart';
 import '../../../helpers/novel_write_fixture.dart';
 
 AiProvider provider(String type, {String? id, bool enabled = true}) =>
@@ -682,6 +684,31 @@ void main() {
     expect(unknown['catalog_model_id'], isNull);
   });
 
+  test('APIBar exposes Seedance limits only for mapped models', () {
+    registerApiBarFixture();
+    final config = provider('apibar').copyWith(
+      videoModels: ['seedance-2.5', 'seedance-2.6-per-call', 'unmapped'],
+    );
+    final entry = providerModelResource(config, 'video', 'seedance-2.5');
+    expect(entry['available'], isTrue);
+    final caps = entry['capabilities'];
+    expect(caps['resolutions'], ['480p', '720p', '1080p']);
+    expect(caps['requires_audio'], isTrue);
+    expect(caps['supports_draft'], isFalse);
+    expect(caps['references']['video']['max_count'], 10);
+    final perCall = providerModelResource(
+      config,
+      'video',
+      'seedance-2.6-per-call',
+    );
+    expect(perCall['capabilities']['resolutions'], ['720p']);
+    expect(perCall['capabilities']['durations'].first, 4);
+    expect(
+      providerModelResource(config, 'video', 'unmapped')['available'],
+      isFalse,
+    );
+  });
+
   test(
     'configured custom media gets protocol options without claiming verified limits',
     () {
@@ -695,7 +722,7 @@ void main() {
             continue;
           }
           final entry = providerModelResource(config, kind, id);
-          if (kind == 'video' && config.typeConfig.usesNewApi) {
+          if (kind == 'video' && requiresVideoModelMapping(type)) {
             expect(entry['available'], false, reason: type);
             expect(entry['unavailable_reason'], 'model_unsupported_by_adapter');
             expect(entry['capabilities'], isNull);

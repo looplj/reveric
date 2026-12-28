@@ -15,7 +15,43 @@ void main() {
   setUp(() => database = AppDatabase.forTest(NativeDatabase.memory()));
   tearDown(() => database.close());
 
-  test('ModelGo is created by default and appears before 88API', () async {
+  test(
+    'APIBar starts disabled and keeps edits and soft deletion on restart',
+    () async {
+      final task = defaultAppInitializationTasks().singleWhere(
+        (task) => task.id == 'default_apibar_provider_v1',
+      );
+      await ensureAppInitializationTasks(database: database, tasks: [task]);
+      final dao = database.aiProviderDao;
+      final provider = (await dao.getById('apibar'))!;
+      expect(provider.name, 'APIBar');
+      expect(provider.type, 'apibar');
+      expect(provider.builtin, isTrue);
+      expect(provider.enabled, isFalse);
+      expect(provider.apiKey, isEmpty);
+      expect(provider.canDelete, isTrue);
+      expect(provider.effectiveBaseUrl, 'https://apibar.net/v1');
+      await dao.upsert(
+        provider.copyWith(
+          enabled: true,
+          apiKey: 'user-key',
+          models: ['glm-5.3'],
+        ),
+      );
+      await seedDefaultApiBarProvider(database);
+      final saved = (await dao.getById('apibar'))!;
+      expect(saved.apiKey, 'user-key');
+      expect(saved.enabled, isTrue);
+      expect(saved.models, ['glm-5.3']);
+      await dao.softDelete('apibar');
+      await seedDefaultApiBarProvider(database);
+      await ensureAppInitializationTasks(database: database, tasks: [task]);
+      expect(await dao.getById('apibar'), isNull);
+      expect(await dao.getAllIncludingDeleted(), hasLength(1));
+    },
+  );
+
+  test('Default providers start with ModelGo, 88API and APIBar', () async {
     final tasks = defaultAppInitializationTasks()
         .where(
           (task) =>
@@ -26,9 +62,10 @@ void main() {
     await ensureAppInitializationTasks(database: database, tasks: tasks);
     final providers = await database.aiProviderDao.getAll();
     final ordered = AiSettings.mergeWithRequiredProviders(providers);
-    expect(ordered.map((provider) => provider.id).take(2), [
+    expect(ordered.map((provider) => provider.id).take(3), [
       'modelgo',
       'api88',
+      'apibar',
     ]);
   });
 

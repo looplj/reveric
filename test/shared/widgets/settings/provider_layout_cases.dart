@@ -587,6 +587,7 @@ void main() {
     ('apikey', 'https://api.apikey.fan/v1'),
     ('noonoo', 'https://api.noonoo.ai/v1'),
     ('infistar', 'https://infistar.cc/v1'),
+    ('apibar', 'https://apibar.net/v1'),
   ]) {
     for (final (platform, locale) in [
       (TargetPlatform.macOS, const Locale('en')),
@@ -644,6 +645,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(draft.name, switch (type) {
             'apikey' => 'APIKEY.FAN',
+            'apibar' => 'APIBar',
             'noonoo' => 'noonoo.ai',
             _ => locale.languageCode == 'zh' ? '无限星河' : 'Infistar',
           });
@@ -652,14 +654,15 @@ void main() {
             AiModelKind.chat,
             AiModelKind.image,
             AiModelKind.video,
-            AiModelKind.audio,
+            if (type != 'apibar') AiModelKind.audio,
           });
           expect(draft.supportedModelKinds, isNot(contains(AiModelKind.asr)));
           final types = providerTypePickerTypes();
           expect(
             types.indexOf(type),
             types.indexOf(switch (type) {
-                  'apikey' => 'api88',
+                  'apibar' => 'api88',
+                  'apikey' => 'apibar',
                   'noonoo' => 'bach',
                   _ => 'noonoo',
                 }) +
@@ -671,7 +674,37 @@ void main() {
             expect(types.indexOf('noonoo'), types.indexOf('bach') + 1);
             expect(types.indexOf('ooki'), types.indexOf('infistar') + 1);
           }
-          expect(find.text('Claude · GPT · Gemini'), findsOneWidget);
+          if (type == 'apibar') {
+            final zh = locale.languageCode == 'zh';
+            expect(
+              find.text(zh ? '一把密钥，调用多款模型' : 'One key, many models'),
+              findsOneWidget,
+            );
+            for (final price in [
+              '¥0.40',
+              '¥1.00',
+              '¥0.04',
+              '¥6.50',
+              '¥45.30',
+            ]) {
+              expect(find.text(price), findsOneWidget);
+            }
+            expect(find.text(zh ? '约 1.4 折' : '≈86% off'), findsOneWidget);
+            expect(
+              find.text(locale.languageCode == 'zh' ? '推广' : 'Sponsored'),
+              findsOneWidget,
+            );
+            expect(
+              providerChannelUrls[type],
+              'https://apibar.net/console/#/keys',
+            );
+            expect(
+              (await rootBundle.load(providerLogoAsset(type)!)).lengthInBytes,
+              greaterThan(0),
+            );
+          } else {
+            expect(find.text('Claude · GPT · Gemini'), findsOneWidget);
+          }
           final buttons = find.byType(RevericButton);
           expect(buttons, findsNWidgets(2));
           for (var i = 0; i < 2; i++) {
@@ -682,6 +715,7 @@ void main() {
           expect(launched, [
             providerChannelUrls[type],
             switch (type) {
+              'apibar' => 'https://apibar.net/models/',
               'apikey' => 'https://apikey.fun/pricing?aff=axonhub',
               'noonoo' => 'https://noonoo.ai/?aff=Y3u6#pricing',
               _ => 'https://infistar.cc/pricing?aff=FQHYXMMS&ref_source=link',

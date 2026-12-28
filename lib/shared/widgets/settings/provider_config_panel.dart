@@ -52,6 +52,7 @@ import 'provider_overview.dart';
 import 'comfy_models.dart';
 import 'provider_logo.dart';
 import '../../models/ai_provider.dart';
+import '../../services/ai/apibar.dart';
 import '../../services/ai/new_api.dart';
 import '../../services/ai/media_catalog_cache.dart';
 import '../../services/ai/purefox_media.dart';
@@ -1000,6 +1001,10 @@ Future<List<String>> fetchProviderModels(
   if (kind == AiModelKind.asr && config.typeEnum != AiProviderType.openrouter) {
     return asrModelsForProvider(config.type);
   }
+  if (config.typeEnum == AiProviderType.apibar) {
+    final catalog = await fetchApiBarModels(config, cache: cache);
+    return catalog.idsOfKind(kind);
+  }
   if (config.typeConfig.usesNewApi) {
     return NewApiClient(config).modelIds(kind);
   }
@@ -1255,6 +1260,7 @@ class _ProviderModelsDialogContentState
         _isLoading = false;
         final statusCode = switch (e) {
           _ModelsFetchHttpException() => e.statusCode,
+          ApiBarModelsException() => e.statusCode,
           CodexHttpException() => e.statusCode,
           PurefoxMediaModelsException() => e.statusCode,
           _ => null,

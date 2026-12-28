@@ -5,7 +5,7 @@
 //   lib/shared/services/ai/video/purefox.dart
 //   lib/shared/models/image/channels.dart
 //   lib/shared/models/video/channels.dart
-//   lib/shared/providers/purefox_media_providers.dart
+//   lib/shared/providers/media_model_catalog_providers.dart
 
 import 'dart:convert';
 import 'dart:io';

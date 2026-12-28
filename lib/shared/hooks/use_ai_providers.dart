@@ -13,6 +13,7 @@ import '../services/production/canvas_service.dart';
 import '../services/production/inputs.dart';
 import '../models/openrouter_media.dart';
 import '../models/plugin/provider_registry.dart';
+import '../services/ai/apibar.dart';
 import '../services/ai/purefox_media.dart';
 
 AsyncSnapshot<List<AiProvider>> useAiProviders(AppDatabase database) =>
@@ -31,6 +32,7 @@ AsyncSnapshot<List<AiProvider>> _useProviders(
 ) {
   useListenable(pluginProviderModels);
   useListenable(openRouterMediaModelRevision);
+  useListenable(apiBarModelRevision);
   useListenable(purefoxMediaModelRevision);
   return useStream(providers, preserveState: false);
 }

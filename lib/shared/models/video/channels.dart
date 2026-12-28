@@ -255,6 +255,9 @@ VideoChannelModel _seedanceOmniChannel({
   ),
 );
 
+/// APIBar 的公开模型目录按供应商实例登记，刷新时整份替换。
+final apiBarVideoModels = <String, Map<String, VideoChannelModel>>{};
+
 final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
   VideoProtocol.new_api_video: {
     'doubao-seedance-2-5-260628': _seedanceOmniChannel(
@@ -3071,6 +3074,9 @@ VideoChannelModel? lookupVideoChannelModel(
   String? modelId, {
   String? providerId,
 }) {
+  if (providerType == 'apibar') {
+    return apiBarVideoModels[providerId]?[modelId?.trim()];
+  }
   if (providerType == 'modelgo') {
     final id = recognizeVideoModel(modelId);
     if (id == null) {

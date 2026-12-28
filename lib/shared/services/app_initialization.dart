@@ -93,6 +93,10 @@ List<AppInitializationTask> defaultAppInitializationTasks() {
       run: seedDefaultModelGoProvider,
     ),
     AppInitializationTask(
+      id: 'default_apibar_provider_v1',
+      run: seedDefaultApiBarProvider,
+    ),
+    AppInitializationTask(
       id: 'default_global_agents_v1',
       run: seedDefaultGlobalAgents,
     ),

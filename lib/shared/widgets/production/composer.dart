@@ -41,7 +41,7 @@ import '../../database/daos/generation_task_dao.dart';
 import '../../models/storyboard/prompt.dart';
 import '../../models/video/capabilities.dart';
 import '../../providers/novel_providers.dart';
-import '../../providers/purefox_media_providers.dart';
+import '../../providers/media_model_catalog_providers.dart';
 import '../../providers/video_tasks.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/video_generation.dart';

@@ -54,6 +54,7 @@ import 'plugin.dart';
 import 'draft.dart';
 import 'minimax.dart';
 import 'openrouter.dart';
+import 'apibar.dart';
 import 'modelgo.dart';
 import 'purefox.dart';
 import '../new_api.dart';
@@ -1758,6 +1759,11 @@ class VideoTaskService {
         httpClient: transport,
         providerType: type,
         apiKey: apiKey,
+      ),
+      VideoProtocol.apibar_video => ApiBarVideoClient(
+        provider,
+        transport,
+        taskId: taskId,
       ),
       VideoProtocol.new_api_video => NewApiClient(provider).video(transport),
       VideoProtocol.openrouter_video => OpenRouterVideoClient(

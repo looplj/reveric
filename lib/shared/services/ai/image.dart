@@ -31,6 +31,7 @@ import '../../models/image/channels.dart';
 import '../../models/image/choices.dart';
 import 'codex/image_client.dart';
 import 'image/agnes.dart';
+import 'image/apibar.dart';
 import 'image/plugin.dart';
 import '../plugins/host.dart';
 import '../plugins/runtime.dart' show PluginExecutionError, PluginHostError;
@@ -271,10 +272,12 @@ class AiImageSubmissionException extends AiImageGenerationException {
   const AiImageSubmissionException(
     super.userMessage, {
     required this.failureCode,
+    this.statusCode,
     super.debugMessage,
     super.code,
   });
   final String failureCode;
+  final int? statusCode;
   bool get requiresReconciliation => failureCode == 'invalid_outputs';
 }
 
@@ -470,6 +473,7 @@ class AiImageGenerationService {
       ImageProtocol.ark_image => ArkImageClient(_config),
       ImageProtocol.openrouter_image => OpenRouterImageClient(_config),
       ImageProtocol.atlascloud_image => AtlasCloudImageClient(_config),
+      ImageProtocol.apibar_images => ApiBarImageClient(_config),
       ImageProtocol.new_api_images => NewApiClient(_config).image(),
       ImageProtocol.openai_images when options is ArkImageOptions =>
         ArkImageClient(_config),
@@ -982,8 +986,23 @@ class AiImageGenerationService {
       }
       checkCancellation();
       final elapsed = Stopwatch()..start();
+      var pollDelay = client.retryAfter ?? Duration.zero;
       while (completed == null) {
         checkCancellation();
+        final budget = const Duration(minutes: 10) - elapsed.elapsed;
+        if (pollDelay > Duration.zero && budget > Duration.zero) {
+          final nextPoll = Completer<void>();
+          final timer = Timer(
+            budget < pollDelay ? budget : pollDelay,
+            nextPoll.complete,
+          );
+          try {
+            await Future.any([nextPoll.future, stopped.future]);
+          } finally {
+            timer.cancel();
+          }
+          checkCancellation();
+        }
         if (elapsed.elapsed >= const Duration(minutes: 10)) {
           throw AiImageFetchException(
             tr(LocaleKeys.aiImageCandidatesFetchFailed),
@@ -1029,21 +1048,7 @@ class AiImageGenerationService {
                 debugMessage: 'Image task is still running',
               );
             }
-            final remaining = const Duration(minutes: 10) - elapsed.elapsed;
-            if (remaining > Duration.zero) {
-              final nextPoll = Completer<void>();
-              final timer = Timer(
-                remaining < const Duration(seconds: 2)
-                    ? remaining
-                    : const Duration(seconds: 2),
-                nextPoll.complete,
-              );
-              try {
-                await Future.any([nextPoll.future, stopped.future]);
-              } finally {
-                timer.cancel();
-              }
-            }
+            pollDelay = client.retryAfter ?? const Duration(seconds: 2);
           case ProviderFailed(:final error):
             throw AiImageTerminalException(
               error.message,

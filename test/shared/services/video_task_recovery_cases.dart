@@ -57,6 +57,8 @@ import 'package:reveric/shared/services/device_id_service.dart';
 import 'package:reveric/shared/services/object_storage/service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/apibar_models.dart';
+
 const request = VideoRequest(
   modelId: 'doubao-seedance-2-5-260628',
   prompt: 'bird',
@@ -2248,6 +2250,62 @@ void main() {
       expect(posts, 0);
     },
   );
+
+  test('APIBar recovers by local ID and resumes polling by remote ID', () async {
+    registerApiBarFixture();
+    provider = aiProviderBuiltinById(
+      'apibar',
+    )!.copyWith(enabled: true, apiKey: 'key', videoModels: ['seedance-2.6']);
+    await db.aiProviderDao.upsert(provider);
+    late final String id;
+    final service = make(
+      respond: (r) async {
+        expect(r.headers['Authorization'], 'Bearer key');
+        expect(r.headers['Idempotency-Key'], id);
+        if (r.method == 'POST') {
+          expect(r.url.path, '/v1/videos');
+          throw http.ClientException('lost receipt');
+        }
+        expect(r.method, 'GET');
+        expect(r.url.path, '/v1/tasks/lookup');
+        expect(r.body, isEmpty);
+        return http.Response(
+          '{"type":"video","model":"seedance-2.6","task_id":"remote","status":"submitting"}',
+          202,
+        );
+      },
+    );
+    id = await service.create(
+      novelId: 'work',
+      sourceType: 'production_clip',
+      sourceId: 'clip',
+      providerId: provider.id,
+      request: const VideoRequest(
+        modelId: 'seedance-2.6',
+        prompt: 'Bird',
+        mode: VideoMode.text,
+        resolution: '720p',
+        ratio: '16:9',
+        audio: true,
+      ),
+    );
+    await service.submit(id);
+    expect((await service.getTask(id))!.providerTaskId, 'remote');
+    service.dispose();
+    final restarted = make(
+      respond: (r) async {
+        expect(r.method, 'GET');
+        expect(r.url.path, '/v1/videos/remote');
+        expect(r.headers['Idempotency-Key'], isNull);
+        return http.Response('{"task_id":"remote","status":"submitting"}', 202);
+      },
+    );
+    await restarted.submit(id);
+    await restarted.refresh(id);
+    expect((await restarted.getTask(id))!.status, GenerationTaskStatus.running);
+    expect(posts, 1);
+    expect(queries, 2);
+  });
 
   test(
     'two service starts query same ID and complete local result without a second POST',

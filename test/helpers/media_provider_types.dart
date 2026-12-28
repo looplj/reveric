@@ -9,6 +9,7 @@ import 'package:reveric/shared/models/video/request.dart';
 
 /// 原生协议选可接中转站的 provider，保持型号识别回退；聚合平台只认精确 ID。
 String videoProviderType(VideoProtocol protocol) => switch (protocol) {
+  VideoProtocol.apibar_video => 'apibar',
   VideoProtocol.new_api_video => 'api88',
   VideoProtocol.ark_video => 'doubao',
   VideoProtocol.modelgo_video => 'modelgo',
@@ -38,6 +39,7 @@ String audioProviderType(AudioProtocol protocol) => switch (protocol) {
 String imageProviderType(ImageProtocol protocol) => switch (protocol) {
   ImageProtocol.moss_image => 'moss',
   ImageProtocol.compshare_image => 'compshare',
+  ImageProtocol.apibar_images => 'apibar',
   ImageProtocol.new_api_images => 'api88',
   ImageProtocol.agnes_image => 'agnes',
   ImageProtocol.qwen_image => 'qwen',

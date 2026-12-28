@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/models/ai_provider.dart
 //   lib/shared/models/video/channels.dart
-//   lib/shared/providers/purefox_media_providers.dart
+//   lib/shared/providers/media_model_catalog_providers.dart
 //   lib/shared/widgets/settings/provider_config_panel.dart
 import 'dart:convert';
 

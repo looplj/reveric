@@ -66,7 +66,7 @@ import 'shared/providers/anonymous_reporting_providers.dart';
 import 'shared/providers/community_group_providers.dart';
 import 'shared/providers/device_id_providers.dart';
 import 'shared/services/app_activity_reporter.dart';
-import 'shared/providers/purefox_media_providers.dart';
+import 'shared/providers/media_model_catalog_providers.dart';
 import 'shared/providers/im_bridge_providers.dart';
 import 'shared/providers/settings_providers.dart';
 import 'shared/services/ai/prompt_template.dart';

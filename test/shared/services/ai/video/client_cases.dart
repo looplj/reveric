@@ -15,10 +15,15 @@ import 'package:flutter/foundation.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:reveric/shared/models/ai_provider.dart'
+    show aiProviderBuiltinById;
 import 'package:reveric/shared/models/video/capabilities.dart';
 import 'package:reveric/shared/models/video/channels.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/models/video/task_result.dart';
+import 'package:reveric/shared/services/ai/video/apibar.dart';
+import 'package:reveric/shared/services/production/generate_orchestrator.dart'
+    show compileProductionVideoRequest;
 import 'package:reveric/shared/services/ai/video/ark.dart';
 import 'package:reveric/shared/services/ai/video/modelgo.dart';
 import 'package:reveric/shared/services/ai/video/new_api.dart';
@@ -30,6 +35,7 @@ import 'package:reveric/shared/services/ai/video/client.dart';
 import 'package:reveric/shared/services/ai/video/minimax.dart';
 import 'package:reveric/shared/services/ai/video/purefox.dart';
 import 'package:reveric/shared/services/ai/video/wan.dart';
+import '../../../../helpers/apibar_models.dart';
 import '../../../../helpers/media_provider_types.dart';
 
 VideoRequest request(
@@ -51,7 +57,8 @@ VideoRequest request(
               model,
             )?.resolutions.first ??
             '720p')
-      : protocol == VideoProtocol.ark_video ||
+      : protocol == VideoProtocol.apibar_video ||
+            protocol == VideoProtocol.ark_video ||
             protocol == VideoProtocol.new_api_video ||
             protocol == VideoProtocol.modelgo_video
       ? '720p'
@@ -109,8 +116,18 @@ VideoReference reference(VideoInputRole role, {int duration = 2000}) =>
       ),
     );
 
+ApiBarVideoClient apiBarClient(http.Client transport) {
+  registerApiBarFixture();
+  return ApiBarVideoClient(
+    aiProviderBuiltinById('apibar')!.copyWith(apiKey: 'secret'),
+    transport,
+    taskId: 'local-video',
+  );
+}
+
 VideoClient client(VideoProtocol protocol, http.Client transport) =>
     switch (protocol) {
+      VideoProtocol.apibar_video => apiBarClient(transport),
       VideoProtocol.new_api_video => NewApiVideoClient(
         httpClient: transport,
         providerType: videoProviderType(protocol),
@@ -192,6 +209,7 @@ Map<String, dynamic> receipt(VideoProtocol protocol) => switch (protocol) {
     'video_id': 'task-1',
   },
   VideoProtocol.modelgo_video || VideoProtocol.ark_video => {'id': 'task-1'},
+  VideoProtocol.apibar_video ||
   VideoProtocol.minimax_video_v2 => {'task_id': 'task-1'},
   VideoProtocol.wan_video => {
     'output': {'task_id': 'task-1', 'task_status': 'PENDING'},
@@ -232,6 +250,15 @@ Map<String, dynamic> result(
           : status,
       'outputs': [if (withUrl) 'https://result.example/movie.mp4'],
     },
+  },
+  VideoProtocol.apibar_video => {
+    'task_id': 'task-1',
+    'status': switch (status) {
+      'running' => 'in_progress',
+      'succeeded' => 'completed',
+      _ => status,
+    },
+    if (withUrl) 'video_url': 'https://result.example/movie.mp4',
   },
   VideoProtocol.openrouter_video || VideoProtocol.new_api_video => {
     if (withUrl) 'id': 'task-1',
@@ -279,6 +306,114 @@ Map<String, dynamic> result(
 };
 
 void main() {
+  test(
+    'APIBar uses discovered video limits and the existing audio default',
+    () {
+      final provider = aiProviderBuiltinById('apibar')!;
+      final transport = MockClient(
+        (_) async => fail('unexpected network call'),
+      );
+      addTearDown(transport.close);
+      final api = client(VideoProtocol.apibar_video, transport);
+      for (final audio in [null, true, false]) {
+        final input = compileProductionVideoRequest(
+          provider,
+          VideoRequest(
+            modelId: 'seedance-2.5',
+            prompt: 'Bird',
+            mode: VideoMode.reference,
+            resolution: '480p',
+            ratio: 'adaptive',
+            audio: audio,
+          ),
+          [],
+          {},
+        );
+        final body = api.encodeSubmission(input, []);
+        expect(body['model'], 'seedance-2.5');
+        expect(body['resolution'], '480p');
+        expect(body['generate_audio'], audio ?? true);
+        expect(body['aspect_ratio'], 'adaptive');
+        expect(body.containsKey('draft'), isFalse);
+      }
+      final low = api.encodeSubmission(
+        const VideoRequest(
+          modelId: 'seedance-2.5',
+          prompt: 'Bird',
+          mode: VideoMode.reference,
+          resolution: '480p',
+          ratio: '16:9',
+          audio: true,
+        ),
+        [reference(VideoInputRole.reference_video)],
+      );
+      expect(low['references'], hasLength(1));
+      for (final resolution in ['720p', '1080p', '4k']) {
+        final perSecond = request(
+          VideoProtocol.apibar_video,
+          'seedance-2.6',
+          mode: VideoMode.reference,
+        ).withResolution(resolution);
+        expect(
+          () => api.encodeSubmission(perSecond, [
+            reference(VideoInputRole.reference_video),
+          ]),
+          throwsA(
+            isA<VideoException>().having(
+              (e) => e.field,
+              'field',
+              'video_count',
+            ),
+          ),
+        );
+        expect(
+          api.encodeSubmission(perSecond, [
+            reference(VideoInputRole.reference_image),
+            reference(VideoInputRole.reference_audio),
+          ])['references'],
+          hasLength(2),
+        );
+      }
+      final input = request(
+        VideoProtocol.apibar_video,
+        'seedance-2.6-per-call',
+        mode: VideoMode.reference,
+        duration: 4,
+      );
+      final body = api.encodeSubmission(input, [
+        reference(VideoInputRole.reference_video, duration: 20000),
+        reference(VideoInputRole.reference_audio, duration: 15000),
+      ]);
+      expect(body['seconds'], 4);
+      expect(body['references'], hasLength(2));
+      for (final seconds in [5, 6]) {
+        final custom = compileProductionVideoRequest(
+          provider,
+          request(
+            VideoProtocol.apibar_video,
+            'future-video',
+            duration: seconds,
+          ),
+          [],
+          {},
+        );
+        if (seconds < 6) {
+          expect(
+            () => api.encodeSubmission(custom, []),
+            throwsA(
+              isA<VideoException>().having((e) => e.field, 'field', 'duration'),
+            ),
+          );
+        } else {
+          expect(
+            api.encodeSubmission(custom, []).containsKey('generate_audio'),
+            isFalse,
+          );
+        }
+      }
+    },
+  );
+
   for (final (protocol, model) in [
     for (final id in [
       'doubao-seedance-2-5-260628',
@@ -1051,6 +1186,8 @@ void main() {
   )) {
     final fixtureModel = protocol == VideoProtocol.modelgo_video
         ? 'unlisted-model'
+        : protocol == VideoProtocol.apibar_video
+        ? 'seedance-2.6'
         : videoModelsForProvider(videoProviderType(protocol)).first;
     test(
       '$protocol preserves output review failure on a successful poll',
@@ -1248,6 +1385,8 @@ void main() {
     for (final model
         in protocol == VideoProtocol.new_api_video
             ? const <String>[]
+            : protocol == VideoProtocol.apibar_video
+            ? ['seedance-2.6-per-call']
             : protocol == VideoProtocol.atlascloud_video
             ? ['bytedance/seedance-2.5', 'bytedance/seedance-2.0']
             : videoModelsForProvider(videoProviderType(protocol))) {
@@ -1306,7 +1445,12 @@ void main() {
               ? '$model/reference-to-video'
               : model,
         );
-        if (protocol == VideoProtocol.openrouter_video) {
+        if (protocol == VideoProtocol.apibar_video) {
+          expect(seen.first.url.path, '/v1/videos');
+          expect(body['references'], [
+            for (final ref in refs) {'role': ref.role.name, 'url': ref.url},
+          ]);
+        } else if (protocol == VideoProtocol.openrouter_video) {
           expect(seen.first.url.path, '/api/v1/videos');
           expect(body['frame_images'], [
             {
@@ -1439,6 +1583,7 @@ void main() {
         final maxDuration = lookupVideoChannelModel(
           videoProviderType(protocol),
           model,
+          providerId: api.providerId,
         )!.maxDurationSeconds;
         await expectLater(
           api.submitNative(request(protocol, model), [

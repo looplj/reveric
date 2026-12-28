@@ -108,6 +108,7 @@ VideoModelSpec? resolveVideoModel(AiProvider provider, String? modelId) {
 // 只有匹配到渠道型号或别名才能选择编码方式，不能按名称前缀猜测未知型号的协议。
 bool requiresVideoModelMapping(String type) =>
     type == 'comfyui' ||
+    type == 'apibar' ||
     type.startsWith('plugin:') ||
     aiProviderTypeConfigFor(type)?.videoProtocol == VideoProtocol.new_api_video;
 

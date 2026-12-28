@@ -11,6 +11,7 @@ enum VideoProtocol {
   wan_video,
   agnes_video,
   openrouter_video,
+  apibar_video,
   new_api_video,
   atlascloud_video,
   bach_video,

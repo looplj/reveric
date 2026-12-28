@@ -1,6 +1,6 @@
 // 职责: 验证启动期 PureFox Media 型号登记 — 读取持久化配置、只拉一次、失败不影响启动。
 // 关联文件:
-//   lib/shared/providers/purefox_media_providers.dart
+//   lib/shared/providers/media_model_catalog_providers.dart
 //   lib/shared/services/ai/purefox_media.dart
 //   lib/shared/providers/settings_providers.dart
 // 遵循的 Rules:
@@ -17,7 +17,7 @@ import 'package:http/testing.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/video/channels.dart';
-import 'package:reveric/shared/providers/purefox_media_providers.dart';
+import 'package:reveric/shared/providers/media_model_catalog_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 
 const _videoId = 'startup-video-model';
@@ -55,7 +55,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         appSettingsDatabaseProvider.overrideWithValue(database),
-        purefoxMediaHttpClientProvider.overrideWithValue(client),
+        mediaCatalogHttpClientProvider.overrideWithValue(client),
       ],
     );
     addTearDown(container.dispose);

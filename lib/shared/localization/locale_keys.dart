@@ -497,7 +497,8 @@ abstract final class LocaleKeys {
   static const productionPhotosEmpty = 'screenplay.production.photosEmpty';
   static const productionMediaUnavailable =
       'screenplay.production.mediaUnavailable';
-  static const productionPlaybackFailed = 'screenplay.production.playbackFailed';
+  static const productionPlaybackFailed =
+      'screenplay.production.playbackFailed';
   static const productionVideoExceedsCapabilities =
       'screenplay.production.videoExceedsCapabilities';
   static const productionVideoExceedsCapabilitiesHint =
@@ -4118,6 +4119,26 @@ abstract final class LocaleKeys {
   static const providerApikeyPricingLink = 'provider.apikey_pricing_link';
   static const providerApikeyNote = 'provider.apikey_note';
   static const providerDescriptionApikey = 'provider.description_apikey';
+  static const providerApiBarListTagline = 'provider.apibar_list_tagline';
+  static const providerDescriptionApiBar = 'provider.description_apibar';
+  static const providerApiBarSetup = 'provider.apibar_setup';
+  static const providerApiBarPricingLink = 'provider.apibar_pricing_link';
+  static const providerApiBarCategory = 'provider.apibar_category';
+  static const providerApiBarTitle = 'provider.apibar_title';
+  static const providerApiBarSummary = 'provider.apibar_summary';
+  static const providerApiBarDeepseekDiscount =
+      'provider.apibar_deepseek_discount';
+  static const providerApiBarDeepseekDetail = 'provider.apibar_deepseek_detail';
+  static const providerApiBarTokensUnit = 'provider.apibar_tokens_unit';
+  static const providerApiBarImageDetail = 'provider.apibar_image_detail';
+  static const providerApiBarImageUnit = 'provider.apibar_image_unit';
+  static const providerApiBarVideoDiscount = 'provider.apibar_video_discount';
+  static const providerApiBarVideoDetail = 'provider.apibar_video_detail';
+  static const providerApiBarVideoUnit = 'provider.apibar_video_unit';
+  static const providerApiBarChatModels = 'provider.apibar_chat_models';
+  static const providerApiBarMediaModels = 'provider.apibar_media_models';
+  static const providerApiBarLink = 'provider.apibar_link';
+  static const providerApiBarPricingNote = 'provider.apibar_pricing_note';
   static const providerNoonooCategory = 'provider.noonoo_category';
   static const providerNoonooTitle = 'provider.noonoo_title';
   static const providerNoonooSummary = 'provider.noonoo_summary';

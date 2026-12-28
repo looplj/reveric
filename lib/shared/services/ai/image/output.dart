@@ -408,7 +408,12 @@ class ImageOutputContext {
                 .whereType<ProviderUrlOutput>()
                 .map((e) => e.url)
                 .toList(),
-            debugMessage: '$error',
+            // ClientException 会附加完整 URI。签名只留给重试下载使用。
+            debugMessage:
+                provider.type == AiProviderType.apibar.name &&
+                    error is http.ClientException
+                ? 'Image download ${error.runtimeType}: ${error.message.split('?').first}'
+                : '$error',
           );
         }
         // 本地输出已随首次回执确认。只有 URL 变成本地文件才需要更新回执。

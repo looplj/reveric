@@ -31,6 +31,7 @@ import '../../../models/provider_asset.dart';
 import '../../../models/object_storage_config.dart';
 import '../../object_storage/service.dart';
 import '../uploads/api88.dart';
+import '../uploads/apibar.dart';
 import '../uploads/compshare.dart';
 import '../uploads/atlascloud.dart';
 import '../uploads/bach.dart';
@@ -112,6 +113,9 @@ class ReferenceStorageService {
           utf8.encode(
             jsonEncode([
               provider.typeConfig.uploadProtocol?.name,
+              if (provider.typeConfig.uploadProtocol ==
+                  UploadProtocol.apibar_media)
+                mime == 'image/png' ? 'direct-adaptive-q90' : 'direct-q95',
               provider.effectiveBaseUrl.replaceFirst(RegExp(r'/+$'), ''),
               sha256.convert(utf8.encode(provider.effectiveApiKey)).toString(),
               mime,
@@ -699,6 +703,8 @@ class ReferenceStorageService {
         BachUploadOrchestrator.validate(provider, mimeType, size);
       case UploadProtocol.atlascloud_media:
         AtlasCloudUploadOrchestrator.validate(provider, mimeType, size);
+      case UploadProtocol.apibar_media:
+        ApiBarUploadOrchestrator.validate(provider, mimeType, size);
       case UploadProtocol.api88_media:
         Api88UploadOrchestrator.validate(provider, mimeType, size);
       case UploadProtocol.minimax_files:
@@ -738,12 +744,12 @@ class ReferenceStorageService {
       contextHash: context,
     );
     try {
-      final uploader = _providerUploader(provider, taskId, cancellation);
-      final result = await uploader(
-        file: file,
-        sha256: (await sha256.bind(file.openRead()).first).toString(),
-        mimeType: input.mimeType,
-        fileSize: size,
+      final result = await _uploadToProvider(
+        provider,
+        file,
+        input.mimeType,
+        taskId,
+        cancellation,
       );
       if (context != await _contextHash(provider, input.mimeType)) {
         throw PluginHostError(
@@ -807,131 +813,127 @@ class ReferenceStorageService {
     }
   }
 
-  ReferenceUploader _providerUploader(
+  // 各渠道按签名协议自行计算摘要，避免直传前额外读完整个原文件。
+  Future<ReferenceUploadResult> _uploadToProvider(
     AiProvider provider,
+    File file,
+    String mimeType,
     String taskId,
     AgentCancellationToken? cancellation,
-  ) =>
-      ({
-        required file,
-        required sha256,
-        required mimeType,
-        required fileSize,
-      }) async {
-        if (provider.pluginId != null) {
-          final host = pluginHost;
-          if (host == null) {
-            throw PluginHostError(
-              'configuration_required',
-              'Plugin Host is required for reference upload',
-            );
-          }
-          final controller = AgentCancellationController();
-          final unlink = cancellation?.onCancel(controller.cancel);
-          _cancellations.add(controller);
-          final scope = PluginFileScope(
-            pluginId: provider.pluginId!,
-            providerId: provider.id,
-            taskId: taskId,
-          );
-          try {
-            // 有些平台的票据接口要求客户端带宽高和时长，缺了直接拒收。
-            // 探测失败（读不了媒体）不阻断上传：插件拿不到 mediaInfo 时
-            // 仍然可以按自己的方式传，只是这类平台会报错。
-            Map<String, dynamic>? mediaInfo;
-            try {
-              final probed = await _probeInfo(file, cancellation: cancellation);
-              mediaInfo = {
-                if (probed.width != null) 'width': probed.width,
-                if (probed.height != null) 'height': probed.height,
-                if (probed.durationMs != null) 'durationMs': probed.durationMs,
-                if (probed.frameRate != null) 'frameRate': probed.frameRate,
-                if (probed.hasAudio != null) 'hasAudio': probed.hasAudio,
-              };
-            } catch (_) {
-              mediaInfo = null;
-            }
-            final info = await scope.register(
-              file,
-              name: p.basename(file.path),
-              mimeType: mimeType,
-              mediaInfo: mediaInfo,
-            );
-            final value = await host.callProvider(
-              provider,
-              'uploadReference',
-              input: {'file': info},
-              taskId: taskId,
-              files: scope,
-              cancellation: controller.token,
-            );
-            if (value is! Map ||
-                value['ref'] is! String ||
-                (value['ref'] as String).trim().isEmpty ||
-                (value['expiresAt'] != null && value['expiresAt'] is! String)) {
-              throw PluginHostError(
-                'invalid_response',
-                'Invalid upload reference result',
-              );
-            }
-            final expires = value['expiresAt'] == null
-                ? null
-                : DateTime.tryParse(value['expiresAt'] as String);
-            if (value['expiresAt'] != null &&
-                (expires == null || !expires.isUtc)) {
-              throw PluginHostError(
-                'invalid_response',
-                'Upload expiration must be UTC ISO 8601',
-              );
-            }
-            return (url: value['ref'] as String, expiresAt: expires);
-          } finally {
-            scope.revoke();
-            unlink?.call();
-            _cancellations.remove(controller);
-          }
-        }
-        final client =
-            uploadClient?.call(provider) ??
-            provider.createProxyClient() ??
-            http.Client();
-        _clients.add(client);
-        final unlink = cancellation?.onCancel(client.close);
+  ) async {
+    if (provider.pluginId != null) {
+      final host = pluginHost;
+      if (host == null) {
+        throw PluginHostError(
+          'configuration_required',
+          'Plugin Host is required for reference upload',
+        );
+      }
+      final controller = AgentCancellationController();
+      final unlink = cancellation?.onCancel(controller.cancel);
+      _cancellations.add(controller);
+      final scope = PluginFileScope(
+        pluginId: provider.pluginId!,
+        providerId: provider.id,
+        taskId: taskId,
+      );
+      try {
+        // 有些平台的票据接口要求客户端带宽高和时长，缺了直接拒收。
+        // 探测失败（读不了媒体）不阻断上传：插件拿不到 mediaInfo 时
+        // 仍然可以按自己的方式传，只是这类平台会报错。
+        Map<String, dynamic>? mediaInfo;
         try {
-          if (provider.typeConfig.uploadProtocol == UploadProtocol.bach_media) {
-            return await BachUploadOrchestrator().run(
-              provider: provider,
-              file: file,
-              mimeType: mimeType,
-              client: client,
-              cancellation: cancellation,
-            );
-          }
-          final run = switch (provider.typeConfig.uploadProtocol) {
-            UploadProtocol.compshare_image_assets =>
-              CompShareImageUploadOrchestrator().run,
-            UploadProtocol.atlascloud_media =>
-              AtlasCloudUploadOrchestrator().run,
-            UploadProtocol.purefox_uploads => PurefoxUploadOrchestrator().run,
-            UploadProtocol.api88_media => Api88UploadOrchestrator().run,
-            UploadProtocol.minimax_files => MinimaxUploadOrchestrator().run,
-            UploadProtocol.sand_ai_assets => SandAiUploadOrchestrator().run,
-            UploadProtocol.bach_media || null => throw const VideoException(
-              VideoErrorCode.configuration_required,
-            ),
+          final probed = await _probeInfo(file, cancellation: cancellation);
+          mediaInfo = {
+            if (probed.width != null) 'width': probed.width,
+            if (probed.height != null) 'height': probed.height,
+            if (probed.durationMs != null) 'durationMs': probed.durationMs,
+            if (probed.frameRate != null) 'frameRate': probed.frameRate,
+            if (probed.hasAudio != null) 'hasAudio': probed.hasAudio,
           };
-          return await run(
-            provider: provider,
-            file: file,
-            mimeType: mimeType,
-            client: client,
-          );
-        } finally {
-          unlink?.call();
-          _clients.remove(client);
-          client.close();
+        } catch (_) {
+          mediaInfo = null;
         }
+        final info = await scope.register(
+          file,
+          name: p.basename(file.path),
+          mimeType: mimeType,
+          mediaInfo: mediaInfo,
+        );
+        final value = await host.callProvider(
+          provider,
+          'uploadReference',
+          input: {'file': info},
+          taskId: taskId,
+          files: scope,
+          cancellation: controller.token,
+        );
+        if (value is! Map ||
+            value['ref'] is! String ||
+            (value['ref'] as String).trim().isEmpty ||
+            (value['expiresAt'] != null && value['expiresAt'] is! String)) {
+          throw PluginHostError(
+            'invalid_response',
+            'Invalid upload reference result',
+          );
+        }
+        final expires = value['expiresAt'] == null
+            ? null
+            : DateTime.tryParse(value['expiresAt'] as String);
+        if (value['expiresAt'] != null && (expires == null || !expires.isUtc)) {
+          throw PluginHostError(
+            'invalid_response',
+            'Upload expiration must be UTC ISO 8601',
+          );
+        }
+        return (url: value['ref'] as String, expiresAt: expires);
+      } finally {
+        scope.revoke();
+        unlink?.call();
+        _cancellations.remove(controller);
+      }
+    }
+    final client =
+        uploadClient?.call(provider) ??
+        provider.createProxyClient() ??
+        http.Client();
+    _clients.add(client);
+    final unlink = cancellation?.onCancel(client.close);
+    try {
+      if (provider.typeConfig.uploadProtocol == UploadProtocol.bach_media) {
+        return await BachUploadOrchestrator().run(
+          provider: provider,
+          file: file,
+          mimeType: mimeType,
+          client: client,
+          cancellation: cancellation,
+        );
+      }
+      final run = switch (provider.typeConfig.uploadProtocol) {
+        UploadProtocol.compshare_image_assets =>
+          CompShareImageUploadOrchestrator().run,
+        UploadProtocol.atlascloud_media => AtlasCloudUploadOrchestrator().run,
+        UploadProtocol.purefox_uploads => PurefoxUploadOrchestrator().run,
+        UploadProtocol.apibar_media => ApiBarUploadOrchestrator().run,
+        UploadProtocol.api88_media => Api88UploadOrchestrator().run,
+        UploadProtocol.minimax_files => MinimaxUploadOrchestrator().run,
+        UploadProtocol.sand_ai_assets => SandAiUploadOrchestrator().run,
+        UploadProtocol.bach_media || null => throw const VideoException(
+          VideoErrorCode.configuration_required,
+        ),
       };
+      return await run(
+        provider: provider,
+        file: file,
+        mimeType: mimeType,
+        client: client,
+      );
+    } finally {
+      unlink?.call();
+      _clients.remove(client);
+      client.close();
+    }
+  }
 
   final Future<MediaInfo> Function(
     String path, {

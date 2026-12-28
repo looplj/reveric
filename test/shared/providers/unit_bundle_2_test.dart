@@ -18,7 +18,8 @@ import 'official_skill_sync_providers_cases.dart'
     as t9_official_skill_sync_providers;
 import 'production_audio_cases.dart' as t10_production_audio;
 import 'production_result_service_cases.dart' as t11_production_result_service;
-import 'purefox_media_providers_cases.dart' as t12_purefox_media_providers;
+import 'media_model_catalog_providers_cases.dart'
+    as t12_media_model_catalog_providers;
 import 'roleplay_family_cases.dart' as t13_roleplay_family;
 import 'screenplay_workspace_state_provider_cases.dart'
     as t14_screenplay_workspace_state_provider;
@@ -48,7 +49,10 @@ void main() {
   group('official_skill_sync_providers', t9_official_skill_sync_providers.main);
   group('production_audio', t10_production_audio.main);
   group('production_result_service', t11_production_result_service.main);
-  group('purefox_media_providers', t12_purefox_media_providers.main);
+  group(
+    'media_model_catalog_providers',
+    t12_media_model_catalog_providers.main,
+  );
   group('roleplay_family', t13_roleplay_family.main);
   group(
     'screenplay_workspace_state_provider',

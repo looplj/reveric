@@ -26,6 +26,7 @@ import '../services/proxy_client.dart';
 import 'models_catalog.dart';
 import 'gateway_chat_protocol.dart';
 import 'modelgo.dart';
+import 'provider_brand.dart' show apiBarOrigin;
 import 'plugin/text.dart';
 import 'plugin/provider_registry.dart';
 import 'transcription/catalog.dart';
@@ -42,6 +43,7 @@ enum AiProviderType {
   openai,
   codex,
   openai_compatible,
+  apibar,
   api88,
   apikey,
   noonoo,
@@ -90,6 +92,7 @@ enum ModelIdSource {
 
 enum UploadProtocol {
   compshare_image_assets,
+  apibar_media,
   api88_media,
   minimax_files,
   purefox_uploads,
@@ -223,6 +226,15 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     audioProtocol: AudioProtocol.new_api_speech,
     fixedBaseUrl: true,
     usesNewApi: true,
+  ),
+  'apibar': AiProviderTypeConfig(
+    displayName: 'APIBar',
+    modelIdSource: ModelIdSource.registered,
+    fixedBaseUrl: true,
+    textModelKinds: _chatOnlyKinds,
+    imageProtocol: ImageProtocol.apibar_images,
+    videoProtocol: VideoProtocol.apibar_video,
+    uploadProtocol: UploadProtocol.apibar_media,
   ),
   'apikey': AiProviderTypeConfig(
     displayName: 'APIKEY.FAN',
@@ -422,6 +434,7 @@ String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   AiProviderType.moss => 'https://api.mosi.cn/v1',
   AiProviderType.metaso => 'https://metaso.cn/api/minimax',
   AiProviderType.compshare => 'https://cp.compshare.cn/minimax',
+  AiProviderType.apibar => '$apiBarOrigin/v1',
   AiProviderType.api88 => api88DefaultBaseUrl,
   AiProviderType.apikey => 'https://api.apikey.fan/v1',
   AiProviderType.noonoo => 'https://api.noonoo.ai/v1',
@@ -540,6 +553,28 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     enabled: false,
     apiKey: '',
     baseUrl: aiProviderFixedBaseUrl(AiProviderType.api88),
+    models: const [],
+    imageModels: const [],
+    audioModels: const [],
+    videoModels: const [],
+    embeddingModels: const [],
+    temperature: 0.7,
+    maxTurns: 512,
+    proxyUrl: '',
+    proxyUsername: '',
+    proxyPassword: '',
+    updatedAt: _builtinEpoch,
+    deletedAt: notDeletedSentinel,
+  ),
+  AiProvider(
+    asrModels: const [],
+    id: 'apibar',
+    name: 'APIBar',
+    builtin: true,
+    type: 'apibar',
+    enabled: false,
+    apiKey: '',
+    baseUrl: aiProviderFixedBaseUrl(AiProviderType.apibar),
     models: const [],
     imageModels: const [],
     audioModels: const [],
@@ -991,7 +1026,7 @@ extension AiProviderX on AiProvider {
   AiProviderConfig get providerConfig => config ?? const AiProviderConfig();
 
   GatewayChatProtocol? gatewayChatProtocol(String model) {
-    if (typeConfig.usesNewApi) {
+    if (typeConfig.usesNewApi || type == AiProviderType.apibar.name) {
       return GatewayChatProtocol.forModel(model);
     }
     if (type == AiProviderType.modelgo.name) {

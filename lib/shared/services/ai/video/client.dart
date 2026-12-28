@@ -57,6 +57,8 @@ abstract class VideoClient {
   /// 查询/下载接口不是异步调用入口，携带异步头会被上游判为 403
   /// access_denied（如 workspace 专属 Endpoint 的 `X-DashScope-Async`）。
   Map<String, String> get submitHeaders => const {};
+  Map<String, String> queryHeaders(Uri uri) => const {};
+
   Map<String, dynamic> encode(
     VideoRequest request,
     List<VideoReference> references,
@@ -167,14 +169,17 @@ abstract class VideoClient {
       draft: input.draft,
       draftId: input.draftOf?.remoteTaskId,
     );
-    return ProviderSubmitted(
-      receipt.taskId,
-      state: {
-        'queryUrl': receipt.pollingUrl.toString(),
-        'modelId': receipt.modelId,
-      },
-    );
+    return submittedResult(receipt);
   }
+
+  ProviderSubmitted submittedResult(VideoSubmission receipt) =>
+      ProviderSubmitted(
+        receipt.taskId,
+        state: {
+          'queryUrl': receipt.pollingUrl.toString(),
+          'modelId': receipt.modelId,
+        },
+      );
 
   Map<String, String> outputHeaders(Uri url, VideoSubmission task) => const {};
 
@@ -382,9 +387,7 @@ abstract class VideoClient {
             'Content-Type': 'application/json',
           });
         // 异步头只在创建任务时发送；查询接口携带会被上游判为 403。
-        if (submitting) {
-          request.headers.addAll(submitHeaders);
-        }
+        request.headers.addAll(submitting ? submitHeaders : queryHeaders(uri));
         if (body != null) {
           request.body = jsonEncode(body);
         }
