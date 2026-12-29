@@ -107,7 +107,14 @@ class ToolCall {
 
 enum AgentMessageRole { user, assistant, system }
 
-enum AgentMessageType { text, tool_result, compact_summary }
+enum AgentMessageType {
+  text,
+  tool_result,
+  compact_summary,
+  system_remind,
+  continuation,
+  restate,
+}
 
 class AgentMessage {
   final String id;

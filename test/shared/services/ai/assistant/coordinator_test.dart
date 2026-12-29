@@ -5,15 +5,19 @@
 //   lib/shared/database/daos/assistant_session_dao.dart
 //   lib/shared/services/ai/prompts/ai_prompt_service.dart
 //
-// 说明：不验证真实 LLM turn（需 ProviderClient + HTTP），只覆盖 coordinator 的
-// wiring 与失败兜底分支——这是 PR-3「onInboundMessage → Assistant turn → text block
-// 回微信」中可自动验证的部分；剩余 happy-path 由方案 §6 的手动测试覆盖。
+// 模型调用与通道发送使用测试替身，消息仍经过真实的上下文装配与 SQLite 持久化。
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/agent/agent_config.dart';
+import 'package:reveric/shared/agent/fake_agent.dart';
+import 'package:reveric/shared/agent/message.dart';
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/services/ai/assistant/coordinator.dart';
+import 'package:reveric/shared/services/ai/chat.dart';
+import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/usage_service.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/im/channel_adapter.dart';
@@ -88,6 +92,22 @@ class _RecordingBridge extends ImBridgeService {
   }
 }
 
+class _AssistantClient extends Fake implements AiClient {
+  _AssistantClient(this.providerClient);
+
+  @override
+  final FakeProviderClient providerClient;
+
+  @override
+  String get providerId => _fakeProvider.id;
+
+  @override
+  AgentConfig get agentConfig => const AgentConfig();
+
+  @override
+  void dispose() {}
+}
+
 Future<Map<String, dynamic>> _stubStartJob(
   String novelId,
   String seed, {
@@ -123,6 +143,8 @@ Future<Map<String, dynamic>> _stubListChapters(String novelId) async => {
 };
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(PromptTemplateService.loadAll);
   late AppDatabase db;
   late _RecordingBridge bridge;
   late AssistantCoordinator coordinator;
@@ -239,6 +261,72 @@ void main() {
   });
 
   group('AssistantCoordinator._handleInbound', () {
+    test(
+      'inbox and date stay system reminders on delivery and replay',
+      () async {
+        final client = FakeProviderClient();
+        coordinator = AssistantCoordinator(
+          bridge: bridge,
+          dao: db.assistantSessionDao,
+          inboxDao: db.assistantInboxDao,
+          aiPromptService: AiPromptService.fromInitializedTemplates(),
+          usageService: UsageService(appDatabase: db),
+          clientFactory:
+              ({
+                required providerId,
+                required model,
+                required sessionId,
+              }) async => _AssistantClient(client),
+          readAiSettings: () => AiSettings(providers: [_fakeProvider]),
+          listNovels: () async => const [],
+          startJob: _stubStartJob,
+          jobStatus: _stubJobStatus,
+          sendToJob: _stubSendToJob,
+          createNovel: _stubCreateNovel,
+          editNovel: _stubEditNovel,
+          listChapters: _stubListChapters,
+        );
+        coordinator.start();
+        final session = await db.assistantSessionDao.getOrCreateByChat(
+          channelType: _testChannelType,
+          chatId: _testChatId,
+        );
+        await db.assistantInboxDao.append(
+          assistantSessionId: session.id,
+          source: 'run_agent',
+          messageType: 'complete',
+          content: '任务已完成',
+        );
+        await bridge.onInboundMessage!(_inbound(text: '进展如何'));
+        await bridge.onInboundMessage!(_inbound(text: '继续'));
+
+        expect(client.capturedStreamRequests, hasLength(2));
+        for (final request in client.capturedStreamRequests) {
+          final users = request.messages
+              .where((m) => m.role == AgentMessageRole.user)
+              .toList();
+          expect(users[0].content, contains('任务已完成'));
+          expect(users[1].content, contains('current_date'));
+          expect(users.map((m) => m.type), [
+            AgentMessageType.system_remind,
+            AgentMessageType.system_remind,
+            AgentMessageType.text,
+            if (request.callIndex == 1) AgentMessageType.text,
+          ]);
+        }
+        final saved = await db.assistantSessionDao.loadMessages(session.id);
+        expect(
+          saved.where((m) => m.role == AiMessageRole.user).map((m) => m.type),
+          [
+            AiMessageType.system_remind,
+            AiMessageType.system_remind,
+            AiMessageType.text,
+            AiMessageType.text,
+          ],
+        );
+      },
+    );
+
     test('empty inbound text is ignored — no processing, no send', () async {
       coordinator = AssistantCoordinator(
         bridge: bridge,

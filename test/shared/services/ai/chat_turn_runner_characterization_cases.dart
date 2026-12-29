@@ -53,6 +53,8 @@ import 'package:reveric/shared/services/ai/chat_session_controller.dart'
 import 'package:reveric/shared/services/ai/chat_turn_completion_hook.dart';
 import 'package:reveric/shared/services/ai/chat_turn_outcome.dart';
 import 'package:reveric/shared/services/ai/chat_turn_runner.dart';
+import 'package:reveric/shared/services/ai/context_message_matcher.dart'
+    show compactReplayFromMessageId;
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/session_persistence.dart';
@@ -913,7 +915,7 @@ void main() {
     }
 
     test(
-      'SuggestNextAction completes with the current answer and persists the tool pair without Todo follow-up',
+      'SuggestNextAction persists the tool pair without Todo follow-up and compacts it on the next user turn',
       () async {
         // The chat host keeps the session alive across asynchronous tool dispatch.
         final lease = container.listen(
@@ -925,18 +927,22 @@ void main() {
         const answer = '提示词已核对，请选择下一步。';
         final client = FakeProviderClient(
           responses: const [
-            FakeProviderClientResponse.toolCalls([
-              ToolCall(
-                callId: 'suggest',
-                toolName: suggestNextActionToolName,
-                arguments: {
-                  'suggestions': [
-                    {'kind': 'prompt', 'label': '开始生成', 'prompt': '生成第一段'},
-                  ],
-                },
-              ),
-            ], text: answer),
-            FakeProviderClientResponse.text('Unexpected continuation'),
+            FakeProviderClientResponse.toolCalls(
+              [
+                ToolCall(
+                  callId: 'suggest',
+                  toolName: suggestNextActionToolName,
+                  arguments: {
+                    'suggestions': [
+                      {'kind': 'prompt', 'label': '开始生成', 'prompt': '生成第一段'},
+                    ],
+                  },
+                ),
+              ],
+              text: answer,
+              usage: AiUsage(inputTokens: 1000),
+            ),
+            FakeProviderClientResponse.text('开始生成'),
           ],
         );
         final manager = AiToolManager(
@@ -952,15 +958,21 @@ void main() {
               ),
         )..registerAllTools();
         var checkedTodos = false;
+        final openTodos = [createTodo(content: 'Finish production')];
+        final context = SmartAgentContextManager(compactThreshold: 500)
+          ..summarizer =
+              ({required messages, previousSummary, cancellationToken}) async =>
+                  '已核对提示词';
         final agent = FakeAgent.create(
           client: client,
           toolManager: manager,
+          contextManager: context,
           hooks: [
             const ChatTurnCompletionHook(),
             TodoContinuationHook(
               loadTodos: () {
                 checkedTodos = true;
-                return [createTodo(content: 'Finish production')];
+                return openTodos;
               },
             ),
           ],
@@ -1015,6 +1027,49 @@ void main() {
           );
         }
         runtime.markRequestIdle(requestId, notifyOnComplete: false);
+
+        openTodos.clear();
+        session.addUserMessage('生成第一段', id: 'next');
+        final nextId = runtime.startRequest();
+        final next =
+            await buildRunner(
+              container,
+              novelId: 'novel',
+              databasePath: path,
+            ).runTurn(
+              '生成第一段',
+              requestId: nextId,
+              sessionId: 'parent',
+              userMessageId: 'next',
+            );
+        runtime.markRequestIdle(nextId, notifyOnComplete: false);
+        expect(next.isCompleted, isTrue);
+        expect(context.compactionCount, 1);
+        final sent = client.capturedStreamRequests.last.messages;
+        expect(
+          sent
+              .where(
+                (m) =>
+                    m.role != AgentMessageRole.system &&
+                    m.type != AgentMessageType.compact_summary,
+              )
+              .map((m) => m.id),
+          ['next'],
+        );
+        final compacted = await fixture.persistence.loadSessionMessages(
+          sessionId: 'parent',
+          novelDatabase: fixture.novelDb,
+        );
+        final summary = compacted.messages.singleWhere(
+          (m) => m.type == AiMessageType.compact_summary,
+        );
+        expect(compactReplayFromMessageId(summary.metadata), 'next');
+        final cold = await restoreAgentMessages(
+          restorePersistedChatContext(compacted.messages).retainedMessages,
+        );
+        for (final history in [agent.conversation, cold]) {
+          expect(history.map((m) => m.content), ['生成第一段', '开始生成']);
+        }
       },
     );
 
@@ -3436,6 +3491,7 @@ void main() {
           id: 'plugin_context_test_1',
           content:
               '<system-remind type="plugin_context" plugin="demo" provider="mem">ctx</system-remind>',
+          type: AgentMessageType.system_remind,
         );
         final client = _GatedStreamClient(replyText: 'Answer after wait');
         final agent = Agent.custom(

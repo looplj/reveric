@@ -159,7 +159,7 @@ class AssistantTurnRunner {
     AiClient aiClient,
     String userInput,
   ) async {
-    // 2. 系统 prompt（inbox 不注入 system prompt —— 作为普通 user 消息注入，见 step 4/5）
+    // 2. Inbox 作为 user 角色的系统提醒单独投递。
     final systemPrompt = aiPromptService.assistant.system(userName: userName);
     // 拉 inbox 中未处理的 run 事件（run_agent notify / run_observer 崩溃兜底）。
     // 仅读取，不在此删除 —— 删除与 reminder 落库在 step 4 同事务，保证 app 中途关闭时不丢不重。
@@ -169,6 +169,7 @@ class AssistantTurnRunner {
     if (inbox.text.isNotEmpty) {
       inboxReminder = AiMessage.user(
         id: buildRandomId('inbox_reminder'),
+        type: AiMessageType.system_remind,
         content: '<system-remind>\n${inbox.text}\n</system-remind>',
       );
     }
@@ -181,10 +182,7 @@ class AssistantTurnRunner {
     final dateRemind = _buildCurrentDateRemindIfStale(history);
 
     // 4. 持久化 userMessage（含 inboxReminder 时与清空 inbox 同事务）。
-    //    inbox 作为 `<system-remind>` user 消息持久化到 assistant_messages ——
-    //    assistant_messages 代表发送给 AI provider 的消息记录，inbox 事件是发给
-    //    provider 的事实，应留痕以便后续 turn 回溯（区别于 chat agent 的 system-mind：
-    //    那是 ephemeral UI 态提示、不持久化；inbox 是 durable run 事件、需持久化）。
+    //    Inbox 提醒随消息流持久化，供后续回合回放。
     //    current_date remind 同样随消息流持久化，作为后续轮次的去重真源。
     //    事务保证 reminder 落库 与 inbox 消费 原子 —— app 中途关闭时要么都完成、
     //    要么都回滚，避免「已清未落」丢事件 或 「已落未清」下轮重复注入。
@@ -218,14 +216,11 @@ class AssistantTurnRunner {
     // 5. 转 AgentMessage（按最近一条 compact_summary 截断，避免把已压缩的旧历史
     //    重新喂给 agent；inboxReminder / dateRemind 置于 userInput 之前，让
     //    Assistant 处理输入时已感知 run 进展与当前日期）
-    final scopedHistory = _messagesSinceLatestCompact(history);
-    final initialMessages = <AgentMessage>[
-      ...await _convertHistoryToAgentMessages(scopedHistory),
-      if (inboxReminder != null)
-        AgentMessage.user(id: inboxReminder.id, content: inboxReminder.content),
-      if (dateRemind != null)
-        AgentMessage.user(id: dateRemind.id, content: dateRemind.content),
-    ];
+    final initialMessages = await _convertHistoryToAgentMessages([
+      ..._messagesSinceLatestCompact(history),
+      ?inboxReminder,
+      ?dateRemind,
+    ]);
 
     // 6. 上下文管理器（镜像 chat 路径：compactThreshold 按 model catalog 动态推导，
     //    summarizer 复用 buildDefaultContextSummarizer，compact_summary 落库 append-only

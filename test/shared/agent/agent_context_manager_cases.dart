@@ -192,6 +192,12 @@ void main() {
               AgentMessage.user(
                 id: 'runtime_remind',
                 content: "<system-remind type='current_workspace_context' />",
+                type: AgentMessageType.system_remind,
+              ),
+              AgentMessage.user(
+                id: 'loop_hint_1',
+                content: '[system] You are repeating the same tool call.',
+                type: AgentMessageType.continuation,
               ),
               AgentMessage.assistant(id: 'recent_assistant', content: '回应'),
               AgentMessage.user(id: 'current_user', content: '当前请求'),
@@ -220,6 +226,7 @@ void main() {
       expect(summary, contains('请保留这条用户原文'));
       expect(summary, isNot(contains('旧原文')));
       expect(summary, isNot(contains("<system-remind type='")));
+      expect(summary, isNot(contains('[system] You are repeating')));
       expect(summary, isNot(contains('当前请求')));
       expect(messages.map((message) => message.id), [
         'ctx_summary',
@@ -509,6 +516,7 @@ void main() {
         AgentMessage.assistant(id: 'a_partial', content: longPartial),
         AgentMessage.user(
           id: 'auto_incomplete_continue_agent_run_1',
+          type: AgentMessageType.continuation,
           content:
               "<system-remind type='incomplete_continue'>"
               '上一轮回复被截断了。请从断开的地方接着写，不要重复已经写过的内容。'
@@ -530,7 +538,59 @@ void main() {
         'a_partial',
         'auto_incomplete_continue_agent_run_1',
       ]);
+      expect(manager.messages.first.type, AgentMessageType.restate);
       expect(manager.messages[1].content, longPartial);
+    },
+  );
+
+  test(
+    'new user turn compacts stale continuation remind while retaining pre-turn system reminds',
+    () async {
+      final history = [
+        AgentMessage.user(id: 'u1', content: '旧任务'),
+        AgentMessage.assistant(id: 'a_partial', content: '未完成的上一轮回复'),
+        AgentMessage.user(
+          id: 'loop_hint_1',
+          content: '[system] Stop repeating the same tool call.',
+          type: AgentMessageType.continuation,
+        ),
+        AgentMessage.user(
+          id: 'workspace_remind',
+          content: "<system-remind type='current_workspace_context' />",
+          type: AgentMessageType.system_remind,
+        ),
+        AgentMessage.user(
+          id: 'slash_skill',
+          content: "<system-remind type='slash_skill_load' />",
+          type: AgentMessageType.system_remind,
+        ),
+        AgentMessage.user(id: 'u2', content: '新回合指令'),
+      ];
+      final manager = SmartAgentContextManager(compactThreshold: 1000)
+        ..setMessages(history)
+        ..summarizer =
+            ({required messages, previousSummary, cancellationToken}) async =>
+                '新回合摘要';
+
+      final outcome = await manager.compact(
+        startsUserTurn: true,
+        taskText: '新回合指令',
+      );
+
+      expect(outcome.cutKind, CompactionCutKind.turnBoundary);
+      expect(outcome.overflowCount, 3);
+      expect(manager.messages.map((m) => m.id), [
+        'workspace_remind',
+        'slash_skill',
+        'u2',
+      ]);
+      final built = await manager.buildMessages();
+      expect(built.first.content, contains('旧任务'));
+      expect(built.first.content, isNot(contains('Stop repeating')));
+      expect(
+        built.any((m) => m.type == AgentMessageType.restate),
+        isFalse,
+      );
     },
   );
 

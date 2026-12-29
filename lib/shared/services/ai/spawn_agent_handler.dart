@@ -463,13 +463,12 @@ class SpawnAgentHandler {
           if (notice.record.sourceSessionId != subSessionId) {
             continue;
           }
-          final consumed = operationManager.takeCompletion(
-            notice.record.runId,
-          );
+          final consumed = operationManager.takeCompletion(notice.record.runId);
           if (consumed != null) {
             yield AgentMessage(
               id: consumed.messageId,
               role: AgentMessageRole.user,
+              type: AgentMessageType.system_remind,
               content: consumed.reminderFor(subSessionId),
               blocks: consumed.modelMedia,
             );

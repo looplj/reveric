@@ -191,6 +191,7 @@ class TodoContinuationHook extends AgentHook {
         AgentMessage.user(
           id: buildRandomId('todo_continue'),
           content: buildTodoContinuationRemind(unfinished),
+          type: AgentMessageType.continuation,
         ),
       );
     }

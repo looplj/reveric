@@ -357,7 +357,7 @@ class Agent {
       }
       final isUserTask =
           msg.role == AgentMessageRole.user &&
-          !msg.content.trimLeft().startsWith('<system-remind');
+          msg.type == AgentMessageType.text;
       _nextTurnQueue.add((
         message: msg,
         taskText: taskText ?? (isUserTask ? msg.content : null),
@@ -597,8 +597,9 @@ class Agent {
         }
       }
       var hasInput = !completionInput;
+      var pendingUserTurn = !completionInput;
 
-      int drainNextTurns() {
+      int drainNextTurns({required bool previousTurnFinished}) {
         if (_nextTurnQueue.isEmpty) {
           return 0;
         }
@@ -606,7 +607,13 @@ class Agent {
         // 工作区等系统提醒与排队输入共用队列，不改变当前任务。
         for (final entry in _nextTurnQueue) {
           pending.add(entry.message);
-          task = entry.taskText ?? task;
+          if (entry.taskText case final text?) {
+            task = text;
+            // 工具循环中插入的新指令仍需要本轮尚未交给模型的工具结果。
+            if (previousTurnFinished) {
+              pendingUserTurn = true;
+            }
+          }
         }
         _nextTurnQueue.clear();
         _contextManager.addMessages(pending);
@@ -665,12 +672,15 @@ class Agent {
         if (steered > 0) {
           yield AgentSteeringApplied(steered);
         }
-        final nextTurn = drainNextTurns();
+        final nextTurn = drainNextTurns(previousTurnFinished: false);
         if (nextTurn > 0) {
           hasInput = true;
           yield AgentNextTurnApplied(nextTurn);
         }
 
+        // 只有用户回合的首轮及其重试共享该边界，续跑和工具循环不继承。
+        final startsUserTurn = pendingUserTurn;
+        pendingUserTurn = false;
         _contextManager.roundIndex += 1;
         yield AgentMessageStart(round: _contextManager.roundIndex);
         await _runBeforeRound(_contextManager.roundIndex);
@@ -759,6 +769,7 @@ class Agent {
                     yield AgentCompactionStart(tokensBefore: tokensBefore);
                     try {
                       final outcome = await smart.compact(
+                        startsUserTurn: startsUserTurn,
                         taskText: task,
                         cancellationToken: cancellationController.token,
                         systemPromptTokens: systemPromptTokens,
@@ -1096,7 +1107,9 @@ class Agent {
                 if (failure.kind == AiRunFailureKind.contextWindowExhausted &&
                     !retriedAfterCompaction &&
                     manager is SmartAgentContextManager &&
-                    manager.canCompactAfterRejection) {
+                    manager.canCompactAfterRejection(
+                      startsUserTurn: startsUserTurn,
+                    )) {
                   retriedAfterCompaction = true;
                   final before = manager.currentTokensEstimate(
                     systemPromptTokens: systemPromptTokens,
@@ -1106,6 +1119,7 @@ class Agent {
                   try {
                     outcome = await manager.compact(
                       afterRejection: true,
+                      startsUserTurn: startsUserTurn,
                       taskText: task,
                       cancellationToken: cancellationController.token,
                       systemPromptTokens: systemPromptTokens,
@@ -1314,6 +1328,7 @@ class Agent {
               content: incompleteResponse.hadIncompleteToolCall
                   ? incompleteToolCallContinuationRemind
                   : truncatedResponseContinuationRemind,
+              type: AgentMessageType.continuation,
             );
             _contextManager.addMessages([assistantMessage, continueRemind]);
             yield AgentMessageAdded(assistantMessage);
@@ -1384,6 +1399,7 @@ class Agent {
           final continuationMessage = AgentMessage.assistant(
             id: 'asst_thinking_${id}_${runId}_${_contextManager.roundIndex}',
             content: thinkingOnlyContinuationMessage,
+            type: AgentMessageType.continuation,
             usage: round.usage,
             blocks: assistantBlocks,
           );
@@ -1392,6 +1408,7 @@ class Agent {
             content: incompleteResponse.hadIncompleteToolCall
                 ? incompleteToolCallContinuationRemind
                 : thinkingOnlyContinuationRemind,
+            type: AgentMessageType.continuation,
           );
           _contextManager.addMessages([continuationMessage, continueRemind]);
           yield AgentMessageAdded(continuationMessage);
@@ -1536,6 +1553,7 @@ class Agent {
               AgentMessage.user(
                 id: 'loop_hint_${id}_${runId}_${_contextManager.roundIndex}',
                 content: _loopHintMessage,
+                type: AgentMessageType.continuation,
               ),
             ]);
             yield AgentLoopDetected(
@@ -1671,7 +1689,7 @@ class Agent {
 
         // 模型脱离了 tool 循环，重置连续重复检测状态。
         loopDetector.resetConsecutive();
-        final queuedTurns = drainNextTurns();
+        final queuedTurns = drainNextTurns(previousTurnFinished: true);
         if (queuedTurns > 0) {
           yield AgentNextTurnApplied(queuedTurns);
           continue;

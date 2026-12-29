@@ -642,7 +642,10 @@ class SmartAgentContextManager implements AgentContextManager {
     // 子会话直接从 Agent 历史落库，独立 tool_result 会并入对应的 assistant。
     final anchor = candidateMessages.lastIndexWhere(
       (m) =>
-          m.type == AgentMessageType.text && m.role != AgentMessageRole.system,
+          m.role != AgentMessageRole.system &&
+          m.type != AgentMessageType.tool_result &&
+          m.type != AgentMessageType.compact_summary &&
+          m.type != AgentMessageType.restate,
     );
     if (anchor >= 0) {
       final message = candidateMessages[anchor];
@@ -660,8 +663,10 @@ class SmartAgentContextManager implements AgentContextManager {
     );
   }
 
-  bool get canCompactAfterRejection =>
-      summarizer != null && _selectCutPoint(_inner.messages).$1 > 0;
+  /// 拒收恢复和实际压缩必须使用相同的回合边界。
+  bool canCompactAfterRejection({required bool startsUserTurn}) =>
+      summarizer != null &&
+      _selectCutPoint(_inner.messages, startsUserTurn: startsUserTurn).$1 > 0;
 
   /// 执行压缩。
   ///
@@ -670,10 +675,12 @@ class SmartAgentContextManager implements AgentContextManager {
   /// 中途触发则保住最后一条 assistant 及其后未消费的步骤，并以 restate 承接任务。
   /// 失败时异常向上抛由 Agent 处理（不静默吞掉）。
   ///
+  /// [startsUserTurn] 表示上一回合已结束，本次是新用户输入的首轮请求或其重试。
   /// [systemPromptTokens] 与 [shouldCompact] 传入的值一致，使 outcome 的前后
   /// token 数与触发判断同一口径（含 system prompt 与上次 usage 中的工具定义）。
   Future<CompactionOutcome> compact({
     bool afterRejection = false,
+    bool startsUserTurn = false,
     String? taskText,
     AgentCancellationToken? cancellationToken,
     int systemPromptTokens = 0,
@@ -704,7 +711,7 @@ class SmartAgentContextManager implements AgentContextManager {
         estimateAgentMessagesTokens(_summaryMessages());
 
     // 选切点
-    final cutResult = _selectCutPoint(msgs);
+    final cutResult = _selectCutPoint(msgs, startsUserTurn: startsUserTurn);
     final cutIdx = cutResult.$1;
     final cutKind = cutResult.$2;
     final needsRestate = cutResult.$3;
@@ -765,6 +772,7 @@ class SmartAgentContextManager implements AgentContextManager {
           AgentMessage.user(
             id: 'ctx_restate_$candidateCompactionCount',
             content: '[用户当前指令原文] $restateContent',
+            type: AgentMessageType.restate,
           ),
           ...retained,
         ];
@@ -814,13 +822,11 @@ class SmartAgentContextManager implements AgentContextManager {
     for (var index = overflow.length - 1; index >= 0; index--) {
       final message = overflow[index];
       if (message.role != AgentMessageRole.user ||
-          message.type != AgentMessageType.text ||
-          message.id.startsWith('ctx_restate_')) {
+          message.type != AgentMessageType.text) {
         continue;
       }
       final trimmedContent = message.content.trim();
-      if (trimmedContent.isEmpty ||
-          trimmedContent.startsWith('<system-remind')) {
+      if (trimmedContent.isEmpty) {
         continue;
       }
       final messageTokens = estimateTextTokens(message.content);
@@ -869,20 +875,23 @@ class SmartAgentContextManager implements AgentContextManager {
 
   /// 选切点：全量压缩已完成历史，只保留当前未消费步骤或新回合最小上下文。
   ///
-  /// 1. 末尾为工具调用步骤（最后一条 assistant 后存在 tool_result）或末尾就是
+  /// 1. 回合内末尾为工具调用步骤（最后一条 assistant 后存在 `tool_result`）或末尾就是
   ///    assistant 本身：切在最后一条 assistant 处，保住未发给主模型的工具结果及
-  ///    配对 tool_call（`intraTurn`，头部追加 restate）。
-  /// 2. 末尾为截断续写 / thinking-only 续跑 / 自动续跑提醒（最后一条 assistant
-  ///    后紧跟 `incomplete_continue` / `todo_continuation` / `auto_verify_` /
-  ///    `loop_hint_`）：切在最后一条 assistant 处，保住刚写出的截断正文或思考
-  ///    自述（`intraTurn`，头部追加 restate），不受 8K 上限截断。
-  /// 3. 普通新用户回合（末尾为待回复的 user text 消息）：保留末尾连续待回复的
-  ///    user 消息（超半数阈值时至少保留最后一条）；若紧邻其前是一条非空纯文本
+  ///    配对 tool_call（`intraTurn`，头部追加 `restate`）。
+  /// 2. 回合内末尾为自动续跑提醒（最后一条 assistant 后紧跟 `continuation`）：
+  ///    切在最后一条 assistant 处，保住刚写出的截断正文、思考自述或循环纠正上下文
+  ///    （`intraTurn`，头部追加 `restate`），不受 8K 上限截断。
+  /// 3. 普通新用户回合（末尾为待回复的 user `text` / `system_remind` 消息）：保留末尾
+  ///    连续待回复的 user `text` / `system_remind`（超半数阈值时至少保留最后一条，遇到
+  ///    上一回合遗留的 `continuation` 或 `tool_result` 停止）；若紧邻其前是一条非空纯文本
   ///    assistant（不含 tool_call），且在 [maxRetainedLastAssistantTokens] 与
   ///    半数阈值预算内、前面仍有可压缩历史，则一并保留这 1 条。
   ///
   /// 返回 (cutIndex, cutKind, needsRestate)。
-  (int, CompactionCutKind, bool) _selectCutPoint(List<AgentMessage> msgs) {
+  (int, CompactionCutKind, bool) _selectCutPoint(
+    List<AgentMessage> msgs, {
+    required bool startsUserTurn,
+  }) {
     if (msgs.isEmpty) {
       return (0, CompactionCutKind.skipped, false);
     }
@@ -890,17 +899,20 @@ class SmartAgentContextManager implements AgentContextManager {
     final lastAssistantIdx = _lastAssistantIndex(msgs);
     if (lastAssistantIdx >= 0) {
       final hasTrailingMessages = lastAssistantIdx < msgs.length - 1;
-      final hasTrailingToolResult =
+      // 工具回执和内部续跑提醒也可能留在已结束回合末尾。新用户回合沿用普通 user 切点。
+      final hasPendingToolResult =
+          !startsUserTurn &&
           hasTrailingMessages &&
           msgs
               .sublist(lastAssistantIdx + 1)
               .any((m) => m.type == AgentMessageType.tool_result);
       final isContinuationAfterAssistant =
+          !startsUserTurn &&
           hasTrailingMessages &&
-          _isContinuationRemind(msgs[lastAssistantIdx + 1]);
+          msgs[lastAssistantIdx + 1].type == AgentMessageType.continuation;
 
       if (!hasTrailingMessages ||
-          hasTrailingToolResult ||
+          hasPendingToolResult ||
           isContinuationAfterAssistant) {
         if (lastAssistantIdx <= 0) {
           return (0, CompactionCutKind.skipped, false);
@@ -910,8 +922,7 @@ class SmartAgentContextManager implements AgentContextManager {
     }
 
     final last = msgs.last;
-    if (last.role == AgentMessageRole.user &&
-        last.type == AgentMessageType.text) {
+    if (last.role == AgentMessageRole.user && _isTurnBoundaryUserMessage(last)) {
       if (msgs.length == 1) {
         return (0, CompactionCutKind.skipped, false);
       }
@@ -922,7 +933,7 @@ class SmartAgentContextManager implements AgentContextManager {
       while (cutIdx > 1) {
         final prev = msgs[cutIdx - 1];
         if (prev.role != AgentMessageRole.user ||
-            prev.type != AgentMessageType.text) {
+            !_isTurnBoundaryUserMessage(prev)) {
           break;
         }
         final prevTokens = estimateAgentMessagesTokens([prev]);
@@ -952,22 +963,9 @@ class SmartAgentContextManager implements AgentContextManager {
     return (msgs.length, CompactionCutKind.intraTurn, true);
   }
 
-  static bool _isContinuationRemind(AgentMessage msg) {
-    if (msg.role != AgentMessageRole.user ||
-        msg.type != AgentMessageType.text) {
-      return false;
-    }
-    if (msg.id.startsWith('auto_incomplete_continue_') ||
-        msg.id.startsWith('auto_thinking_continue_') ||
-        msg.id.startsWith('auto_verify_') ||
-        msg.id.startsWith('loop_hint_')) {
-      return true;
-    }
-    final trimmed = msg.content.trim();
-    return trimmed.startsWith("<system-remind type='incomplete_continue'") ||
-        trimmed.startsWith('<system-remind type="incomplete_continue"') ||
-        trimmed.startsWith("<system-remind type='todo_continuation'") ||
-        trimmed.startsWith('<system-remind type="todo_continuation"');
+  static bool _isTurnBoundaryUserMessage(AgentMessage msg) {
+    return msg.type == AgentMessageType.text ||
+        msg.type == AgentMessageType.system_remind;
   }
 
   static bool _isRetainablePlainTextAssistant(AgentMessage msg) {

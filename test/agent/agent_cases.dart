@@ -542,6 +542,13 @@ class _InboxBoundaryHook extends AgentHook {
   }
 }
 
+class _FinishAfterToolHook extends AgentHook {
+  const _FinishAfterToolHook();
+
+  @override
+  void afterRound(AfterRoundContext ctx) => ctx.finishTurn();
+}
+
 class _BeforeLLMCallbackHook extends AgentHook {
   _BeforeLLMCallbackHook(this.callback);
 
@@ -803,6 +810,52 @@ void main() {
       },
     );
 
+    for (final finished in [true, false]) {
+      test(
+        'queued at tool boundary preserves only pending results, finished=$finished',
+        () async {
+          final client = FakeProviderClient(
+            responses: const [
+              FakeProviderClientResponse.toolCalls(
+                [ToolCall(callId: 'first', toolName: 'Echo', arguments: {})],
+                text: 'answer',
+                usage: AiUsage(inputTokens: 1000),
+              ),
+              FakeProviderClientResponse.text('done'),
+            ],
+          );
+          final manager = SmartAgentContextManager(compactThreshold: 500)
+            ..summarizer =
+                ({
+                  required messages,
+                  previousSummary,
+                  cancellationToken,
+                }) async => 'summary';
+          final agent = FakeAgent.create(
+            client: client,
+            contextManager: manager,
+            hooks: [if (finished) const _FinishAfterToolHook()],
+          );
+          await for (final event in agent.process('任务 A')) {
+            if (event is AgentMessageStart && event.round == 1) {
+              agent.stageNextTurn(
+                'next',
+                AgentMessage.user(id: 'next', content: '任务 B'),
+              );
+            }
+          }
+          expect(manager.compactionCount, 1);
+          final sent = client.capturedStreamRequests.last.messages;
+          expect(sent.last.id, 'next');
+          expect(sent.any((m) => m.id.startsWith('ctx_restate_')), !finished);
+          expect(
+            sent.any((m) => m.type == AgentMessageType.tool_result),
+            !finished,
+          );
+        },
+      );
+    }
+
     for (final afterTool in [true, false]) {
       test('queued user owns restate afterTool=$afterTool', () async {
         const call = ToolCall(callId: 'read', toolName: 'Read', arguments: {});
@@ -858,6 +911,7 @@ void main() {
               AgentMessage.user(
                 id: 'remind',
                 content: '<system-remind type="workspace" />',
+                type: AgentMessageType.system_remind,
               ),
             );
           }
@@ -2299,6 +2353,140 @@ void main() {
           AiRunFailureKind.contextWindowExhausted,
         );
         expect(manager.messages.any((m) => m.id == 'earlier'), isTrue);
+      },
+    );
+
+    const toolPair = [
+      AgentMessage(
+        id: 'answer',
+        role: AgentMessageRole.assistant,
+        blocks: [
+          TextBlock('previous answer'),
+          ToolCallBlock(callId: 'end', toolName: 'Finish', arguments: {}),
+        ],
+      ),
+      AgentMessage(
+        id: 'receipt',
+        role: AgentMessageRole.user,
+        type: AgentMessageType.tool_result,
+        blocks: [
+          ToolResultBlock(
+            toolCallId: 'end',
+            toolName: 'Finish',
+            content: [TextBlock('ok')],
+          ),
+        ],
+      ),
+    ];
+
+    test(
+      'background completion keeps pending tool results during compaction',
+      () async {
+        final manager = SmartAgentContextManager(compactThreshold: 1)
+          ..addMessages([
+            AgentMessage.user(id: 'task', content: 'work'),
+            ...toolPair,
+          ])
+          ..summarizer =
+              ({required messages, previousSummary, cancellationToken}) async =>
+                  'summary';
+        final client = FakeProviderClient();
+        final notices = [
+          AgentMessage.user(
+            id: 'notice',
+            content: '<system-remind type="completion" />',
+            type: AgentMessageType.system_remind,
+          ),
+        ];
+        await build(client, ctxMgr: manager)
+            .process(
+              '',
+              completionInput: true,
+              takeCompletionMessages: () =>
+                  notices.isEmpty ? [] : [notices.removeLast()],
+            )
+            .toList();
+        expect(manager.compactionCount, 1);
+        expect(
+          client.capturedStreamRequests.single.messages.map((m) => m.id),
+          containsAllInOrder(['answer', 'receipt', 'notice']),
+        );
+      },
+    );
+
+    test(
+      'context rejection can compact a completed tool pair at index zero',
+      () async {
+        final client = _FlakyStreamClient([
+          const _StreamScript(
+            error: _StatusCodeException(
+              400,
+              message: '{"error":{"type":"exceed_context_size_error"}}',
+            ),
+          ),
+          _StreamScript(events: [TextDelta('ok'), StreamComplete()]),
+        ]);
+        final summarized = <String>[];
+        final manager = SmartAgentContextManager()
+          ..addMessages(toolPair)
+          ..summarizer =
+              ({required messages, previousSummary, cancellationToken}) async {
+                summarized.addAll(messages.map((m) => m.id));
+                return 'summary';
+              };
+        final events = await build(
+          client,
+          ctxMgr: manager,
+        ).process('current', userMessageId: 'next').toList();
+        expect(summarized, ['answer', 'receipt']);
+        expect(events.whereType<AgentDone>().single.finalText, 'ok');
+        expect(client.calls, 2);
+        expect(
+          client.capturedMessages.last
+              .where((m) => m.role != AgentMessageRole.system)
+              .map((m) => m.type),
+          [AgentMessageType.compact_summary, AgentMessageType.text],
+        );
+        expect(client.capturedMessages.last.last.id, 'next');
+      },
+    );
+
+    test(
+      'new user turn compacts stale continuation while keeping pre-turn workspace remind',
+      () async {
+        final manager = SmartAgentContextManager(compactThreshold: 100)
+          ..addMessages([
+            AgentMessage.user(id: 'old_task', content: '上一轮任务' * 40),
+            AgentMessage.assistant(id: 'partial_reply', content: '半截回复'),
+            AgentMessage.user(
+              id: 'auto_incomplete_continue_1',
+              content: truncatedResponseContinuationRemind,
+              type: AgentMessageType.continuation,
+            ),
+            AgentMessage.user(
+              id: 'workspace_remind',
+              content: "<system-remind type='current_workspace_context' />",
+              type: AgentMessageType.system_remind,
+            ),
+          ])
+          ..summarizer =
+              ({required messages, previousSummary, cancellationToken}) async =>
+                  'summary';
+        final client = FakeProviderClient();
+        await build(
+          client,
+          ctxMgr: manager,
+        ).process('新任务', userMessageId: 'new_task').toList();
+        expect(manager.compactionCount, 1);
+        final sent = client.capturedStreamRequests.single.messages
+            .where((m) => m.role != AgentMessageRole.system)
+            .toList();
+        expect(sent.map((m) => m.id), [
+          'ctx_summary',
+          'workspace_remind',
+          'new_task',
+        ]);
+        expect(sent.any((m) => m.type == AgentMessageType.restate), isFalse);
       },
     );
 

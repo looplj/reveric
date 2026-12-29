@@ -41,6 +41,7 @@ class VerificationHook extends AgentHook {
     ctx.followUp(
       AgentMessage.user(
         id: 'auto_verify_${DateTime.now().millisecondsSinceEpoch}',
+        type: AgentMessageType.continuation,
         content:
             '请审查你刚才的产出，检查以下方面：\n'
             '1. 情节逻辑和角色一致性\n'

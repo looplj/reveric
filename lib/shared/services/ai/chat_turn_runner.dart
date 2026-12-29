@@ -1686,6 +1686,7 @@ class ChatTurnRunner {
           yield AgentMessage.user(
             id: consumed.messageId,
             content: consumed.reminder,
+            type: AgentMessageType.system_remind,
           );
         }
       }
@@ -1727,6 +1728,7 @@ class ChatTurnRunner {
           yield AgentMessage(
             id: consumed.messageId,
             role: AgentMessageRole.user,
+            type: AgentMessageType.system_remind,
             content: consumed.reminder,
             blocks: consumed.modelMedia,
           );
@@ -2376,7 +2378,8 @@ class ChatTurnRunner {
               'requestId=$requestId AgentMessageAdded id=${message.id}',
             );
             if (message.role == AgentMessageRole.user &&
-                message.content.trim().startsWith('<system-remind')) {
+                (message.type == AgentMessageType.system_remind ||
+                    message.type == AgentMessageType.continuation)) {
               final isCompletionReminder = completionMessageIds.contains(
                 message.id,
               );
@@ -2397,6 +2400,12 @@ class ChatTurnRunner {
                   message.content,
                   id: message.id,
                   type: AiMessageType.system_remind,
+                  metadata: message.type == AgentMessageType.continuation
+                      ? const {
+                          aiSystemRemindKindMetadataKey:
+                              aiSystemRemindKindContinuation,
+                        }
+                      : null,
                   insertBeforeActiveStreaming: hasEmptyStreamingPlaceholder,
                 );
                 // 已知的低概率 crash-consistency 窗口：截断续写的 continuation
@@ -2416,6 +2425,7 @@ class ChatTurnRunner {
               }
             }
             if (message.role == AgentMessageRole.assistant &&
+                message.type == AgentMessageType.continuation &&
                 message.content == thinkingOnlyContinuationMessage) {
               // thinking-only 自述必须落库：重启后 history 少了这句，前缀
               // 和活着的 Agent 对不上，prompt 缓存会断。写成 system_remind
@@ -2445,6 +2455,7 @@ class ChatTurnRunner {
                   message.content,
                   id: message.id,
                   type: AiMessageType.system_remind,
+                  metadata: persistedMessage.metadata,
                   blocks: persistedMessage.blocks,
                 );
                 await persistCompletedMessagesFromAgentEvent(

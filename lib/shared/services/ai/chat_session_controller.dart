@@ -221,7 +221,11 @@ void deliverSystemRemindToSession(
   if (agent == null) {
     return;
   }
-  final agentMessage = AgentMessage.user(id: message.id, content: remind);
+  final agentMessage = AgentMessage.user(
+    id: message.id,
+    content: remind,
+    type: AgentMessageType.system_remind,
+  );
   // da7e58ef: 运行中禁止直写 context，否则会插在未闭合的 tool_call/tool_result 之间。
   if (agent.isProcessing) {
     agent.stageNextTurn(message.id, agentMessage);

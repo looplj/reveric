@@ -52,6 +52,9 @@ bool sameContextMessage(AiMessage uiMessage, AgentMessage agentMessage) {
       agentMessage.type == AgentMessageType.tool_result,
     AiMessageType.compact_summary =>
       agentMessage.type == AgentMessageType.compact_summary,
+    AiMessageType.system_remind =>
+      agentMessage.type == AgentMessageType.system_remind ||
+          agentMessage.type == AgentMessageType.continuation,
     _ => agentMessage.type == AgentMessageType.text,
   };
   if (!typeMatches) {
@@ -272,7 +275,9 @@ AgentMessage? _firstReplayableRetainedMessage(
     if (message.role == AgentMessageRole.system) {
       continue;
     }
-    if (_isSyntheticAgentMessageId(message.id)) {
+    if (message.type == AgentMessageType.restate ||
+        message.type == AgentMessageType.compact_summary ||
+        _isSyntheticAgentMessageId(message.id)) {
       continue;
     }
     return message;

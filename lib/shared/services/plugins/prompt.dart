@@ -87,6 +87,7 @@ List<AgentMessage> pluginContextMessages(
       AgentMessage.user(
         id: 'plugin_context_${const Uuid().v4()}',
         content: rendered,
+        type: AgentMessageType.system_remind,
       ),
     );
   }

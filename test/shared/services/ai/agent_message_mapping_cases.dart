@@ -681,5 +681,96 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test(
+      'round-trips system_remind and continuation kinds without adding AiMessageType values',
+      () {
+        final contextRemind = AgentMessage.user(
+          id: 'remind_workspace',
+          content: "<system-remind type='current_workspace_context' />",
+          type: AgentMessageType.system_remind,
+        );
+        final continuationRemind = AgentMessage.user(
+          id: 'todo_continue_1',
+          content: "<system-remind type='todo_continuation'>继续</system-remind>",
+          type: AgentMessageType.continuation,
+        );
+        final loopHint = AgentMessage.user(
+          id: 'loop_hint_1',
+          content: '[system] Stop repeating.',
+          type: AgentMessageType.continuation,
+        );
+
+        final persistedContext = convertAgentMessageToAiMessage(contextRemind);
+        final persistedContinuation = convertAgentMessageToAiMessage(
+          continuationRemind,
+        );
+        final persistedLoopHint = convertAgentMessageToAiMessage(loopHint);
+
+        expect(persistedContext.type, AiMessageType.system_remind);
+        expect(persistedContext.metadata, isNull);
+        expect(persistedContinuation.type, AiMessageType.system_remind);
+        expect(
+          persistedContinuation.metadata?[aiSystemRemindKindMetadataKey],
+          aiSystemRemindKindContinuation,
+        );
+        expect(persistedLoopHint.type, AiMessageType.system_remind);
+        expect(
+          persistedLoopHint.metadata?[aiSystemRemindKindMetadataKey],
+          aiSystemRemindKindContinuation,
+        );
+
+        expect(
+          convertAiMessageToAgentMessagesForModel(persistedContext).single.type,
+          AgentMessageType.system_remind,
+        );
+        expect(
+          convertAiMessageToAgentMessagesForModel(
+            persistedContinuation,
+          ).single.type,
+          AgentMessageType.continuation,
+        );
+        expect(
+          convertAiMessageToAgentMessagesForModel(
+            persistedLoopHint,
+          ).single.type,
+          AgentMessageType.continuation,
+        );
+      },
+    );
+
+    test(
+      'restores legacy persisted system_remind records without metadata by fallback rules',
+      () {
+        final legacyWorkspace = AiMessage.user(
+          id: 'system_remind_workspace_1',
+          content: "<system-remind type='current_workspace_context' />",
+          type: AiMessageType.system_remind,
+        );
+        final legacyIncomplete = AiMessage.user(
+          id: 'auto_incomplete_continue_1',
+          content: "<system-remind type='incomplete_continue'>继续</system-remind>",
+          type: AiMessageType.system_remind,
+        );
+        final legacyTodo = AiMessage.user(
+          id: 'todo_continue_legacy',
+          content: "<system-remind type='todo_continuation'>继续</system-remind>",
+          type: AiMessageType.system_remind,
+        );
+
+        expect(
+          convertAiMessageToAgentMessagesForModel(legacyWorkspace).single.type,
+          AgentMessageType.system_remind,
+        );
+        expect(
+          convertAiMessageToAgentMessagesForModel(legacyIncomplete).single.type,
+          AgentMessageType.continuation,
+        );
+        expect(
+          convertAiMessageToAgentMessagesForModel(legacyTodo).single.type,
+          AgentMessageType.continuation,
+        );
+      },
+    );
   });
 }

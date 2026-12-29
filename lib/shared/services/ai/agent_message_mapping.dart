@@ -21,6 +21,38 @@ import 'tool_error_normalize.dart';
 
 String encodeBase64(List<int> bytes) => base64Encode(bytes);
 
+/// 持久化在 [AiMessageType.system_remind] metadata 中的内部提醒分类，
+/// 供重启恢复会话时还原 [AgentMessageType.continuation]，不改动持久化枚举与画布包格式。
+const aiSystemRemindKindMetadataKey = 'system_remind_kind';
+const aiSystemRemindKindContinuation = 'continuation';
+
+/// 从持久化 [AiMessageType.system_remind] 还原 [AgentMessageType]。
+/// 优先读 metadata；缺失时兼容历史记录中按 ID/标签写入的续跑提醒。
+AgentMessageType restoredSystemRemindAgentType(AiMessage message) {
+  if (message.metadata?[aiSystemRemindKindMetadataKey] ==
+      aiSystemRemindKindContinuation) {
+    return AgentMessageType.continuation;
+  }
+  if (_isLegacyContinuationRemind(message)) {
+    return AgentMessageType.continuation;
+  }
+  return AgentMessageType.system_remind;
+}
+
+bool _isLegacyContinuationRemind(AiMessage message) {
+  if (message.id.startsWith('auto_incomplete_continue_') ||
+      message.id.startsWith('auto_thinking_continue_') ||
+      message.id.startsWith('asst_thinking_') ||
+      message.id.startsWith('auto_verify_')) {
+    return true;
+  }
+  final trimmed = message.content.trim();
+  return trimmed.startsWith("<system-remind type='incomplete_continue'") ||
+      trimmed.startsWith('<system-remind type="incomplete_continue"') ||
+      trimmed.startsWith("<system-remind type='todo_continuation'") ||
+      trimmed.startsWith('<system-remind type="todo_continuation"');
+}
+
 final _base64ThoughtSignaturePattern = RegExp(r'^[A-Za-z0-9+/]*={0,2}$');
 
 /// 从已持久化聊天记录恢复 SmartAgentContextManager 所需的压缩状态。
@@ -196,6 +228,8 @@ AiMessage convertAgentMessageToAiMessage(AgentMessage message) {
   final metadata = <String, dynamic>{
     if (message.purgedToolCallIds.isNotEmpty)
       ...toolResultPurgeMetadata(message.purgedToolCallIds),
+    if (message.type == AgentMessageType.continuation)
+      aiSystemRemindKindMetadataKey: aiSystemRemindKindContinuation,
   };
   final textBuffer = StringBuffer();
 
@@ -283,11 +317,10 @@ AiMessage convertAgentMessageToAiMessage(AgentMessage message) {
     type: switch (message.type) {
       AgentMessageType.tool_result => AiMessageType.tool_result,
       AgentMessageType.compact_summary => AiMessageType.compact_summary,
-      AgentMessageType.text =>
-        message.role == AgentMessageRole.user &&
-                content.trimLeft().startsWith('<system-remind')
-            ? AiMessageType.system_remind
-            : AiMessageType.text,
+      AgentMessageType.system_remind ||
+      AgentMessageType.continuation ||
+      AgentMessageType.restate => AiMessageType.system_remind,
+      AgentMessageType.text => AiMessageType.text,
     },
     content: content,
     timestamp: DateTime.now(),
@@ -427,6 +460,7 @@ List<AgentMessage> convertAiMessageToAgentMessagesForModel(
     type: switch (message.type) {
       AiMessageType.tool_result => AgentMessageType.tool_result,
       AiMessageType.compact_summary => AgentMessageType.compact_summary,
+      AiMessageType.system_remind => restoredSystemRemindAgentType(message),
       _ => AgentMessageType.text,
     },
     content: message.content,

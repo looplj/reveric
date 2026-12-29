@@ -123,6 +123,7 @@ class AiChatService {
         AiMessageType.text => AgentMessageType.text,
         AiMessageType.tool_result => AgentMessageType.tool_result,
         AiMessageType.compact_summary => AgentMessageType.compact_summary,
+        AiMessageType.system_remind => restoredSystemRemindAgentType(msg),
         _ => AgentMessageType.text,
       },
       content: msg.content,
