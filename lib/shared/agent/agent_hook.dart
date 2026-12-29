@@ -109,20 +109,28 @@ class AfterToolCallContext {
   });
 }
 
-/// 每轮结束后的只读上下文。
+/// 工具轮结束后的上下文。所有工具结果已写入历史。
 class AfterRoundContext {
   final int roundIndex;
   final AgentRoundResult roundResult;
   final List<AgentMessage> currentMessages;
   final int totalToolCalls;
   final double? cumulativeCostUSD;
-  const AfterRoundContext({
+  AfterRoundContext({
     required this.roundIndex,
     required this.roundResult,
     required this.currentMessages,
     required this.totalToolCalls,
     this.cumulativeCostUSD,
   });
+
+  bool _shouldFinishTurn = false;
+  bool get shouldFinishTurn => _shouldFinishTurn;
+
+  /// 用本轮正文正常收尾，跳过 beforeDone 的自动追加。已接收的新输入仍优先处理。
+  void finishTurn() {
+    _shouldFinishTurn = true;
+  }
 }
 
 /// Agent 准备正常结束前的上下文。
@@ -198,7 +206,7 @@ abstract class AgentHook {
     AfterToolCallContext ctx,
   ) => const HookAction.proceed();
 
-  /// 本轮完全结束（tool results 已记入上下文）后触发。只读。
+  /// 工具轮结束后触发。可通过 [AfterRoundContext.finishTurn] 请求正常收尾。
   FutureOr<void> afterRound(AfterRoundContext ctx) {}
 
   /// Agent 准备正常完成前触发。可追加 follow-up 让当前 process 继续。

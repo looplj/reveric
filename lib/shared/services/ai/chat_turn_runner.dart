@@ -87,6 +87,7 @@ import 'ai_service_config.dart';
 import 'chat.dart';
 import 'run_callbacks.dart';
 import 'chat_agent_tool_dispatcher.dart';
+import 'chat_turn_completion_hook.dart';
 import 'codemode/orchestrator.dart';
 import 'codemode/tool.dart';
 import 'chat_turn_outcome.dart';
@@ -1551,9 +1552,10 @@ class ChatTurnRunner {
       ),
       contextManager: ctxMgr,
       allowedTools: allowedTools,
-      // 只有主 Agent 检查未完成的 Todo，子 Agent 只复用 chatHooks。
+      // 建议收尾与 Todo 续跑仅用于主聊天，子 Agent 只复用 chatHooks。
       hooks: [
         ...chatHooks,
+        const ChatTurnCompletionHook(),
         _todoContinuationHook(sessionId: sessionId),
       ],
     );

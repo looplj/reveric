@@ -1417,45 +1417,7 @@ class Agent {
 
         yield AgentMessageEnd(round: _contextManager.roundIndex);
 
-        if (round.toolCalls.isEmpty) {
-          // 模型脱离了 tool 循环，重置连续重复检测状态。
-          loopDetector.resetConsecutive();
-          final nextTurn = drainNextTurns();
-          if (nextTurn > 0) {
-            yield AgentNextTurnApplied(nextTurn);
-            continue;
-          }
-          if (_followUpQueue.isEmpty) {
-            await _runBeforeDone(lastText);
-          }
-          if (_followUpQueue.isNotEmpty) {
-            final picked = List<AgentMessage>.from(_followUpQueue);
-            _followUpQueue.clear();
-            _contextManager.addMessages(picked);
-            // 与截断续写一样，下一轮请求前先让宿主按上下文顺序保存提醒。
-            for (final message in picked) {
-              yield AgentMessageAdded(message);
-            }
-            yield AgentFollowUpApplied(picked.length);
-            continue;
-          }
-          final addedMessages = inbox?._drain() ?? const <AgentMessage>[];
-          _contextManager.addMessages(addedMessages);
-          var hasCompletions = false;
-          for (final message in takeCompletions()) {
-            hasCompletions = true;
-            yield AgentMessageAdded(message);
-          }
-          if (addedMessages.isNotEmpty || hasCompletions) {
-            continue;
-          }
-          // 检查空队列与关闭接收之间无 await，避免 accepted 后遗漏指令。
-          inbox?.close();
-          await _runOnDone(lastText);
-          yield AgentDone(lastText);
-          return;
-        }
-
+        var steeredDuringTools = false;
         for (
           var toolIndex = 0;
           toolIndex < round.toolCalls.length;
@@ -1480,6 +1442,7 @@ class Agent {
           }
           final pre = _drainSteering();
           if (pre > 0) {
+            steeredDuringTools = true;
             yield AgentSteeringApplied(pre);
           }
 
@@ -1682,22 +1645,66 @@ class Agent {
           }
         }
 
-        // Layer 2 状态推进记录：本轮 text + tool calls + 结果摘要。
-        // 在下一轮 LLM 调用前的 preLoop 检测中判定是否振荡。
-        loopDetector.recordRound(
-          lastText,
-          round.toolCalls,
-          resultDigest: _roundResultDigest(round.toolCalls),
-        );
-
-        await _runAfterRound(
-          AfterRoundContext(
+        if (round.toolCalls.isNotEmpty) {
+          // 下一轮请求前，循环检测还需要看到本轮的工具结果。
+          loopDetector.recordRound(
+            lastText,
+            round.toolCalls,
+            resultDigest: _roundResultDigest(round.toolCalls),
+          );
+          final context = AfterRoundContext(
             roundIndex: _contextManager.roundIndex,
             roundResult: round,
             currentMessages: _contextManager.messages,
             totalToolCalls: round.toolCalls.length,
-          ),
-        );
+          );
+          await _runAfterRound(context);
+          // 工具执行期间收到的指令还没有送给模型。取消也由循环顶部统一处理。
+          if (!context.shouldFinishTurn ||
+              roundHadIncompleteToolCall ||
+              steeredDuringTools ||
+              _steeringQueue.isNotEmpty ||
+              _cancelled) {
+            continue;
+          }
+        }
+
+        // 模型脱离了 tool 循环，重置连续重复检测状态。
+        loopDetector.resetConsecutive();
+        final queuedTurns = drainNextTurns();
+        if (queuedTurns > 0) {
+          yield AgentNextTurnApplied(queuedTurns);
+          continue;
+        }
+        if (round.toolCalls.isEmpty && _followUpQueue.isEmpty) {
+          await _runBeforeDone(lastText);
+        }
+        if (_followUpQueue.isNotEmpty) {
+          final picked = List<AgentMessage>.from(_followUpQueue);
+          _followUpQueue.clear();
+          _contextManager.addMessages(picked);
+          // 与截断续写一样，下一轮请求前先让宿主按上下文顺序保存提醒。
+          for (final message in picked) {
+            yield AgentMessageAdded(message);
+          }
+          yield AgentFollowUpApplied(picked.length);
+          continue;
+        }
+        final addedMessages = inbox?._drain() ?? const <AgentMessage>[];
+        _contextManager.addMessages(addedMessages);
+        var hasCompletions = false;
+        for (final message in takeCompletions()) {
+          hasCompletions = true;
+          yield AgentMessageAdded(message);
+        }
+        if (addedMessages.isNotEmpty || hasCompletions) {
+          continue;
+        }
+        // 检查空队列与关闭接收之间无 await，避免 accepted 后遗漏指令。
+        inbox?.close();
+        await _runOnDone(lastText);
+        yield AgentDone(lastText);
+        return;
       }
     } finally {
       inbox?.close();

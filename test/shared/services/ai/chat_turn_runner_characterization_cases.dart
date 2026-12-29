@@ -50,6 +50,7 @@ import 'package:reveric/shared/providers/spawn_agent_run_providers.dart';
 import 'package:reveric/shared/services/ai/agent_message_mapping.dart';
 import 'package:reveric/shared/services/ai/chat_session_controller.dart'
     show deliverSystemRemindToSession, promoteQueuedMessageForSurvivingTurn;
+import 'package:reveric/shared/services/ai/chat_turn_completion_hook.dart';
 import 'package:reveric/shared/services/ai/chat_turn_outcome.dart';
 import 'package:reveric/shared/services/ai/chat_turn_runner.dart';
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
@@ -910,6 +911,112 @@ void main() {
           .pending
           .singleWhere((notice) => notice.run.runId == run.runId);
     }
+
+    test(
+      'SuggestNextAction completes with the current answer and persists the tool pair without Todo follow-up',
+      () async {
+        // The chat host keeps the session alive across asynchronous tool dispatch.
+        final lease = container.listen(
+          aiChatSessionProvider('parent'),
+          (_, _) {},
+        );
+        addTearDown(lease.close);
+        final requestId = runtime.startRequest();
+        const answer = '提示词已核对，请选择下一步。';
+        final client = FakeProviderClient(
+          responses: const [
+            FakeProviderClientResponse.toolCalls([
+              ToolCall(
+                callId: 'suggest',
+                toolName: suggestNextActionToolName,
+                arguments: {
+                  'suggestions': [
+                    {'kind': 'prompt', 'label': '开始生成', 'prompt': '生成第一段'},
+                  ],
+                },
+              ),
+            ], text: answer),
+            FakeProviderClientResponse.text('Unexpected continuation'),
+          ],
+        );
+        final manager = AiToolManager(
+          null,
+          askUserCallback: (_) => throw StateError('Unexpected question'),
+          suggestNextActionCallback: (callId, suggestions) =>
+              session.addSuggestNextActionBlock(
+                AiSuggestNextActionBlock(
+                  id: 'suggest_$callId',
+                  callId: callId,
+                  suggestions: suggestions,
+                ),
+              ),
+        )..registerAllTools();
+        var checkedTodos = false;
+        final agent = FakeAgent.create(
+          client: client,
+          toolManager: manager,
+          hooks: [
+            const ChatTurnCompletionHook(),
+            TodoContinuationHook(
+              loadTodos: () {
+                checkedTodos = true;
+                return [createTodo(content: 'Finish production')];
+              },
+            ),
+          ],
+        );
+        runtime.agent = agent;
+        final outcome =
+            await buildRunner(
+              container,
+              novelId: 'novel',
+              databasePath: path,
+            ).runTurn(
+              'New discussion',
+              requestId: requestId,
+              sessionId: 'parent',
+              userMessageId: 'current',
+            );
+        expect(outcome.isCompleted, isTrue);
+        expect(outcome.finalText, answer);
+        expect(client.streamCallCount, 1);
+        expect(checkedTodos, isFalse);
+        final saved = await fixture.persistence.loadSessionMessages(
+          sessionId: 'parent',
+          novelDatabase: fixture.novelDb,
+        );
+        final reply = saved.messages.singleWhere(
+          (m) => m.role == AiMessageRole.assistant,
+        );
+        expect(reply.effectiveText, answer);
+        expect(
+          reply.blocks.whereType<AiSuggestNextActionBlock>().single.callId,
+          'suggest',
+        );
+        expect(
+          reply.blocks.whereType<AiToolCallBlock>().single.status,
+          AiToolCallStatus.success,
+        );
+        final replay = await restoreAgentMessages(saved.messages);
+        for (final history in [agent.conversation, replay]) {
+          final blocks = history.expand((m) => m.blocks);
+          expect(blocks.whereType<ToolCallBlock>().single.callId, 'suggest');
+          expect(
+            blocks.whereType<ToolResultBlock>().single.toolCallId,
+            'suggest',
+          );
+          expect(
+            history.any(
+              (m) =>
+                  m.content.contains('incomplete_continue') ||
+                  m.content.contains('todo_continuation'),
+            ),
+            isFalse,
+          );
+        }
+        runtime.markRequestIdle(requestId, notifyOnComplete: false);
+      },
+    );
 
     const queued = QueuedChatMessage(
       inputId: 'next-user',
