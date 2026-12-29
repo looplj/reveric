@@ -168,8 +168,9 @@ void main() {
         requestCount: 4,
         toolCallCount: 6,
         endsWithQuestion: false,
-        continuationCount: 0,
-        decision: TodoContinuationDecision.disabled,
+        continuationCount: 3,
+        consecutiveNoProgress: 2,
+        decision: TodoContinuationDecision.no_progress_limit_reached,
       ),
     );
 
@@ -187,8 +188,9 @@ void main() {
       'pending': 1,
       'in_progress': 1,
       'ends_with_question': false,
-      'continuation_count': 0,
-      'decision': 'disabled',
+      'continuation_count': 3,
+      'consecutive_no_progress': 2,
+      'decision': 'no_progress_limit_reached',
     });
   });
 

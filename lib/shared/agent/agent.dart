@@ -1425,18 +1425,17 @@ class Agent {
             yield AgentNextTurnApplied(nextTurn);
             continue;
           }
-          if (_followUpQueue.isNotEmpty) {
-            final picked = List<AgentMessage>.from(_followUpQueue);
-            _followUpQueue.clear();
-            _contextManager.addMessages(picked);
-            yield AgentFollowUpApplied(picked.length);
-            continue;
+          if (_followUpQueue.isEmpty) {
+            await _runBeforeDone(lastText);
           }
-          await _runBeforeDone(lastText);
           if (_followUpQueue.isNotEmpty) {
             final picked = List<AgentMessage>.from(_followUpQueue);
             _followUpQueue.clear();
             _contextManager.addMessages(picked);
+            // 与截断续写一样，下一轮请求前先让宿主按上下文顺序保存提醒。
+            for (final message in picked) {
+              yield AgentMessageAdded(message);
+            }
             yield AgentFollowUpApplied(picked.length);
             continue;
           }

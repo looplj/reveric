@@ -28,23 +28,28 @@ import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 import 'package:reveric/shared/agent/client.dart';
 import 'package:reveric/shared/agent/client/provider_history_preflight.dart';
 import 'package:reveric/shared/agent/fake_agent.dart';
+import 'package:reveric/shared/agent/hooks/todo_continuation_hook.dart';
 import 'package:reveric/shared/agent/message.dart';
 import 'package:reveric/shared/database/app_database.dart' hide AiChatSession;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
+import 'package:reveric/shared/models/ai_session_mode.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel_agent_skill.dart';
 import 'package:reveric/shared/providers/novel_agent_skill_providers.dart';
 import 'package:reveric/shared/models/queued_chat_message.dart';
 import 'package:reveric/shared/models/subagent.dart';
+import 'package:reveric/shared/providers/ai_mode_processing.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/subagent_providers.dart';
 import 'package:reveric/shared/providers/spawn_agent_run_providers.dart';
 import 'package:reveric/shared/services/ai/agent_message_mapping.dart';
+import 'package:reveric/shared/services/ai/chat_session_controller.dart'
+    show deliverSystemRemindToSession, promoteQueuedMessageForSurvivingTurn;
 import 'package:reveric/shared/services/ai/chat_turn_outcome.dart';
 import 'package:reveric/shared/services/ai/chat_turn_runner.dart';
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
@@ -56,6 +61,7 @@ import 'package:reveric/shared/services/working_overlay.dart';
 
 import '../../../helpers/spawn_agent_runtime_fixture.dart';
 import '../../../helpers/novel_write_fixture.dart';
+import '../../../helpers/todo_fixture.dart';
 
 /// 一段 chatStream 脚本：先 yield [events]，若 [error] 非 null 则在最后抛出。
 class _StreamScript {
@@ -368,6 +374,7 @@ void main() {
     void Function(String message)? onComposerWarning,
     void Function(Agent agent)? onAgentContextCompacted,
     QueuedChatMessage? Function(String? sessionId)? takeQueuedMessage,
+    AiAskUserCallback? askUserHandler,
   }) {
     return ChatTurnRunner(
       container: container,
@@ -384,6 +391,7 @@ void main() {
       onComposerWarning: onComposerWarning,
       onAgentContextCompacted: onAgentContextCompacted,
       takeQueuedMessage: takeQueuedMessage,
+      askUserHandler: askUserHandler,
     );
   }
 
@@ -844,6 +852,36 @@ void main() {
       await fixture.dispose();
     });
 
+    late List<UnfinishedTodoSnapshot> snapshots;
+    late List<Todo> todos;
+
+    Agent agentWithTodos(FakeProviderClient client, {bool cancelAsk = false}) {
+      snapshots = [];
+      todos = [createTodo(content: 'Finish production')];
+      container
+          .read(aiModeProcessingTrackerProvider.notifier)
+          .setForegroundSession(
+            mode: AiSessionMode.chat,
+            sessionId: 'parent',
+            foreground: true,
+          );
+      return FakeAgent.create(
+        client: client,
+        toolManager: FakeAgentToolDispatcher.withResults(
+          results: {
+            'AskUser': cancelAsk ? {'ok': false, 'cancelled': true} : {},
+            'TodoWrite': {},
+          },
+        ),
+        hooks: [
+          TodoContinuationHook(
+            loadTodos: () => todos,
+            onUnfinishedAtDone: snapshots.add,
+          ),
+        ],
+      );
+    }
+
     Future<SpawnAgentCompletion> finishChild(
       String turn, {
       bool fail = false,
@@ -871,6 +909,336 @@ void main() {
           .subAgents
           .pending
           .singleWhere((notice) => notice.run.runId == run.runId);
+    }
+
+    const queued = QueuedChatMessage(
+      inputId: 'next-user',
+      originId: 'test',
+      text: 'Next assignment',
+      agentText: 'Next assignment',
+      references: [],
+      sessionId: 'parent',
+    );
+
+    test(
+      'Todo follow-up survives SQLite reload in the original message order',
+      () async {
+        final requestId = runtime.startRequest();
+        final persistedBeforeRequest = <String>[];
+        final client = FakeProviderClient(
+          responder: (request) async {
+            if (request.callIndex > 0) {
+              final rows = await fixture.novelDb.aiChatMessageDao.getBySession(
+                'parent',
+              );
+              persistedBeforeRequest.add(rows.last.id);
+            }
+            return FakeProviderClientResponse.text('Step ${request.callIndex}');
+          },
+        );
+        final agent = agentWithTodos(client);
+        runtime.agent = agent;
+        final outcome =
+            await buildRunner(
+              container,
+              novelId: 'novel',
+              databasePath: path,
+            ).runTurn(
+              'New discussion',
+              requestId: requestId,
+              sessionId: 'parent',
+              userMessageId: 'current',
+            );
+        expect(outcome.isCompleted, isTrue);
+        final hot = agent.conversation;
+        final reminders = hot
+            .where(
+              (m) => m.content.startsWith(
+                "<system-remind type='todo_continuation'>",
+              ),
+            )
+            .toList();
+        expect(reminders, hasLength(2));
+        expect(persistedBeforeRequest, reminders.map((m) => m.id));
+        final saved = await fixture.persistence.loadSessionMessages(
+          sessionId: 'parent',
+          novelDatabase: fixture.novelDb,
+        );
+        final hidden = saved.messages.where(
+          (m) => m.type == AiMessageType.system_remind,
+        );
+        expect(hidden.map((m) => m.id), reminders.map((m) => m.id));
+        final cold = await restoreAgentMessages(
+          restorePersistedChatContext(saved.messages).retainedMessages,
+        );
+        // The fixture has an older delegation before the turn loaded into this agent.
+        expect(
+          cold
+              .skipWhile((m) => m.id != 'current')
+              .map((m) => (m.role, m.content)),
+          hot.map((m) => (m.role, m.content)),
+        );
+        runtime.markRequestIdle(requestId, notifyOnComplete: false);
+      },
+    );
+
+    for (final preparing in [false, true]) {
+      test(
+        'Todo follow-up yields to queued input (preparing=$preparing)',
+        () async {
+          final requestId = runtime.startRequest();
+          final client = FakeProviderClient(
+            responder: (request) {
+              if (request.callIndex == 0) {
+                if (preparing) {
+                  runtime.reserveQueuedInput(queued.inputId);
+                } else {
+                  runtime.enqueueMessage(queued);
+                }
+              }
+              return const FakeProviderClientResponse.text('Finished turn');
+            },
+          );
+          runtime.agent = agentWithTodos(client);
+          final outcome = await buildRunner(container).runTurn(
+            'New discussion',
+            requestId: requestId,
+            sessionId: 'parent',
+            userMessageId: 'current',
+          );
+          expect(outcome.isCompleted, isTrue);
+          expect(client.streamCallCount, 1);
+          expect(
+            snapshots.single.decision,
+            TodoContinuationDecision.waiting_for_input,
+          );
+          expect(snapshots.single.continuationCount, 0);
+          if (preparing) {
+            expect(runtime.releaseQueuedInput(queued.inputId), isTrue);
+          } else {
+            expect(runtime.takeQueuedMessage(), same(queued));
+          }
+          runtime.markRequestIdle(requestId, notifyOnComplete: false);
+        },
+      );
+    }
+
+    test(
+      'Todo follow-up keeps its budget across a workspace reminder',
+      () async {
+        final requestId = runtime.startRequest();
+        final client = FakeProviderClient(
+          responder: (request) {
+            if (request.callIndex == 1) {
+              deliverSystemRemindToSession(
+                container,
+                'parent',
+                "<system-remind type='workspace' />",
+                kind: 'workspace',
+              );
+            }
+            return const FakeProviderClientResponse.text('Working');
+          },
+        );
+        runtime.agent = agentWithTodos(client);
+        final outcome =
+            await buildRunner(
+              container,
+              takeQueuedMessage: (_) => runtime.takePendingNextTurnMessage(),
+            ).runTurn(
+              'New discussion',
+              requestId: requestId,
+              sessionId: 'parent',
+              userMessageId: 'current',
+            );
+        expect(outcome.isCompleted, isTrue);
+        expect(client.streamCallCount, 4);
+        expect(snapshots.map((s) => s.continuationCount), [0, 1, 2]);
+        runtime.markRequestIdle(requestId, notifyOnComplete: false);
+      },
+    );
+
+    for (final previous in ['completion', 'budget', 'cancelled AskUser']) {
+      test(
+        'Todo follow-up resets for a user turn staged during $previous',
+        () async {
+          final requestId = runtime.startRequest();
+          final completion = previous == 'completion';
+          if (completion) {
+            await finishChild('origin');
+          }
+          final cancel = previous == 'cancelled AskUser';
+          final switchAt = completion
+              ? 0
+              : cancel
+              ? 1
+              : 2;
+          final client = FakeProviderClient(
+            responder: (request) {
+              if (cancel && request.callIndex == 0) {
+                return const FakeProviderClientResponse.toolCalls([
+                  ToolCall(callId: 'ask', toolName: 'AskUser', arguments: {}),
+                ]);
+              }
+              if (request.callIndex == switchAt) {
+                runtime.enqueueMessage(queued);
+                promoteQueuedMessageForSurvivingTurn(runtime);
+              }
+              return const FakeProviderClientResponse.text('Working');
+            },
+          );
+          runtime.agent = agentWithTodos(client, cancelAsk: cancel);
+          final outcome =
+              await buildRunner(
+                container,
+                takeQueuedMessage: (_) => runtime.takePendingNextTurnMessage(),
+              ).runTurn(
+                completion ? '' : 'New discussion',
+                requestId: requestId,
+                sessionId: 'parent',
+                userMessageId: completion ? null : 'current',
+                sourceTurnId: completion ? 'origin' : 'current',
+                completionInput: completion,
+              );
+          expect(outcome.isCompleted, isTrue);
+          expect(runtime.queuedMessage, isNull);
+          expect(
+            client.capturedStreamRequests[switchAt + 1].messages.last.content,
+            queued.text,
+          );
+          expect(client.streamCallCount, switchAt + 4);
+          expect(
+            snapshots
+                .skip(previous == 'budget' ? 2 : 0)
+                .map(
+                  (s) => (
+                    s.decision,
+                    s.continuationCount,
+                    s.consecutiveNoProgress,
+                  ),
+                ),
+            [
+              (TodoContinuationDecision.continued, 0, 0),
+              (TodoContinuationDecision.continued, 1, 1),
+              (TodoContinuationDecision.no_progress_limit_reached, 2, 2),
+            ],
+          );
+          runtime.markRequestIdle(requestId, notifyOnComplete: false);
+        },
+      );
+    }
+
+    for (final kind in ['sub-agent', 'tool']) {
+      test(
+        'unfinished todos wait for a background $kind and resume on its result',
+        () async {
+          final requestId = runtime.startRequest();
+          final release = Completer<void>();
+          final client = FakeProviderClient(
+            responder: (request) async {
+              if (request.callIndex == 0) {
+                final context = ToolExecutionContext(
+                  sessionId: 'parent',
+                  sourceSessionId: 'parent',
+                  sourceTurnId: 'current',
+                );
+                if (kind == 'sub-agent') {
+                  final child = fixture.child(
+                    responder: (_) async {
+                      await release.future;
+                      return const FakeProviderClientResponse.text(
+                        'Review ready',
+                      );
+                    },
+                  );
+                  runtime.startSubAgent(
+                    handler: child.handler,
+                    input: {
+                      'agent': 'Writer',
+                      'name': 'review',
+                      'task': 'Review',
+                    },
+                    callId: 'review',
+                    context: context,
+                    background: true,
+                  );
+                  await child.requestEntered.future;
+                } else {
+                  await runtime.operations.start(
+                    context: context,
+                    callId: 'preview',
+                    workId: 'novel',
+                    kind: 'editing.preview',
+                    targetPath: '/editings/one',
+                    toolName: 'Run',
+                    background: true,
+                    verifyTarget: () async {},
+                    execute: (_) async {
+                      await release.future;
+                      return {
+                        'ok': true,
+                        'files': ['preview.mp4'],
+                      };
+                    },
+                  );
+                }
+                return const FakeProviderClientResponse.text(
+                  'Waiting for result',
+                );
+              }
+              return const FakeProviderClientResponse.text('Reviewed');
+            },
+          );
+          runtime.agent = agentWithTodos(client);
+          final runner = buildRunner(container);
+          final delivered = Completer<ChatTurnOutcome>();
+          runtime.configureCompletionDelivery((turn) async {
+            final id = runtime.startRequest();
+            final outcome = await runner.runTurn(
+              '',
+              sessionId: 'parent',
+              requestId: id,
+              sourceTurnId: turn,
+              completionInput: true,
+            );
+            runtime.markRequestIdle(id, notifyOnComplete: false);
+            delivered.complete(outcome);
+            return outcome.isCompleted;
+          });
+          final first = await runner.runTurn(
+            'Start review',
+            requestId: requestId,
+            sessionId: 'parent',
+            userMessageId: 'current',
+          );
+          runtime.markRequestIdle(requestId, notifyOnComplete: false);
+          final waitingCalls = client.streamCallCount;
+          release.complete();
+          expect((await delivered.future).isCompleted, isTrue);
+          expect(first.isCompleted, isTrue);
+          expect(waitingCalls, 1);
+          expect(
+            snapshots.first.decision,
+            TodoContinuationDecision.waiting_for_background,
+          );
+          expect(snapshots.first.continuationCount, 0);
+          expect(client.streamCallCount, 2);
+          final messages = client.capturedStreamRequests.last.messages;
+          expect(
+            messages.where((m) => m.content.contains('todo_continuation')),
+            isEmpty,
+          );
+          expect(
+            messages.where(
+              (m) => m.content.contains(
+                kind == 'sub-agent' ? 'Review ready' : 'preview.mp4',
+              ),
+            ),
+            hasLength(1),
+          );
+          expect(runtime.hasPendingCompletions, isFalse);
+        },
+      );
     }
 
     test(
@@ -1066,12 +1434,13 @@ void main() {
                 'Current discussion finished',
               );
             }
+            todos.clear();
             return const FakeProviderClientResponse.text(
               'Child result reviewed',
             );
           },
         );
-        runtime.agent = FakeAgent.create(client: client);
+        runtime.agent = agentWithTodos(client);
         final outcome = await buildRunner(container).runTurn(
           'New discussion',
           requestId: requestId,
@@ -1080,6 +1449,16 @@ void main() {
         );
         expect(outcome.isCompleted, isTrue);
         expect(client.streamCallCount, 2);
+        expect(
+          snapshots.single.decision,
+          TodoContinuationDecision.waiting_for_background,
+        );
+        expect(
+          client.capturedStreamRequests.last.messages.where(
+            (m) => m.content.contains('todo_continuation'),
+          ),
+          isEmpty,
+        );
         expect(
           client.capturedStreamRequests.last.messages.where(
             (message) => message.id == notice!.messageId,
@@ -1406,7 +1785,81 @@ void main() {
 
   group('ChatTurnRunner.runTurn characterization', () {
     test(
-      'Agent continues after a successful AskUser timeout tool result',
+      'only interactive turns on a cached agent resume unfinished todos',
+      () async {
+        const id = 'resume_todos';
+        final container = buildTestContainer();
+        addTearDown(container.dispose);
+        final lease = container.listen(aiChatSessionProvider(id), (_, _) {});
+        addTearDown(lease.close);
+        final client = FakeProviderClient();
+        final snapshots = <UnfinishedTodoSnapshot>[];
+        final seeded = seedSession(
+          container,
+          sessionId: id,
+          agent: FakeAgent.create(
+            client: client,
+            toolManager: FakeAgentToolDispatcher.withResults(
+              results: {'AskUser': {}, 'TodoWrite': {}},
+            ),
+            hooks: [
+              TodoContinuationHook(
+                loadTodos: () => [createTodo(content: 'Draft')],
+                onUnfinishedAtDone: snapshots.add,
+              ),
+            ],
+          ),
+        );
+        final runtime = container.read(aiChatRuntimeProvider(id).notifier);
+        final background = buildRunner(
+          container,
+          askUserHandler: (request) async =>
+              AskUserResult.timeout(request.questions),
+        );
+        final first = await background.runTurn(
+          'hello',
+          requestId: seeded.requestId,
+          sessionId: id,
+        );
+        runtime.markRequestIdle(seeded.requestId);
+        expect(first.isCompleted, isTrue);
+        expect(client.streamCallCount, 1);
+        expect(snapshots.single.decision, TodoContinuationDecision.disabled);
+
+        final message = container
+            .read(aiChatSessionProvider(id).notifier)
+            .addUserMessage('continue');
+        final requestId = runtime.startRequest();
+        final next = await buildRunner(container).runTurn(
+          'continue',
+          requestId: requestId,
+          userMessageId: message.id,
+          sessionId: id,
+        );
+        runtime.markRequestIdle(requestId);
+        expect(next.isCompleted, isTrue);
+        expect(client.streamCallCount, 4);
+        expect(
+          snapshots.last.decision,
+          TodoContinuationDecision.no_progress_limit_reached,
+        );
+        final messages = container.read(aiChatSessionProvider(id)).messages;
+        expect(messages.where((m) => m.isStreaming), isEmpty);
+        expect(
+          messages.where((m) => m.type == AiMessageType.system_remind),
+          hasLength(2),
+        );
+        expect(
+          groupMessagesForUi(
+            messages,
+          ).where((m) => m.role == AiMessageRole.user),
+          hasLength(2),
+        );
+      },
+    );
+
+    test(
+      'Agent handles AskUser timeout result without extra Todo continuations',
       () async {
         final container = buildTestContainer();
         addTearDown(container.dispose);
@@ -1419,11 +1872,18 @@ void main() {
           askUserCallback: (request) async =>
               AskUserResult.timeout(request.questions),
         )..registerAllTools();
+        final snapshots = <UnfinishedTodoSnapshot>[];
         final seeded = seedSession(
           container,
           sessionId: 'ask_continue',
           agent: FakeAgent.create(
             toolManager: manager,
+            hooks: [
+              TodoContinuationHook(
+                loadTodos: () => [createTodo(content: 'Draft')],
+                onUnfinishedAtDone: snapshots.add,
+              ),
+            ],
             responses: const [
               FakeProviderClientResponse.toolCalls([
                 ToolCall(
@@ -1462,6 +1922,10 @@ void main() {
             jsonDecode((tool.content.single as TextBlock).text) as Map;
         expect(result['resolution'], 'timeout');
         expect(result['unanswered_question_ids'], ['q']);
+        expect(
+          snapshots.single.decision,
+          TodoContinuationDecision.ask_user_unanswered,
+        );
         expect(
           messages.last.effectiveText,
           contains('continued using existing context'),

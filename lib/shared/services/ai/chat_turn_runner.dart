@@ -756,7 +756,8 @@ class ChatTurnRunner {
         .sessionMode
         .value;
     return TodoContinuationHook(
-      enabled: false,
+      // 后台创建的工具管理器会自动处理 AskUser，不能主动追加续跑。
+      enabled: askUserHandler == null,
       loadTodos: () =>
           container.readFuture(sessionTodosProvider(sessionId).future),
       onUnfinishedAtDone: (snapshot) async {
@@ -1550,8 +1551,7 @@ class ChatTurnRunner {
       ),
       contextManager: ctxMgr,
       allowedTools: allowedTools,
-      // Todo 续跑 enabled: false：只上报结束时未完成 Todo 的快照，不追加续跑。
-      // 子 Agent 复用 chatHooks，不挂此 hook。
+      // 只有主 Agent 检查未完成的 Todo，子 Agent 只复用 chatHooks。
       hooks: [
         ...chatHooks,
         _todoContinuationHook(sessionId: sessionId),
@@ -1631,6 +1631,22 @@ class ChatTurnRunner {
       sourceTurnId: sourceTurnId ?? userMessageId,
     );
     var processingCompletion = completionInput;
+
+    // 读取收尾时的状态，覆盖模型响应期间排队的输入和刚完成、尚未交付的任务。
+    TodoContinuationDecision? todoDeferReason() {
+      if (scopeLifetime.closed) {
+        return TodoContinuationDecision.disabled;
+      }
+      final state = container.read(aiChatRuntimeProvider(sessionId));
+      if (state.queuedMessage != null || state.isPreparingQueuedMessage) {
+        return TodoContinuationDecision.waiting_for_input;
+      }
+      if (state.subAgents.needsRetention || state.operations.needsRetention) {
+        return TodoContinuationDecision.waiting_for_background;
+      }
+      return null;
+    }
+
     final completionMessageIds = <String>{};
     Iterable<AgentMessage> takeCompletionMessages() sync* {
       final pending = container
@@ -1918,6 +1934,22 @@ class ChatTurnRunner {
         ),
       );
     }
+
+    void configureTodoContinuation() {
+      final tools = agent.allowedTools;
+      for (final hook in agent.hooks.whereType<TodoContinuationHook>()) {
+        hook.configureForTurn(
+          interactive:
+              !processingCompletion &&
+              askUserHandler == null &&
+              tools != null &&
+              tools.contains('AskUser') &&
+              tools.contains('TodoWrite'),
+          deferReason: todoDeferReason,
+        );
+      }
+    }
+
     // 跨 try/catch 可见，用于末尾统一返回 ChatTurnOutcome。
     var wasCancelled = false;
     var codemodeDispatched = false;
@@ -2024,6 +2056,7 @@ class ChatTurnRunner {
         switch (event) {
           case AgentStart():
             _log.info('requestId=$requestId AgentStart');
+            configureTodoContinuation();
             sessionNotifier.setWaitingForResponse(true);
           case AgentMessageStart(:final round):
             _log.info('requestId=$requestId AgentMessageStart round=$round');
@@ -2324,6 +2357,8 @@ class ChatTurnRunner {
               }
               toolExecutionContext.sourceTurnId = queuedUserMessage.id;
               processingCompletion = false;
+              // 系统提醒也走 NextTurn 队列，只有真正接管用户消息才开始新的额度。
+              configureTodoContinuation();
               // 新占位从空内容开始。下一次 AgentMessageStart 应复用它，
               // 避免用上一轮的正文状态把它当作已完成消息落库。
               currentMessageHasVisibleText = false;
