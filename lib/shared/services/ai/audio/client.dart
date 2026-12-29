@@ -20,6 +20,7 @@ import '../../../models/audio/exception.dart';
 import '../../../models/audio/request.dart';
 import '../../../models/audio/result.dart';
 import '../media_diagnostics.dart';
+import '../media_polling_policy.dart';
 import 'retry.dart';
 export '../../../models/audio/result.dart';
 
@@ -31,7 +32,6 @@ abstract class AudioClient {
     this.apiKey, {
     required this.providerType,
     this.timeout = const Duration(seconds: 150),
-    this.readRetryDelay = const Duration(seconds: 1),
   });
   final http.Client client;
   final String apiKey;
@@ -39,7 +39,6 @@ abstract class AudioClient {
   /// 用于查找渠道登记的型号能力和请求默认值。
   final String providerType;
   final Duration timeout;
-  final Duration readRetryDelay;
 
   Uri get requestUrl;
   Uri submissionUrl(AudioRequest request) => requestUrl;
@@ -86,47 +85,6 @@ abstract class AudioClient {
     Future<void>? abortTrigger,
     Map<String, String> extraHeaders = const {},
   }) async {
-    Future<AudioGenerationResult> attempt(int number) => _executeOnce(
-      method,
-      endpoint,
-      body: body,
-      audioRequest: audioRequest,
-      abortTrigger: abortTrigger,
-      extraHeaders: extraHeaders,
-      attempt: number,
-    );
-    if (method != 'GET') {
-      return attempt(1);
-    }
-    try {
-      return await retryAudioRead(
-        attempt,
-        context:
-            'phase=query provider=$providerType host=${endpoint.host} path=${endpoint.path}',
-        apiKey: apiKey,
-        abortTrigger: abortTrigger,
-        delay: readRetryDelay,
-      );
-    } catch (error) {
-      if (error is AudioException || error is Error) {
-        rethrow;
-      }
-      throw AudioException(
-        'unavailable',
-        detail: safeMediaDiagnostic(error, apiKey),
-      );
-    }
-  }
-
-  Future<AudioGenerationResult> _executeOnce(
-    String method,
-    Uri endpoint, {
-    Map<String, dynamic>? body,
-    AudioRequest? audioRequest,
-    Future<void>? abortTrigger,
-    required Map<String, String> extraHeaders,
-    required int attempt,
-  }) async {
     if (apiKey.trim().isEmpty) {
       throw const AudioException('invalid_config');
     }
@@ -154,6 +112,7 @@ abstract class AudioClient {
       );
     }
     int? status;
+    Duration? retryAfter;
     String? responseMessage;
     String? diagnosticBody;
     AudioException? httpFailure;
@@ -166,7 +125,7 @@ abstract class AudioClient {
       if (_log.isDebugEnabled) {
         _log.debug(
           'event=request provider=$providerType phase=${method == "POST" ? "submit" : "query"} '
-          'host=${endpoint.host} path=${endpoint.path} attempt=$attempt/${method == "POST" ? 1 : 3} '
+          'host=${endpoint.host} path=${endpoint.path} '
           'model=${audioRequest?.modelId ?? ""}',
         );
       }
@@ -185,6 +144,9 @@ abstract class AudioClient {
         final response = await client.send(post);
         final responseStatus = response.statusCode;
         status = responseStatus;
+        retryAfter = MediaPollingPolicy.retryAfter(
+          response.headers['retry-after'],
+        );
         final bytes = await response.stream.toBytes();
         if (_log.isDebugEnabled) {
           final binary =
@@ -194,7 +156,7 @@ abstract class AudioClient {
           );
         }
         if (!isSuccessfulStatus(responseStatus)) {
-          httpFailure = _httpFailure(responseStatus);
+          httpFailure = _httpFailure(responseStatus, retryAfter);
         }
         final limit = httpFailure == null ? 32 * 1024 * 1024 : 64 * 1024;
         if (bytes.length > limit) {
@@ -205,6 +167,7 @@ abstract class AudioClient {
           responseMessage = tryReadProviderMessage((message: diagnosticBody));
           httpFailure = _httpFailure(
             status!,
+            retryAfter,
             responseMessage,
             tryReadProviderErrorCode((message: diagnosticBody)),
           );
@@ -242,7 +205,7 @@ abstract class AudioClient {
       if (httpFailure == null &&
           status != null &&
           !isSuccessfulStatus(status!)) {
-        httpFailure = _httpFailure(status!);
+        httpFailure = _httpFailure(status!, retryAfter);
       }
       _log.warning(
         'provider=$providerType $method ${endpoint.origin}${endpoint.path} '
@@ -254,8 +217,12 @@ abstract class AudioClient {
       if (error is Error && error is! TypeError) {
         rethrow;
       }
-      if (method == 'GET' && httpFailure == null && retryableAudioRead(error)) {
-        rethrow;
+      if (method == 'GET' &&
+          httpFailure == null &&
+          MediaPollingPolicy.transportFailure(error)) {
+        throw AudioQueryTransportException(
+          detail: safeMediaDiagnostic(error, apiKey),
+        );
       }
       // No automatic POST retry: a missing receipt cannot prove non-acceptance.
       throw httpFailure ??
@@ -270,7 +237,8 @@ abstract class AudioClient {
   }
 
   AudioException _httpFailure(
-    int status, [
+    int status,
+    Duration? retryAfter, [
     String? message,
     String? providerCode,
   ]) {
@@ -288,6 +256,7 @@ abstract class AudioClient {
         _ => 'audio_submission_unknown',
       },
       statusCode: status,
+      retryAfter: retryAfter,
       messageKey: localizeAiRunFailure(
         failure,
         (key) => key,

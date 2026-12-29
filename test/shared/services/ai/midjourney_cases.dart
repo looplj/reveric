@@ -260,24 +260,30 @@ void main() {
   );
 
   test(
-    'Atlas uses separate JSON parameters and persists ID before polling',
+    'Atlas uses separate JSON parameters and returns a prediction ID',
     () async {
-      var submitted = false;
       await http.runWithClient(
         () async {
-          final result =
-              await AiImageGenerationService(
-                provider('atlascloud'),
-                model: 'youchuan/v8.2/text-to-image',
-              ).generateImage(
-                'city --s 250 --c 20 --q 4',
-                aspectRatio: '16:9',
-                resolution: '2K',
-                onSubmitted: (id) async {
-                  expect(id.remoteTaskId, 'prediction');
-                  submitted = true;
-                },
-              );
+          final config = provider('atlascloud');
+          const model = 'youchuan/v8.2/text-to-image';
+          final receipt =
+              await MidjourneyImageClient(
+                    config,
+                    MidjourneyProtocol.atlascloud,
+                  ).submit(
+                    const SubmitImageInput(
+                      prompt: 'city --s 250 --c 20 --q 4',
+                      modelId: model,
+                      aspectRatio: '16:9',
+                      resolution: '2K',
+                    ),
+                    ImageOutputContext(config),
+                  )
+                  as ProviderSubmitted;
+          final result = await AiImageGenerationService(
+            config,
+            model: model,
+          ).resumeResult(receipt.remoteTaskId);
           expect(result.images, hasLength(4));
           await result.disposeTemporary();
         },
@@ -301,7 +307,6 @@ void main() {
               200,
             );
           }
-          expect(submitted, isTrue);
           expect(r.url.path, '/api/v1/model/prediction/prediction');
           return http.Response(
             jsonEncode({
@@ -330,10 +335,23 @@ void main() {
       var posts = 0;
       await http.runWithClient(
         () async {
+          final config = provider('api88');
+          final receipt =
+              await MidjourneyImageClient(
+                    config,
+                    MidjourneyProtocol.proxy,
+                  ).submit(
+                    const SubmitImageInput(
+                      prompt: 'city',
+                      modelId: 'mj_imagine',
+                    ),
+                    ImageOutputContext(config),
+                  )
+                  as ProviderSubmitted;
           final result = await AiImageGenerationService(
-            provider('api88'),
+            config,
             model: 'mj_imagine',
-          ).generateImage('city');
+          ).resumeResult(receipt.remoteTaskId);
           expect(result.images, hasLength(4));
           for (var i = 0; i < 4; i++) {
             final decoded = img.decodePng(
@@ -368,35 +386,6 @@ void main() {
       expect(posts, 1);
     },
   );
-
-  test('accepted task query failure retains ID and never resubmits', () async {
-    var posts = 0;
-    await http.runWithClient(
-      () async {
-        await expectLater(
-          AiImageGenerationService(
-            provider('api88'),
-            model: 'mj_imagine',
-          ).generateImage('city'),
-          throwsA(
-            isA<AiImageFetchException>().having(
-              (e) => e.providerTaskId,
-              'task ID',
-              'job',
-            ),
-          ),
-        );
-      },
-      () => MockClient((r) async {
-        if (r.method == 'POST') {
-          posts++;
-          return http.Response('{"code":1,"result":"job"}', 200);
-        }
-        return http.Response('unavailable', 503);
-      }),
-    );
-    expect(posts, 1);
-  });
 
   test(
     'Atlas parses long flags and adjacent boolean flags without consuming the next flag',
@@ -569,7 +558,6 @@ void main() {
   test(
     'grid processing failure preserves task ID and retry queries without another submission',
     () async {
-      var submissions = 0;
       var queries = 0;
       await http.runWithClient(
         () async {
@@ -578,7 +566,7 @@ void main() {
             model: 'mj_imagine',
           );
           await expectLater(
-            service.generateImage('city'),
+            service.resumeResult('job'),
             throwsA(
               isA<AiImageFetchException>().having(
                 (error) => error.providerTaskId,
@@ -592,10 +580,8 @@ void main() {
           await result.disposeTemporary();
         },
         () => MockClient((request) async {
-          if (request.method == 'POST') {
-            submissions++;
-            return http.Response(jsonEncode({'code': 1, 'result': 'job'}), 200);
-          }
+          expect(request.method, 'GET');
+          expect(request.url.path, '/mj/task/job/fetch');
           queries++;
           final side = queries == 1 ? 1 : 2;
           final image = img.encodePng(img.Image(width: side, height: side));
@@ -608,7 +594,6 @@ void main() {
           );
         }),
       );
-      expect(submissions, 1);
       expect(queries, 2);
     },
   );

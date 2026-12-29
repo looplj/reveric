@@ -491,13 +491,24 @@ class GenerationTaskDao extends DatabaseAccessor<AppDatabase>
           values.status.value == GenerationTaskStatus.completed) {
         throw ArgumentError('Complete tasks through result registration');
       }
+      final columns = values
+          .copyWith(updatedAt: Value(DateTime.now()))
+          .toColumns(true);
+      if (values.providerTaskId.present) {
+        // 上游任务 ID 只在首次收到回执时写入，后续响应仍可更新状态和产物。
+        final original = generationTasks.providerTaskId;
+        columns[original.$name] = ifNull(
+          original,
+          Variable<String>(values.providerTaskId.value),
+        );
+      }
       return await (update(generationTasks)..where(
                 (t) =>
                     t.id.equals(id) &
                     t.deletedAt.equals(notDeletedSentinel) &
                     t.status.isInValues(expected),
               ))
-              .write(values.copyWith(updatedAt: Value(DateTime.now()))) ==
+              .write(RawValuesInsertable(columns)) ==
           1;
     } catch (error, stack) {
       _log.error(

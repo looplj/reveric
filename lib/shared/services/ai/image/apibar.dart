@@ -22,17 +22,6 @@ import 'client.dart';
 class ApiBarImageClient extends ImageClient {
   ApiBarImageClient(super.config);
 
-  // 新任务先等 20 秒；从已有 ID 恢复时直接查询。
-  int? _pollCount;
-
-  @override
-  Duration? get retryAfter => switch (_pollCount) {
-    null => null,
-    0 => const Duration(seconds: 20),
-    1 || 2 => const Duration(seconds: 10),
-    _ => const Duration(seconds: 5),
-  };
-
   @override
   Future<ProviderSubmitted> submit(
     SubmitImageInput request,
@@ -95,7 +84,6 @@ class ApiBarImageClient extends ImageClient {
         id.trim().isEmpty) {
       throw const FormatException('Missing APIBar image task receipt');
     }
-    _pollCount = 0;
     return ProviderSubmitted(id);
   }
 
@@ -107,7 +95,6 @@ class ApiBarImageClient extends ImageClient {
           data['model'] == model &&
           id is String &&
           id.trim().isNotEmpty) {
-        _pollCount = data['status'] == 'in_progress' ? 0 : null;
         return ProviderSubmitted(id);
       }
     } on Exception catch (error) {
@@ -130,7 +117,6 @@ class ApiBarImageClient extends ImageClient {
     if (data['task_id'] != input.remoteTaskId) {
       return const ProviderUnknown('Mismatched APIBar image task');
     }
-    _pollCount = (_pollCount ?? 0) + 1;
     if (data['status'] == 'completed') {
       // 轮询只取下载地址，图片由独立的下载流程获取。
       if (data['data'] case [final Map<String, dynamic> image, ...]) {
@@ -187,6 +173,7 @@ class ApiBarImageClient extends ImageClient {
       final code = response.statusCode;
       if (code < 200 || code >= 300) {
         throwForImageHttpFailure(
+          retryAfter: response.headers['retry-after'],
           uri: uri,
           statusCode: code,
           data: text,

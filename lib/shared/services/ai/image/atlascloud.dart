@@ -251,8 +251,7 @@ class AtlasCloudImageClient extends ImageClient {
 
     var request = build();
     http.Response? response;
-    // 握手未完成时请求体尚未发出，提交也可安全重试；轮询是幂等 GET，
-    // 连接层错误都可重试。
+    // 仅提交时握手未完成可重试，查询退避由宿主统一调度。
     for (var attempt = 1; response == null; attempt++) {
       final remaining = timeout - elapsed.elapsed;
       if (remaining <= Duration.zero) {
@@ -263,11 +262,9 @@ class AtlasCloudImageClient extends ImageClient {
           await client.send(request),
         ))().timeout(remaining);
       } catch (error) {
-        final retryable =
-            error is HandshakeException ||
-            (data == null &&
-                (error is SocketException || error is http.ClientException));
-        if (attempt >= _attempts || !retryable) {
+        if (data == null ||
+            attempt >= _attempts ||
+            error is! HandshakeException) {
           rethrow;
         }
         writeImageLog(
@@ -282,6 +279,7 @@ class AtlasCloudImageClient extends ImageClient {
       '[IMGDBG] atlascloud_response method=${request.method} uri=${safeImageUriForLog(uri)} status=${response.statusCode}',
     );
     throwForImageHttpFailure(
+      retryAfter: response.headers['retry-after'],
       uri: uri,
       statusCode: response.statusCode,
       data: response.body,

@@ -113,6 +113,39 @@ void main() {
   );
 
   for (final kind in GenerationKind.values) {
+    test('$kind keeps the first provider task ID across updates', () async {
+      final dao = db.generationTaskDao;
+      await dao.create(task('job', kind: kind));
+      const running = {GenerationTaskStatus.running};
+      await dao.transition(
+        'job',
+        running,
+        const GenerationTasksCompanion(providerTaskId: Value('submitted')),
+      );
+      await dao.transition(
+        'job',
+        running,
+        const GenerationTasksCompanion(
+          providerTaskId: Value('response'),
+          providerState: Value({'cursor': 2}),
+        ),
+      );
+      final updated = (await dao.getById('job'))!;
+      expect(updated.providerTaskId, 'submitted');
+      expect(updated.providerState, {'cursor': 2});
+      await dao.transition(
+        'job',
+        running,
+        const GenerationTasksCompanion(
+          providerTaskId: Value(null),
+          status: Value(GenerationTaskStatus.saving),
+        ),
+      );
+      final saving = (await dao.getById('job'))!;
+      expect(saving.providerTaskId, 'submitted');
+      expect(saving.status, GenerationTaskStatus.saving);
+    });
+
     for (final state in ['running', 'saving', 'output_retry']) {
       test('$kind cancellation respects the $state output boundary', () async {
         final status = switch (state) {

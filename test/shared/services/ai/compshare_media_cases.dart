@@ -178,7 +178,7 @@ void main() {
         }
         expect(request.url.path, '/audio/v1/speech/jobs/speech');
         return http.Response(
-          '{"task":{"task_id":"speech","status":"succeeded","output_url":"https://files.example/speech.wav"}}',
+          '{"task":{"task_id":"speech-result","status":"succeeded","output_url":"https://files.example/speech.wav"}}',
           200,
         );
       });
@@ -194,6 +194,7 @@ void main() {
       );
       expect(submitted.isPending, isTrue);
       final result = await api.query(submitted.providerTaskId!);
+      expect(result.providerTaskId, 'speech-result');
       expect(result.mimeType, 'audio/wav');
       expect(result.url.toString(), 'https://files.example/speech.wav');
     });

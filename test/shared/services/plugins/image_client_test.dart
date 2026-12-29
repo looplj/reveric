@@ -4,6 +4,7 @@
 //   lib/shared/services/plugins/media_files.dart
 import 'dart:convert';
 import 'dart:io';
+import 'package:reveric/shared/models/generation/provider_result.dart';
 import 'package:reveric/shared/models/image/config.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,7 +58,6 @@ void main() {
       async listModels(){return [];},
       image:{
         async submit(input,context){
-          if(input.prompt==='async')return {status:'submitted',remoteTaskId:'job',state:{node:input.parameters.defaults.customNode}};
           if(input.prompt==='forged')return {status:'succeeded',outputs:[{kind:'file',handle:input.references[0].source.handle,mimeType:'image/png',byteLength:${png.length}}]};
           const reference=input.references[0];
           const response=await context.image.request('http://127.0.0.1:${server.port}/generate',{
@@ -97,7 +97,6 @@ void main() {
       await database.aiProviderDao.upsert(provider);
       final file = await File('${directory.path}/input.png').writeAsBytes(png);
       var sequence = 0;
-      final submitted = <String>[];
       Future<AiImageGenerationResult> generate(String prompt) async {
         final taskId = 'task-${sequence++}';
         final scope = PluginFileScope(
@@ -117,11 +116,18 @@ void main() {
             scope: scope,
           ),
         );
-        return AiImageGenerationService(
+        final service = AiImageGenerationService(
           provider,
           model: 'gpt-image-2',
           pluginHost: host,
-        ).generatePrepared(
+        );
+        if (prompt == 'async') {
+          return service.queryPrepared(
+            ProviderQueryInput('job', state: {'node': 'custom-node'}),
+            context: context,
+          );
+        }
+        return service.generatePrepared(
           SubmitImageInput(
             prompt: prompt,
             modelId: 'gpt-image-2',
@@ -144,9 +150,6 @@ void main() {
             resolutions: {'custom'},
             maxReferences: 1,
           ),
-          onSubmitted: (id) async {
-            submitted.add(id.remoteTaskId);
-          },
         );
       }
 
@@ -164,7 +167,6 @@ void main() {
       });
       final asynchronous = await generate('async');
       expect(await File(asynchronous.localFilePath!).readAsBytes(), png);
-      expect(submitted, ['job']);
       expect(requests.last, {
         'query': 'job',
         'node': 'custom-node',

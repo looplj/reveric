@@ -44,6 +44,8 @@ import 'image/atlascloud.dart';
 import 'image/midjourney.dart';
 import 'image/comfy.dart';
 import 'image/client.dart';
+import 'media_polling_policy.dart';
+import 'comfy.dart' show ComfyHttpFailure;
 import 'image/codex.dart';
 import 'image/gemini.dart';
 import 'image/openai.dart';
@@ -200,7 +202,7 @@ class AiImageGenerationException implements Exception {
 
 /// 提交没有明确拒绝时，按失败形态选择文案。连接中断与超时都还没有 HTTP 回执。
 String imageSubmitFailureMessage(Object error) {
-  if (_imageSubmitTimedOut(error) || _imageSubmitDisconnected(error)) {
+  if (_imageTimedOut(error) || _imageDisconnected(error)) {
     return tr(LocaleKeys.aiRequestTimeout);
   }
   final status = _imageSubmitStatusCode(error);
@@ -233,7 +235,7 @@ String imageSubmitFailureMessage(Object error) {
   return tr(LocaleKeys.aiImageGenerationFailed);
 }
 
-bool _imageSubmitTimedOut(Object error) {
+bool _imageTimedOut(Object error) {
   if (error is TimeoutException) {
     return true;
   }
@@ -246,7 +248,7 @@ bool _imageSubmitTimedOut(Object error) {
       }.contains(error.type);
 }
 
-bool _imageSubmitDisconnected(Object error) {
+bool _imageDisconnected(Object error) {
   if (error is SocketException ||
       error is http.ClientException ||
       error is TlsException) {
@@ -259,6 +261,35 @@ bool _imageSubmitDisconnected(Object error) {
   return cause is SocketException ||
       cause is http.ClientException ||
       cause is TlsException;
+}
+
+(bool, Duration?) _imageQueryRetry(Object error) {
+  final (status, retryAfter) = switch (error) {
+    AiImageSubmissionException() => (error.statusCode, error.retryAfter),
+    ComfyHttpFailure() => (error.statusCode, error.retryAfter),
+    DioException() => (
+      error.response?.statusCode,
+      MediaPollingPolicy.retryAfter(
+        error.response?.headers.value('retry-after'),
+      ),
+    ),
+    _ => (null, null),
+  };
+  if (status != null) {
+    return (MediaPollingPolicy.retryableStatus(status), retryAfter);
+  }
+  final retryable = switch (error) {
+    PluginExecutionError(:final code) || PluginHostError(:final code) => const {
+      'timeout',
+      'plugin_timeout',
+      'network',
+      'rate_limited',
+      'unavailable',
+    }.contains(code),
+    DioException() => _imageTimedOut(error) || _imageDisconnected(error),
+    _ => MediaPollingPolicy.transportFailure(error),
+  };
+  return (retryable, null);
 }
 
 int? _imageSubmitStatusCode(Object error) {
@@ -274,11 +305,13 @@ class AiImageSubmissionException extends AiImageGenerationException {
     super.userMessage, {
     required this.failureCode,
     this.statusCode,
+    this.retryAfter,
     super.debugMessage,
     super.code,
   });
   final String failureCode;
   final int? statusCode;
+  final Duration? retryAfter;
   bool get requiresReconciliation => failureCode == 'invalid_outputs';
 }
 
@@ -783,12 +816,17 @@ class AiImageGenerationService {
     String? remoteId = resume?.remoteTaskId;
     Map<String, dynamic>? state = resume?.state;
     final stopped = Completer<void>();
-    final unlink = cancellation?.onCancel(() {
-      client.cancel();
-      outputs.cancel();
+    Timer? pollDeadline;
+    void stopPolling() {
       if (!stopped.isCompleted) {
         stopped.complete();
       }
+    }
+
+    final unlink = cancellation?.onCancel(() {
+      client.cancel();
+      outputs.cancel();
+      stopPolling();
     });
     void checkCancellation() {
       if (cancellation?.isCancellationRequested == true) {
@@ -1006,49 +1044,47 @@ class AiImageGenerationService {
         }
       }
       checkCancellation();
-      final elapsed = Stopwatch()..start();
-      var pollDelay = client.retryAfter ?? Duration.zero;
-      while (completed == null) {
-        checkCancellation();
-        final budget = const Duration(minutes: 10) - elapsed.elapsed;
-        if (pollDelay > Duration.zero && budget > Duration.zero) {
-          final nextPoll = Completer<void>();
-          final timer = Timer(
-            budget < pollDelay ? budget : pollDelay,
-            nextPoll.complete,
-          );
-          try {
-            await Future.any([nextPoll.future, stopped.future]);
-          } finally {
-            timer.cancel();
-          }
-          checkCancellation();
+      if (completed == null) {
+        pollDeadline = Timer(const Duration(minutes: 10), stopPolling);
+      }
+      final schedule = MediaPollSchedule(
+        MediaPollingPolicy.image,
+        resume: resume != null,
+      );
+      while (completed == null && !stopped.isCompleted) {
+        await schedule.wait(stopped.future);
+        if (stopped.isCompleted) {
+          break;
         }
-        if (elapsed.elapsed >= const Duration(minutes: 10)) {
-          throw AiImageFetchException(
-            tr(LocaleKeys.aiImageCandidatesFetchFailed),
-            providerTaskId: remoteId,
-            providerState: state,
-            debugMessage: 'Image polling exceeded ten minutes',
-          );
-        }
-        final ProviderQueryResult queried;
+        final ProviderQueryResult? queried;
         try {
-          final remaining = const Duration(minutes: 10) - elapsed.elapsed;
-          queried = await client
-              .query(ProviderQueryInput(remoteId!, state: state), outputs)
-              .timeout(
-                remaining < const Duration(seconds: 30)
-                    ? remaining
-                    : const Duration(seconds: 30),
-              );
+          queried = await Future.any<ProviderQueryResult?>([
+            client.query(ProviderQueryInput(remoteId!, state: state), outputs),
+            stopped.future.then((_) => null),
+          ]).timeout(const Duration(seconds: 30));
         } catch (error) {
+          checkCancellation();
+          final (retryable, retryAfter) = _imageQueryRetry(error);
+          if (!singleQuery && !stopped.isCompleted && retryable) {
+            schedule.retry(retryAfter);
+            // timeout 不会中止原请求。关闭旧连接后只查询原任务，保留回执和总时限。
+            client.cancel();
+            client = _client(request.model)!;
+            writeImageLog(
+              '[AiImageGeneration] query retry provider=${_config.id} '
+              'model=${request.model} task=$remoteId retryAfter=${schedule.delay} type=${error.runtimeType}',
+            );
+            continue;
+          }
           throw AiImageFetchException(
             tr(LocaleKeys.aiImageCandidatesFetchFailed),
             providerTaskId: remoteId,
             providerState: state,
             debugMessage: '$error',
           );
+        }
+        if (queried == null) {
+          break;
         }
         switch (queried) {
           case ProviderSucceeded():
@@ -1069,7 +1105,7 @@ class AiImageGenerationService {
                 debugMessage: 'Image task is still running',
               );
             }
-            pollDelay = client.retryAfter ?? const Duration(seconds: 2);
+            schedule.pending();
           case ProviderFailed(:final error):
             throw AiImageTerminalException(
               error.message,
@@ -1093,6 +1129,16 @@ class AiImageGenerationService {
               debugMessage: queried.reason,
             );
         }
+      }
+      pollDeadline?.cancel();
+      if (completed == null) {
+        checkCancellation();
+        throw AiImageFetchException(
+          tr(LocaleKeys.aiImageCandidatesFetchFailed),
+          providerTaskId: remoteId,
+          providerState: state,
+          debugMessage: 'Image polling exceeded ten minutes',
+        );
       }
       if (cancellation?.isCancellationRequested == true &&
           !outputs.hasGrid(completed)) {
@@ -1148,6 +1194,7 @@ class AiImageGenerationService {
         );
       }
     } finally {
+      pollDeadline?.cancel();
       unlink?.call();
       client.cancel();
       outputs.cancel();

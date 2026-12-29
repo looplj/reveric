@@ -215,6 +215,7 @@ class MidjourneyImageClient extends ImageClient {
         );
       }
       throwForImageHttpFailure(
+        retryAfter: response.headers['retry-after'],
         uri: uri,
         statusCode: response.statusCode,
         data: response.body,

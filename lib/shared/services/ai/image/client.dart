@@ -28,6 +28,7 @@ import '../../../models/tokendance.dart';
 import '../../proxy_client.dart';
 import '../../../models/image/channels.dart';
 import '../image.dart';
+import '../media_polling_policy.dart';
 import 'output.dart';
 import '../../../models/image/request.dart';
 export '../../../models/image/request.dart';
@@ -78,9 +79,6 @@ abstract class ImageClient {
 
   /// 不支持参考图编辑的协议返回 false。
   bool get supportsEdit => true;
-
-  /// 提交或查询回执建议的下次查询间隔，未指定时由任务服务调度。
-  Duration? get retryAfter => null;
 
   Future<ProviderSubmitResult> submit(
     SubmitImageInput request,
@@ -398,6 +396,7 @@ String imageErrorMessage(AiImageErrorCode code) {
 }
 
 void throwForImageHttpFailure({
+  String? retryAfter,
   required Uri uri,
   required int? statusCode,
   required dynamic data,
@@ -427,6 +426,7 @@ void throwForImageHttpFailure({
         'HTTP $code for ${safeImageUriForLog(uri)} response=${safeImageSerializeForLog(data)}',
     code: errorCode,
     statusCode: statusCode,
+    retryAfter: MediaPollingPolicy.retryAfter(retryAfter),
     failureCode: code >= 400 && code < 500 ? 'rejected' : 'submission_unknown',
   );
 }

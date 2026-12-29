@@ -175,6 +175,7 @@ class CompShareImageClient extends ImageClient {
       );
       final text = utf8.decode(response.bodyBytes);
       throwForImageHttpFailure(
+        retryAfter: response.headers['retry-after'],
         uri: uri,
         statusCode: response.statusCode,
         data: text,

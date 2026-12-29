@@ -11,7 +11,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:http/http.dart' as http;
@@ -25,6 +24,7 @@ import '../../../models/video/capabilities.dart';
 import '../../../models/video/request.dart';
 import '../../../models/video/task_result.dart';
 import '../media_diagnostics.dart';
+import '../media_polling_policy.dart';
 import '../../plugins/files.dart';
 import '../../../models/generation/provider_result.dart';
 export '../../../models/generation/provider_result.dart';
@@ -417,7 +417,9 @@ abstract class VideoClient {
         }
         if (response.statusCode < 200 || response.statusCode >= 300) {
           final status = response.statusCode;
-          final retryAfter = _retryAfter(response.headers['retry-after']);
+          final retryAfter = MediaPollingPolicy.retryAfter(
+            response.headers['retry-after'],
+          );
           // Preserve the received status even if reading the error body fails.
           httpFailure = _httpFailure(status, submitting, retryAfter);
           if (bytes.length > 64 * 1024) {
@@ -455,7 +457,7 @@ abstract class VideoClient {
         httpFailure = _httpFailure(
           status,
           submitting,
-          _retryAfter(receivedRetryAfter),
+          MediaPollingPolicy.retryAfter(receivedRetryAfter),
         );
       }
       if (httpFailure != null) {
@@ -521,22 +523,6 @@ abstract class VideoClient {
           : null,
       detail: providerErrorDetail(providerCode, message, apiKey),
     );
-  }
-
-  Duration? _retryAfter(String? value) {
-    if (value == null) {
-      return null;
-    }
-    final seconds = int.tryParse(value);
-    if (seconds != null) {
-      return Duration(seconds: seconds < 0 ? 0 : seconds);
-    }
-    try {
-      final delay = HttpDate.parse(value).difference(DateTime.now().toUtc());
-      return delay.isNegative ? Duration.zero : delay;
-    } on FormatException {
-      return null;
-    }
   }
 }
 

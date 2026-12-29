@@ -265,39 +265,35 @@ void main() {
     }
   });
 
-  test('query rejects a different prediction ID', () async {
+  test('query returns the prediction reported by the provider', () async {
     final client = AtlasCloudAudioClient(
       MockClient(
         (_) async => http.Response(jsonEncode(receipt('processing')), 200),
       ),
       'secret',
     );
-    await expectLater(client.query('other'), throwsA(isA<AudioException>()));
+    final result = await client.query('original');
+    expect(result.isPending, isTrue);
+    expect(result.providerTaskId, 'prediction-1');
   });
 
-  test('prediction query retries TLS failures without another POST', () async {
+  test('prediction query leaves TLS retry scheduling to the host', () async {
     var calls = 0;
     final client = AtlasCloudAudioClient(
       MockClient((r) async {
         calls++;
         expect(r.method, 'GET');
-        if (calls == 1) {
-          throw const HandshakeException(
-            'Connection terminated during handshake',
-          );
-        }
-        return http.Response(
-          jsonEncode(
-            receipt('completed', outputs: ['https://cdn.example/audio.wav']),
-          ),
-          200,
+        throw const HandshakeException(
+          'Connection terminated during handshake',
         );
       }),
       'secret',
     );
-    final result = await client.query('prediction-1');
-    expect(result.url.toString(), 'https://cdn.example/audio.wav');
-    expect(calls, 2);
+    await expectLater(
+      client.query('prediction-1'),
+      throwsA(isA<AudioException>()),
+    );
+    expect(calls, 1);
   });
 
   test(
@@ -333,22 +329,24 @@ void main() {
   );
 
   for (final status in [403, 429, 503, 200]) {
-    test('query status $status retries only transient HTTP errors', () async {
-      var calls = 0;
-      final client = AtlasCloudAudioClient(
-        MockClient((_) async {
-          calls++;
-          return http.Response('invalid body', status);
-        }),
-        'secret',
-        readRetryDelay: Duration.zero,
-      );
-      await expectLater(
-        client.query('prediction-1'),
-        throwsA(isA<AudioException>()),
-      );
-      expect(calls, status == 429 || status == 503 ? 3 : 1);
-    });
+    test(
+      'query status $status returns to host without internal retries',
+      () async {
+        var calls = 0;
+        final client = AtlasCloudAudioClient(
+          MockClient((_) async {
+            calls++;
+            return http.Response('invalid body', status);
+          }),
+          'secret',
+        );
+        await expectLater(
+          client.query('prediction-1'),
+          throwsA(isA<AudioException>()),
+        );
+        expect(calls, 1);
+      },
+    );
   }
 
   test('HTTP failure and cancellation never resubmit', () async {

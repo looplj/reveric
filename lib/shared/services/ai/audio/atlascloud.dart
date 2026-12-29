@@ -22,12 +22,8 @@ import 'client.dart';
 final _log = AppLogger.forModule('AtlasCloudAudio');
 
 class AtlasCloudAudioClient extends AudioClient {
-  AtlasCloudAudioClient(
-    super.client,
-    super.apiKey, {
-    super.timeout,
-    super.readRetryDelay,
-  }) : super(providerType: 'atlascloud');
+  AtlasCloudAudioClient(super.client, super.apiKey, {super.timeout})
+    : super(providerType: 'atlascloud');
 
   static final endpoint = Uri.parse('https://api.atlascloud.ai/api/v1/model/');
   @override
@@ -100,15 +96,11 @@ class AtlasCloudAudioClient extends AudioClient {
     if (id.trim().isEmpty) {
       throw const AudioException('invalid_config');
     }
-    final result = await executeRequest(
+    return executeRequest(
       'GET',
       endpoint.resolve('prediction/${Uri.encodeComponent(id)}'),
       abortTrigger: abortTrigger,
     );
-    if (result.providerTaskId != id) {
-      throw const AudioException('unavailable');
-    }
-    return result;
   }
 
   @override

@@ -90,7 +90,7 @@ void main() {
             """var __revericPlugin={apply(setup){
         const hold=async(context)=>{try{await context.image.request('http://127.0.0.1:${server.port}/hold',{method:'POST',body:{kind:'json',value:{}},response:{kind:'file'}});}catch(error){await context.http.fetch('http://127.0.0.1:${server.port}/late');}};
         setup.provider.register({async listModels(){return [${jsonEncode(declaration)}];},image:{
-          async submit(input,context){if('$phase'==='submit')await hold(context);if('$phase'==='receipt')await context.http.fetch('http://127.0.0.1:${server.port}/submit');return {status:'submitted',remoteTaskId:'accepted-id',state:{node:input.prompt==='remote-cancelled'?'remote-cancelled':input.parameters.defaults.node}};},
+          async submit(input,context){if('$phase'==='submit')await hold(context);if('$phase'==='receipt')await context.http.fetch('http://127.0.0.1:${server.port}/submit');return {status:'submitted',remoteTaskId:'accepted-id',state:{node:input.parameters.defaults.node}};},
           async query(input,context){if(input.state.node==='remote-cancelled')return {status:'cancelled'};if('$phase'==='receipt')return {status:'succeeded',outputs:[{kind:'url',url:'http://127.0.0.1:${server.port}/result'}]};await hold(context);return {status:'unknown',reason:'late'};}
         }});
       }};""";
@@ -124,25 +124,55 @@ void main() {
           beforeSubmit: (_) async {},
           recoverSources: () async {},
           invoke:
-              (id, selected, request, onSubmitted, onOutputs, cancellation) =>
-                  AiImageGenerationService(
-                    selected,
-                    model: request.modelId,
-                    pluginHost: host,
-                  ).generatePrepared(
-                    SubmitImageInput(
-                      prompt: request.prompt,
-                      modelId: request.modelId,
-                      aspectRatio: request.ratio,
-                      resolution: request.resolution,
-                      defaults: request.requestDefaults!,
+              (
+                id,
+                selected,
+                request,
+                onSubmitted,
+                onOutputs,
+                cancellation,
+              ) async {
+                final service = AiImageGenerationService(
+                  selected,
+                  model: request.modelId,
+                  pluginHost: host,
+                );
+                final context = ImageOutputContext(selected, taskId: id);
+                if (phase == 'query' || id == 'remote-task') {
+                  final receipt = ProviderSubmitted(
+                    'accepted-id',
+                    state: {
+                      'node': id == 'remote-task'
+                          ? 'remote-cancelled'
+                          : request.requestDefaults!['node'],
+                    },
+                  );
+                  await onSubmitted(receipt);
+                  return service.queryPrepared(
+                    ProviderQueryInput(
+                      receipt.remoteTaskId,
+                      state: receipt.state,
                     ),
-                    capabilities: request.capabilities!,
-                    context: ImageOutputContext(selected, taskId: id),
-                    onSubmitted: onSubmitted,
+                    context: context,
                     onOutputs: onOutputs,
                     cancellation: cancellation,
+                  );
+                }
+                return service.generatePrepared(
+                  SubmitImageInput(
+                    prompt: request.prompt,
+                    modelId: request.modelId,
+                    aspectRatio: request.ratio,
+                    resolution: request.resolution,
+                    defaults: request.requestDefaults!,
                   ),
+                  capabilities: request.capabilities!,
+                  context: context,
+                  onSubmitted: onSubmitted,
+                  onOutputs: onOutputs,
+                  cancellation: cancellation,
+                );
+              },
         );
         addTearDown(() async {
           if (!jobs.release.isCompleted) {

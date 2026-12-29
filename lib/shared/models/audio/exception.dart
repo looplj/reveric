@@ -8,6 +8,7 @@ class AudioException implements Exception {
   const AudioException(
     this.code, {
     this.statusCode,
+    this.retryAfter,
     this.messageKey,
     this.providerMessage,
     this.providerCode,
@@ -16,6 +17,7 @@ class AudioException implements Exception {
 
   final String code;
   final int? statusCode;
+  final Duration? retryAfter;
   final int? providerCode;
 
   /// 仅携带固定本地化 key，不携带供应商原文或签名地址。

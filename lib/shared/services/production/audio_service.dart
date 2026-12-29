@@ -45,13 +45,13 @@ class AudioTaskService {
     required this.beforeSubmit,
     required this.recoverSources,
     this.query,
-    this.pollInterval = const Duration(seconds: 2),
+    this.pollInterval,
   });
   final AppDatabase database;
   final MediaLibraryService library;
   final ProductionAudioInvoke invoke;
   final ProductionAudioQuery? query;
-  final Duration pollInterval;
+  final Duration? pollInterval;
   final Future<Uint8List> Function(AiProvider provider, Uri url) download;
   final _outputs = <String, AudioGenerationResult>{};
   final Future<void> Function(String novelId, String type, String id)
@@ -152,7 +152,13 @@ class AudioTaskService {
           operation.cancelled) {
         return;
       }
-      await operation.poll(this, task.id, provider, task.providerTaskId!);
+      await operation.poll(
+        this,
+        task.id,
+        provider,
+        task.providerTaskId!,
+        resume: true,
+      );
     } catch (error, stack) {
       await recordFailure(task.id, error, stack);
     } finally {

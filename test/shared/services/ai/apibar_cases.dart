@@ -15,7 +15,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 import 'package:reveric/shared/agent/message.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
@@ -27,17 +26,16 @@ import 'package:reveric/shared/services/ai/apibar.dart';
 import 'package:reveric/shared/services/ai/media_catalog_cache.dart';
 import 'package:reveric/shared/models/video/task_result.dart';
 import 'package:reveric/shared/services/ai/image.dart';
+import 'package:reveric/shared/services/ai/image/apibar.dart';
 import 'package:reveric/shared/services/ai/image/client.dart';
 import 'package:reveric/shared/services/ai/provider_initializer.dart';
 import 'package:reveric/shared/services/ai/video/apibar.dart';
-import 'package:reveric/shared/services/ai/video/reference_storage_service.dart';
 import 'package:reveric/shared/services/plugins/files.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/settings/provider_config_panel.dart';
 import 'package:reveric/shared/widgets/settings/providers/registry.dart';
 
 import '../../../helpers/apibar_models.dart';
-import '../../../helpers/fake_object_storage.dart';
 
 AiProvider _provider() =>
     aiProviderBuiltinById('apibar')!.copyWith(apiKey: 'test-key');
@@ -46,18 +44,6 @@ http.Response _json(Object value, [int status = 200]) => http.Response(
   jsonEncode(value),
   status,
   headers: {'content-type': 'application/json'},
-);
-
-// 文件读写使用真实事件循环，只跳过首次轮询前的等待。轮询节奏单独用模拟时钟验证。
-Future<T> _skipFirstPollDelay<T>(Future<T> Function() run) => runZoned(
-  run,
-  zoneSpecification: ZoneSpecification(
-    createTimer: (self, parent, zone, duration, callback) => parent.createTimer(
-      zone,
-      duration == const Duration(seconds: 20) ? Duration.zero : duration,
-      callback,
-    ),
-  ),
 );
 
 void main() {
@@ -410,69 +396,121 @@ void main() {
     );
   });
 
-  test('image polling waits 20s, twice 10s, then 5s until cancelled', () {
+  test(
+    'image polling retries a timed out GET and respects terminal failure',
+    () {
+      registerApiBarFixture();
+      fakeAsync((clock) {
+        final events = <String>[];
+        Object? failure;
+        http.runWithClient(
+          () => AiImageGenerationService(_provider(), model: 'seedream-5.5')
+              .generateImage('scene')
+              .then<void>(
+                (_) => fail('Unexpected output'),
+                onError: (Object error) {
+                  failure = error;
+                },
+              ),
+          () => MockClient((request) async {
+            events.add(
+              '${request.method} ${request.url.path} ${clock.elapsed.inSeconds}',
+            );
+            if (events.length == 4) {
+              return Completer<http.Response>().future;
+            }
+            return _json({
+              'task_id': 'original',
+              'status': events.length == 1
+                  ? 'submitting'
+                  : events.length < 5
+                  ? 'in_progress'
+                  : 'failed',
+            }, events.length < 5 ? 202 : 200);
+          }),
+        );
+        clock.elapse(const Duration(seconds: 94));
+        expect(failure, isNull);
+        clock.elapse(const Duration(minutes: 1));
+        expect(failure, isA<AiImageTerminalException>());
+        expect(events, [
+          'POST /v1/images/generations 0',
+          'GET /v1/tasks/original 30',
+          'GET /v1/tasks/original 45',
+          'GET /v1/tasks/original 55',
+          matches(r'^GET /v1/tasks/original 9[5-7]$'),
+        ]);
+      });
+    },
+  );
+
+  test('image recovery queries immediately and honors Retry-After', () {
     registerApiBarFixture();
     fakeAsync((clock) {
-      final cancellation = AgentCancellationController();
-      final events = <String>[];
+      final calls = <int>[];
       Object? failure;
       http.runWithClient(
-        () =>
-            AiImageGenerationService(
-                  _provider(),
-                  model: 'gpt-image-2.6-sunburst',
-                )
-                .generateImage(
-                  'scene',
-                  options: ImageInvocationOptions(
-                    cancellation: cancellation.token,
-                  ),
-                  onSubmitted: (receipt) async =>
-                      events.add('saved ${receipt.remoteTaskId}'),
-                )
-                .then<void>(
-                  (_) => fail('Unexpected output'),
-                  onError: (Object error) {
-                    failure = error;
-                  },
-                ),
+        () => AiImageGenerationService(_provider(), model: 'seedream-5.5')
+            .resumeResult('original')
+            .then<void>(
+              (_) => fail('Unexpected output'),
+              onError: (Object error) {
+                failure = error;
+              },
+            ),
         () => MockClient((request) async {
-          events.add('${request.method} ${clock.elapsed.inSeconds}');
-          return http.Response(
-            request.method == 'POST'
-                ? '{"task_id":"task_2","status":"submitting"}'
-                : '{"task_id":"task_2","status":"in_progress"}',
-            202,
-            headers: {'content-type': 'application/json', 'retry-after': '3'},
-          );
+          expect(request.method, 'GET');
+          expect(request.url.path, '/v1/tasks/original');
+          calls.add(clock.elapsed.inSeconds);
+          return switch (calls.length) {
+            1 => http.Response('{}', 503, headers: {'retry-after': '75'}),
+            2 => _json({'task_id': 'original', 'status': 'in_progress'}, 202),
+            _ => http.Response('{}', 403),
+          };
         }),
       );
-      clock.elapse(const Duration(seconds: 19));
-      expect(events, ['POST 0', 'saved task_2']);
-      clock.elapse(const Duration(seconds: 36));
-      const expected = [
-        'POST 0',
-        'saved task_2',
-        'GET 20',
-        'GET 30',
-        'GET 40',
-        'GET 45',
-        'GET 50',
-        'GET 55',
-      ];
-      expect(events, expected);
-      cancellation.cancel();
-      clock.flushMicrotasks();
+      clock.elapse(const Duration(minutes: 2));
+      expect(calls, [0, 75, 80]);
+      expect(failure, isA<AiImageFetchException>());
+    });
+  });
+
+  test('image polling timeouts share one ten minute deadline', () {
+    registerApiBarFixture();
+    fakeAsync((clock) {
+      var queries = 0;
+      Object? failure;
+      http.runWithClient(
+        () => AiImageGenerationService(_provider(), model: 'seedream-5.5')
+            .resumeResult('original')
+            .then<void>(
+              (_) => fail('Unexpected output'),
+              onError: (Object error) {
+                failure = error;
+              },
+            ),
+        () => MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/v1/tasks/original');
+          queries++;
+          return Completer<http.Response>().future;
+        }),
+      );
+      clock.elapse(const Duration(seconds: 599));
+      expect(failure, isNull);
+      expect(queries, greaterThan(1));
+      clock.elapse(const Duration(seconds: 1));
       expect(
         failure,
         isA<AiImageFetchException>().having(
           (error) => error.providerTaskId,
           'task',
-          'task_2',
+          'original',
         ),
       );
-      clock.elapse(const Duration(seconds: 10));
-      expect(events, expected);
+      final total = queries;
+      clock.elapse(const Duration(minutes: 1));
+      expect(queries, total);
     });
   });
 
@@ -485,25 +523,12 @@ void main() {
       String? key;
       await http.runWithClient(
         () async {
-          final service = AiImageGenerationService(_provider(), model: model);
-          await expectLater(
-            _skipFirstPollDelay(
-              () => service.generateImage(
-                'scene',
-                onSubmitted: (receipt) async {
-                  await Future<void>.delayed(Duration.zero);
-                  events.add('saved ${receipt.remoteTaskId}');
-                },
-              ),
-            ),
-            throwsA(
-              isA<AiImageTerminalException>().having(
-                (error) => error.status,
-                'status',
-                'failed',
-              ),
-            ),
+          final provider = _provider();
+          final receipt = await ApiBarImageClient(provider).submit(
+            const SubmitImageInput(prompt: 'scene', modelId: model),
+            ImageOutputContext(provider),
           );
+          expect(receipt.remoteTaskId, 'task_recovered');
         },
         () => MockClient((request) async {
           events.add('${request.method} ${request.url.path}');
@@ -525,26 +550,12 @@ void main() {
                 'model': model,
                 'status': 'submitting',
               }, 202);
-            case '/v1/tasks/task_recovered':
-              return _json({
-                'task_id': 'task_recovered',
-                'status': 'failed',
-                'error': {
-                  'code': 'failed',
-                  'message': 'Image generation failed',
-                },
-              });
             default:
               fail('Unexpected request');
           }
         }),
       );
-      expect(events, [
-        'POST /v1/images/generations',
-        'GET /v1/tasks/lookup',
-        'saved task_recovered',
-        'GET /v1/tasks/task_recovered',
-      ]);
+      expect(events, ['POST /v1/images/generations', 'GET /v1/tasks/lookup']);
     },
   );
 
@@ -706,144 +717,92 @@ void main() {
     },
   );
 
-  for (final disconnect in [false, true]) {
-    test(
-      disconnect
-          ? 'image edit resumes the same task after a polling disconnect'
-          : 'image edit saves the task ID before fetching the image',
-      () async {
-        registerApiBarFixture();
-        const png =
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
-        const url = 'http://127.0.0.1:9000/bucket/frame?sig=read';
-        const downloadPath = '/v1/tasks/task_1/files/0';
-        const downloadUrl = 'https://apibar.net$downloadPath?sig=download';
-        final dir = await Directory.systemTemp.createTemp('reveric-apibar-');
-        const channel = MethodChannel('plugins.flutter.io/path_provider');
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(channel, (_) async => dir.path);
-        final database = AppDatabase.forTest(NativeDatabase.memory());
-        final references = ReferenceStorageService(
-          database: database,
-          storage: FakeObjectStorage(database, null),
-          probe: (_, {cancellation}) async => fail('unexpected probe'),
-        );
-        addTearDown(() async {
-          references.dispose();
-          await database.close();
-          messenger.setMockMethodCallHandler(channel, null);
-          await dir.delete(recursive: true);
-        });
-        await RevericPaths.initialize();
-        final paths = <String>[];
-        var polls = 0;
-        await http.runWithClient(
-          () async {
-            final service = AiImageGenerationService(
-              _provider(),
-              model: 'seedream-5.5',
-              referenceStorage: references,
-            );
-            final generation = _skipFirstPollDelay(
-              () => service.editImages(
-                'edit',
-                imageData: ['data:image/png;base64,$png'],
-                size: '2048x2048',
-                onSubmitted: (receipt) async {
-                  await Future<void>.delayed(Duration.zero);
-                  paths.add('saved ${receipt.remoteTaskId}');
-                },
-              ),
-            );
-            final AiImageGenerationResult result;
-            if (disconnect) {
-              await expectLater(
-                generation,
-                throwsA(
-                  isA<AiImageFetchException>().having(
-                    (error) => error.providerTaskId,
-                    'task',
-                    'task_1',
-                  ),
+  test(
+    'image edits use uploaded references and download without credentials',
+    () async {
+      registerApiBarFixture();
+      const png =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
+      const url = 'http://127.0.0.1:9000/bucket/frame?sig=read';
+      const downloadPath = '/v1/tasks/task_1/files/0';
+      const downloadUrl = 'https://apibar.net$downloadPath?sig=download';
+      final dir = await Directory.systemTemp.createTemp('reveric-apibar-');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => dir.path);
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await dir.delete(recursive: true);
+      });
+      await RevericPaths.initialize();
+      final paths = <String>[];
+      await http.runWithClient(
+        () async {
+          final provider = _provider();
+          final receipt = await ApiBarImageClient(provider).submit(
+            const SubmitImageInput(
+              prompt: 'edit',
+              modelId: 'seedream-5.5',
+              size: '2048x2048',
+              references: [
+                PreparedImageReference(
+                  assetId: 'frame',
+                  mimeType: 'image/png',
+                  source: ImageUploadedReference(url),
                 ),
-              );
-              result = await service.resumeResult('task_1');
-            } else {
-              result = await generation;
-            }
-            expect(result.imageUrl, downloadUrl);
-            expect(result.imageBase64, isNull);
-            expect(
-              await File(result.localFilePath!).readAsBytes(),
-              base64Decode(png),
-            );
-          },
-          () => MockClient((request) async {
-            paths.add(request.url.path);
-            if (request.method == 'PUT') {
-              return http.Response('', 200);
-            }
-            expect(request.url.origin, 'https://apibar.net');
-            if (request.url.path == downloadPath) {
+              ],
+            ),
+            ImageOutputContext(provider),
+          );
+          final result = await AiImageGenerationService(
+            provider,
+            model: 'seedream-5.5',
+          ).resumeResult(receipt.remoteTaskId);
+          expect(result.imageUrl, downloadUrl);
+          expect(result.imageBase64, isNull);
+          expect(
+            await File(result.localFilePath!).readAsBytes(),
+            base64Decode(png),
+          );
+        },
+        () => MockClient((request) async {
+          paths.add(request.url.path);
+          expect(request.url.origin, 'https://apibar.net');
+          if (request.url.path == downloadPath) {
+            expect(request.method, 'GET');
+            expect(request.url.toString(), downloadUrl);
+            expect(request.headers['Authorization'], isNull);
+            expect(request.headers['Idempotency-Key'], isNull);
+            return http.Response.bytes(base64Decode(png), 200);
+          }
+          expect(request.headers['Authorization'], 'Bearer test-key');
+          switch (request.url.path) {
+            case '/v1/images/edits':
+              expect(request.method, 'POST');
+              expect(jsonDecode(request.body)['response_format'], 'url');
+              expect(request.headers['Prefer'], isNull);
+              expect(request.headers['Idempotency-Key'], isNotEmpty);
+              expect(jsonDecode(request.body)['model'], 'seedream-5.5');
+              expect(jsonDecode(request.body)['images'], [
+                {'image_url': url},
+              ]);
+              return _json({'task_id': 'task_1', 'status': 'submitting'}, 202);
+            case '/v1/tasks/task_1':
               expect(request.method, 'GET');
-              expect(request.url.toString(), downloadUrl);
-              expect(request.headers['Authorization'], isNull);
-              expect(request.headers['Idempotency-Key'], isNull);
-              return http.Response.bytes(base64Decode(png), 200);
-            }
-            expect(request.headers['Authorization'], 'Bearer test-key');
-            switch (request.url.path) {
-              case '/v1/reference-files':
-                final now = DateTime.now().toUtc();
-                return _json({
-                  'id': 'ref_1',
-                  'upload_url': 'http://127.0.0.1:9000/bucket/frame?sig=write',
-                  'upload_expires_at': now
-                      .add(const Duration(minutes: 15))
-                      .toIso8601String(),
-                  'url': url,
-                  'expires_at': now
-                      .add(const Duration(hours: 2))
-                      .toIso8601String(),
-                }, 201);
-              case '/v1/images/edits':
-                expect(request.method, 'POST');
-                expect(jsonDecode(request.body)['response_format'], 'url');
-                expect(request.headers['Prefer'], isNull);
-                expect(request.headers['Idempotency-Key'], isNotEmpty);
-                expect(jsonDecode(request.body)['model'], 'seedream-5.5');
-                expect(jsonDecode(request.body)['images'], [
-                  {'image_url': url},
-                ]);
-                return _json({'task_id': 'task_1', 'status': 'submitting'}, 202);
-              case '/v1/tasks/task_1':
-                expect(request.method, 'GET');
-                if (disconnect && ++polls == 1) {
-                  throw http.ClientException('Connection closed');
-                }
-                return _json({
-                  'task_id': 'task_1',
-                  'status': 'completed',
-                  'data': [
-                    {'url': downloadUrl},
-                  ],
-                });
-              default:
-                fail('Unexpected request');
-            }
-          }),
-        );
-        expect(paths, [
-          '/v1/reference-files',
-          '/bucket/frame',
-          '/v1/images/edits',
-          'saved task_1',
-          '/v1/tasks/task_1',
-          if (disconnect) '/v1/tasks/task_1',
-          downloadPath,
-        ]);
-      },
-    );
-  }
+              return _json({
+                'task_id': 'task_1',
+                'status': 'completed',
+                'data': [
+                  {'url': downloadUrl},
+                ],
+              });
+            default:
+              fail('Unexpected request');
+          }
+        }),
+      );
+      expect(paths, ['/v1/images/edits', '/v1/tasks/task_1', downloadPath]);
+    },
+  );
 }

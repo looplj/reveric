@@ -18,10 +18,23 @@ import '../../models/generation/provider_result.dart';
 import '../plugins/files.dart';
 import 'comfy_canvas.dart';
 import 'comfy_graph.dart';
+import 'media_polling_policy.dart';
 
 final _log = AppLogger.forModule('ComfyUI');
 
 typedef ComfyPrompt = ({http.Request request, String output});
+
+class ComfyHttpFailure extends ProviderFailure {
+  const ComfyHttpFailure({
+    required super.code,
+    required super.message,
+    required super.detail,
+    required this.statusCode,
+    this.retryAfter,
+  });
+  final int statusCode;
+  final Duration? retryAfter;
+}
 
 class ComfyClient {
   ComfyClient(this.provider, this.httpClient);
@@ -90,7 +103,11 @@ class ComfyClient {
           _log.warning('ComfyUI invalid HTTP error body: $error');
         }
       }
-      throw ProviderFailure(
+      throw ComfyHttpFailure(
+        statusCode: result.statusCode,
+        retryAfter: MediaPollingPolicy.retryAfter(
+          result.headers['retry-after'],
+        ),
         code: code,
         message: message ?? tr(LocaleKeys.providerComfyFailed),
         detail: 'HTTP ${result.statusCode}',

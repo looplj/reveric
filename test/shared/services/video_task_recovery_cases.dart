@@ -2460,6 +2460,83 @@ void main() {
     },
   );
 
+  test('video polling uses requested duration and elapsed time', () async {
+    var time = DateTime(2026, 12, 29);
+    final service = make(
+      now: () => time,
+      respond: (r) async => http.Response(
+        r.method == 'POST' ? '{"id":"original"}' : '{"status":"running"}',
+        200,
+      ),
+    );
+    final id = await service.create(
+      novelId: 'test-novel',
+      sourceType: 'storyboard_shot',
+      sourceId: 'test-shot',
+      providerId: provider.id,
+      request: VideoRequest(
+        modelId: request.modelId,
+        prompt: request.prompt,
+        mode: request.mode,
+        resolution: request.resolution,
+        ratio: request.ratio,
+        durationSeconds: 15,
+        audio: request.audio,
+      ),
+    );
+    await service.submit(id);
+    for (final delay in [200, 100, 67, 33, 33]) {
+      final next = (await service.getTask(id))!.nextPollAt!;
+      expect(next.difference(time).inSeconds, delay);
+      time = next;
+      await service.refreshDue();
+    }
+    expect(posts, 1);
+    expect(queries, 5);
+  });
+
+  test(
+    'only restored videos bypass the initial wait and retain server backoff',
+    () async {
+      var time = DateTime(2026, 12, 29);
+      final first = make(now: () => time);
+      final id = await first.create(
+        novelId: 'test-novel',
+        sourceType: 'storyboard_shot',
+        sourceId: 'test-shot',
+        providerId: provider.id,
+        request: request,
+      );
+      await first.submit(id);
+      await first.start();
+      expect(queries, 0);
+      await first.shutdown();
+      final restored = make(
+        now: () => time,
+        respond: (_) async =>
+            http.Response('{}', 408, headers: {'retry-after': '120'}),
+      );
+      await restored.start();
+      expect(queries, 1);
+      expect(
+        (await restored.getTask(id))!.nextPollAt,
+        time.add(const Duration(seconds: 120)),
+      );
+      await restored.shutdown();
+      final resumed = make(now: () => time);
+      await resumed.start();
+      expect(queries, 1);
+      time = time.add(const Duration(seconds: 120));
+      await resumed.refreshDue();
+      expect(
+        (await resumed.getTask(id))!.status,
+        GenerationTaskStatus.completed,
+      );
+      expect(queries, 2);
+      expect(posts, 1);
+    },
+  );
+
   test(
     'polling HTTP 503 retains the receipt and clears the error after recovery',
     () async {
@@ -2895,7 +2972,7 @@ void main() {
       }
 
       final ids = [for (var i = 0; i < 8; i++) await submit(i)];
-      time = time.add(const Duration(seconds: 11));
+      time = time.add(const Duration(seconds: 68));
       final first = service.refreshDue();
       try {
         await sixQueries.future.timeout(limit);
@@ -2909,7 +2986,7 @@ void main() {
         }
         await fourDownloads.future.timeout(limit);
         final lateId = await submit(8);
-        time = time.add(const Duration(seconds: 11));
+        time = time.add(const Duration(seconds: 68));
         await service.refreshDue().timeout(limit);
         expect(queries, 9);
         expect(

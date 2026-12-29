@@ -111,6 +111,7 @@ class TokenDanceKlingImageClient extends ImageClient {
           )
           .timeout(const Duration(seconds: 30));
       throwForImageHttpFailure(
+        retryAfter: response.headers['retry-after'],
         uri: uri,
         statusCode: response.statusCode,
         data: response.body,

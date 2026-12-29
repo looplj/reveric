@@ -169,17 +169,11 @@ class CompShareAudioClient extends AudioClient {
   Future<AudioGenerationResult> query(
     String id, {
     Future<void>? abortTrigger,
-  }) async {
-    final result = await executeRequest(
-      'GET',
-      requestUrl.replace(pathSegments: [...requestUrl.pathSegments, id]),
-      abortTrigger: abortTrigger,
-    );
-    if (result.providerTaskId != id) {
-      throw const AudioException('unavailable');
-    }
-    return result;
-  }
+  }) => executeRequest(
+    'GET',
+    requestUrl.replace(pathSegments: [...requestUrl.pathSegments, id]),
+    abortTrigger: abortTrigger,
+  );
 
   @override
   AudioGenerationResult decodeResult(Map<String, dynamic> json) {

@@ -36,12 +36,12 @@ class NarrationService {
     required this.database,
     required this.invoke,
     this.query,
-    this.pollInterval = const Duration(seconds: 2),
+    this.pollInterval,
   });
   final AppDatabase database;
   final ProductionAudioInvoke invoke;
   final ProductionAudioQuery? query;
-  final Duration pollInterval;
+  final Duration? pollInterval;
 
   Future<NarrationSettings> load(
     String workId, {

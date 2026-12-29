@@ -211,102 +211,6 @@ void main() {
   }
 
   test(
-    'polls the original prediction without resubmitting or following server URLs',
-    () async {
-      var posts = 0;
-      var gets = 0;
-      await http.runWithClient(
-        () async {
-          final result = await AiImageGenerationService(
-            provider,
-            model: samples.first.$1,
-          ).generateImage('scene');
-          expect(result.hasImage, true);
-        },
-        () => _ReferenceClient((r) async {
-          if (r.method == 'POST') {
-            posts++;
-            return http.Response(
-              jsonEncode({
-                'code': 200,
-                'data': {
-                  'id': 'original',
-                  'status': 'processing',
-                  'urls': {'get': 'https://foreign.test/task'},
-                },
-              }),
-              200,
-            );
-          }
-          gets++;
-          expect(
-            r.url.toString(),
-            'https://api.atlascloud.ai/api/v1/model/prediction/original',
-          );
-          expect(r.headers['Authorization'], 'Bearer test-key');
-          return http.Response(
-            jsonEncode({
-              'data': {
-                'id': 'original',
-                'status': 'completed',
-                'outputs': [_image],
-              },
-            }),
-            200,
-          );
-        }),
-      );
-      expect(posts, 1);
-      expect(gets, 1);
-    },
-  );
-
-  test(
-    'retries interrupted TLS handshakes for submission and polling',
-    () async {
-      var posts = 0;
-      var gets = 0;
-      await http.runWithClient(
-        () async {
-          final result = await AiImageGenerationService(
-            provider,
-            model: samples.first.$1,
-          ).generateImage('scene');
-          expect(result.hasImage, true);
-        },
-        () => _ReferenceClient((r) async {
-          if (r.method == 'POST') {
-            if (++posts == 1) {
-              throw const HandshakeException('terminated');
-            }
-            return http.Response(
-              jsonEncode({
-                'data': {'id': 'original', 'status': 'processing'},
-              }),
-              200,
-            );
-          }
-          if (++gets == 1) {
-            throw const HandshakeException('terminated');
-          }
-          return http.Response(
-            jsonEncode({
-              'data': {
-                'id': 'original',
-                'status': 'completed',
-                'outputs': [_image],
-              },
-            }),
-            200,
-          );
-        }),
-      );
-      expect(posts, 2);
-      expect(gets, 2);
-    },
-  );
-
-  test(
     'connection failures after retries surface the underlying error',
     () async {
       var posts = 0;
@@ -337,40 +241,8 @@ void main() {
     },
   );
 
-  test('reports the prediction ID before polling starts', () async {
-    final events = <String>[];
-    await http.runWithClient(
-      () async {
-        final result =
-            await AiImageGenerationService(
-              provider,
-              model: samples.first.$1,
-            ).generateImage(
-              'scene',
-              onSubmitted: (id) async =>
-                  events.add('submitted:${id.remoteTaskId}'),
-            );
-        expect(result.hasImage, true);
-      },
-      () => _ReferenceClient((r) async {
-        events.add(r.method);
-        return http.Response(
-          jsonEncode({
-            'data': {
-              'id': 'original',
-              'status': r.method == 'POST' ? 'processing' : 'completed',
-              'outputs': [_image],
-            },
-          }),
-          200,
-        );
-      }),
-    );
-    expect(events, ['POST', 'submitted:original', 'GET']);
-  });
-
   test(
-    'poll failures after submission carry the prediction ID and resume polls it',
+    'a rejected query retains the prediction ID for manual recovery',
     () async {
       var posts = 0;
       var gets = 0;
@@ -381,7 +253,7 @@ void main() {
             model: samples.first.$1,
           );
           await expectLater(
-            service.generateImage('scene'),
+            service.resumeResult('original'),
             throwsA(
               isA<AiImageFetchException>()
                   .having((e) => e.providerTaskId, 'task', 'original')
@@ -405,8 +277,8 @@ void main() {
             r.url.toString(),
             'https://api.atlascloud.ai/api/v1/model/prediction/original',
           );
-          if (++gets <= 3) {
-            throw const HandshakeException('terminated');
+          if (++gets == 1) {
+            return http.Response('Forbidden', 403);
           }
           return http.Response(
             jsonEncode({
@@ -420,8 +292,8 @@ void main() {
           );
         }),
       );
-      expect(posts, 1);
-      expect(gets, 4);
+      expect(posts, 0);
+      expect(gets, 2);
     },
   );
 
@@ -466,11 +338,17 @@ void main() {
         var requests = 0;
         await http.runWithClient(
           () async {
+            final service = AiImageGenerationService(
+              provider,
+              model: samples.first.$1,
+            );
             await expectLater(
-              AiImageGenerationService(
-                provider,
-                model: samples.first.$1,
-              ).generateImage('scene'),
+              switch (payload['data']) {
+                {'status': 'failed' || 'unknown'} => service.resumeResult(
+                  'task',
+                ),
+                _ => service.generateImage('scene'),
+              },
               throwsA(
                 isA<AiImageGenerationException>().having(
                   (e) => e.userMessage,

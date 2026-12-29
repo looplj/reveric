@@ -4,6 +4,8 @@
 //   lib/shared/services/production/audio_generate_orchestrator.dart
 //   lib/shared/services/backup_service.dart
 import 'dart:async';
+import 'package:fake_async/fake_async.dart';
+import 'package:reveric/shared/services/ai/audio/atlascloud.dart';
 import 'package:reveric/shared/services/production/voices.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/production/audio_generation.dart';
@@ -339,7 +341,7 @@ void main() {
   );
 
   test(
-    'AtlasCloud persists prediction before polling and saves one completed output',
+    'AtlasCloud saves the output and keeps the submitted ID when the response ID differs',
     () async {
       final p = await atlasPreview();
       var submits = 0;
@@ -351,15 +353,16 @@ void main() {
         },
         query: (provider, id, abort) async {
           final row = await running();
+          expect(id, 'atlas-prediction');
           expect(row.providerTaskId, id);
           expect(provider.type, 'atlascloud');
           polls++;
           return polls == 1
-              ? AudioGenerationResult.pending(id)
+              ? AudioGenerationResult.pending('pending-response')
               : AudioGenerationResult(
                   Uint8List(0),
                   url: Uri.parse('https://cdn.example/audio.wav'),
-                  providerTaskId: id,
+                  providerTaskId: 'completed-response',
                 );
         },
       );
@@ -422,6 +425,148 @@ void main() {
       expect(polls, 1);
     },
   );
+
+  test(
+    'audio polling follows 6, 3, 2, 1 seconds and observes Retry-After',
+    () async {
+      final provider = (await appDb.aiProviderDao.getById('audio'))!;
+      fakeAsync((clock) {
+        final calls = <int>[];
+        final client = AtlasCloudAudioClient(
+          MockClient((request) async {
+            calls.add(clock.elapsed.inSeconds);
+            if (calls.length == 4) {
+              return http.Response('{}', 429, headers: {'retry-after': '45'});
+            }
+            return http.Response(
+              '{"data":{"id":"original","status":"processing"}}',
+              200,
+            );
+          }),
+          'test',
+        );
+        final abort = Completer<void>();
+        waitForAudioPrediction(
+          (_, id, stop) => client.query(id, abortTrigger: stop),
+          provider,
+          'original',
+          abort.future,
+        ).then<void>(
+          (_) => fail('Unexpected output'),
+          onError: (Object error) {
+            expect(
+              error,
+              isA<AudioException>().having((e) => e.code, 'code', 'cancelled'),
+            );
+          },
+        );
+        clock.elapse(const Duration(seconds: 58));
+        abort.complete();
+        clock.flushMicrotasks();
+        expect(calls, [6, 9, 11, 12, 57, 58]);
+      });
+    },
+  );
+
+  test(
+    'audio polling survives three timed out GETs on the same task',
+    () async {
+      final provider = (await appDb.aiProviderDao.getById('audio'))!;
+      fakeAsync((clock) {
+        final calls = <String>[];
+        final client = AtlasCloudAudioClient(
+          MockClient((request) async {
+            calls.add('${request.method} ${request.url.path}');
+            if (calls.length <= 3) {
+              return Completer<http.Response>().future;
+            }
+            return http.Response(
+              jsonEncode({
+                'data': {
+                  'id': 'original',
+                  'status': 'completed',
+                  'outputs': ['https://cdn.example/audio.wav'],
+                },
+              }),
+              200,
+            );
+          }),
+          'test',
+        );
+        AudioGenerationResult? output;
+        waitForAudioPrediction(
+          (_, id, abort) => client.query(id, abortTrigger: abort),
+          provider,
+          'original',
+          Completer<void>().future,
+        ).then((result) => output = result);
+        clock.elapse(const Duration(minutes: 9));
+        expect(output?.url.toString(), 'https://cdn.example/audio.wav');
+        expect(calls, List.filled(4, 'GET /api/v1/model/prediction/original'));
+      });
+    },
+  );
+
+  test('audio polling deadline interrupts the active retry', () async {
+    final provider = (await appDb.aiProviderDao.getById('audio'))!;
+    fakeAsync((clock) {
+      var calls = 0;
+      var aborted = false;
+      Object? failure;
+      waitForAudioPrediction(
+        (_, id, abort) async {
+          if (++calls == 1) {
+            throw const AudioException('unavailable', statusCode: 503);
+          }
+          await abort;
+          aborted = true;
+          throw const AudioException('cancelled');
+        },
+        provider,
+        'original',
+        Completer<void>().future,
+      ).then<void>(
+        (_) => fail('Unexpected output'),
+        onError: (Object error) {
+          failure = error;
+        },
+      );
+      clock.elapse(const Duration(seconds: 1799));
+      expect(failure, isNull);
+      expect(calls, 2);
+      expect(aborted, isFalse);
+      clock.elapse(const Duration(seconds: 1));
+      expect(aborted, isTrue);
+      expect(
+        failure,
+        isA<AudioException>().having((e) => e.code, 'code', 'unavailable'),
+      );
+    });
+  });
+
+  test('audio polling cancellation stops rate limit backoff', () async {
+    final provider = (await appDb.aiProviderDao.getById('audio'))!;
+    final abort = Completer<void>();
+    var calls = 0;
+    final pending = waitForAudioPrediction(
+      (_, id, _) async {
+        calls++;
+        throw const AudioException('rate_limited', statusCode: 429);
+      },
+      provider,
+      'original',
+      abort.future,
+      resume: true,
+    );
+    final checked = expectLater(
+      pending,
+      throwsA(isA<AudioException>().having((e) => e.code, 'code', 'cancelled')),
+    );
+    await Future<void>.delayed(Duration.zero);
+    abort.complete();
+    await checked.timeout(const Duration(seconds: 1));
+    expect(calls, 1);
+  });
 
   test('AtlasCloud query failure can retry the same prediction', () async {
     final p = await atlasPreview();
@@ -502,7 +647,7 @@ void main() {
       final service = jobs(
         (_, _, _, _) async =>
             AudioGenerationResult.pending('cancel-prediction'),
-        pollInterval: const Duration(minutes: 1),
+        pollInterval: const Duration(milliseconds: 100),
         query: (_, id, abort) async {
           polls++;
           queried.complete();

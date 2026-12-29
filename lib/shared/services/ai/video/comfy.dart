@@ -70,6 +70,8 @@ class ComfyVideoClient extends VideoClient {
     } on ProviderFailure catch (e) {
       throw VideoException(
         VideoErrorCode.values.byName(e.code),
+        statusCode: e is ComfyHttpFailure ? e.statusCode : null,
+        retryAfter: e is ComfyHttpFailure ? e.retryAfter : null,
         detail: e.detail,
         providerMessage: e.message,
       );

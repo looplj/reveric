@@ -7,7 +7,6 @@
 //   lib/shared/models/video/task_result.dart
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -19,6 +18,7 @@ import '../../../models/video/request.dart';
 import '../../../models/video/task_result.dart';
 import '../../../utils/ai_error.dart';
 import '../media_diagnostics.dart';
+import '../media_polling_policy.dart';
 import '../purefox_media.dart';
 import '../purefox_stream.dart';
 import 'client.dart';
@@ -192,7 +192,7 @@ class PurefoxVideoClient extends VideoClient {
       throw _httpFailure(
         response.statusCode,
         text,
-        _retryAfter(response.headers['retry-after']),
+        MediaPollingPolicy.retryAfter(response.headers['retry-after']),
         uri: uri,
         submitting: false,
       );
@@ -237,7 +237,7 @@ class PurefoxVideoClient extends VideoClient {
         httpFailure = _httpFailure(
           response.statusCode,
           text,
-          _retryAfter(response.headers['retry-after']),
+          MediaPollingPolicy.retryAfter(response.headers['retry-after']),
         );
         throw httpFailure;
       }
@@ -360,21 +360,5 @@ class PurefoxVideoClient extends VideoClient {
           : null,
       detail: providerErrorDetail(code, message, apiKey),
     );
-  }
-
-  Duration? _retryAfter(String? value) {
-    if (value == null) {
-      return null;
-    }
-    final seconds = int.tryParse(value);
-    if (seconds != null) {
-      return Duration(seconds: seconds < 0 ? 0 : seconds);
-    }
-    try {
-      final delay = HttpDate.parse(value).difference(DateTime.now().toUtc());
-      return delay.isNegative ? Duration.zero : delay;
-    } on FormatException {
-      return null;
-    }
   }
 }

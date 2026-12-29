@@ -59,6 +59,7 @@ import 'modelgo.dart';
 import 'tokendance.dart';
 import 'purefox.dart';
 import '../new_api.dart';
+import '../media_polling_policy.dart';
 import '../trace_reporter_service.dart'
     show MediaGenerationEvent, MediaGenerationReporter;
 import 'reference_storage_service.dart';
@@ -164,6 +165,8 @@ class VideoTaskService {
   final _queries = _VideoSlots(6);
   final _downloads = _VideoSlots(4);
   final _failures = <String, int>{};
+  // 制片入口可以先提交再启动调度器，这些新任务应等到首次查询时间。
+  final _submittedBeforeStart = <String>{};
   final _clients = <http.Client>{};
   final _calls = <String, AgentCancellationController>{};
   final _cancelSubscriptions = <String, StreamSubscription<GenerationTask?>>{};
@@ -176,7 +179,6 @@ class VideoTaskService {
   bool _disposed = false;
   bool _dispatching = false;
   bool _online = true;
-  bool _foreground = true;
   static const _consentKey = 'video.reference_upload_acknowledged';
   static const _downloadIdleTimeout = Duration(minutes: 2);
   static const maxResultBytes = 2 * 1024 * 1024 * 1024;
@@ -661,21 +663,23 @@ class VideoTaskService {
           current.status == GenerationTaskStatus.action_required ||
           current.cancelRequestedAt != null ||
           _disposed;
+      final submitted = now();
+      final policy = MediaPollingPolicy.video(
+        current.videoRequest.durationSeconds,
+      );
       final recorded = await database.generationTaskDao.transition(
         id,
         {GenerationTaskStatus.submitting, GenerationTaskStatus.action_required},
         GenerationTasksCompanion(
           providerTaskId: Value(receipt.remoteTaskId),
           providerState: Value(receipt.state),
-          submittedAt: Value(now()),
+          submittedAt: Value(submitted),
           status: Value(
             paused
                 ? GenerationTaskStatus.action_required
                 : GenerationTaskStatus.running,
           ),
-          nextPollAt: Value(
-            paused ? null : now().add(const Duration(seconds: 10)),
-          ),
+          nextPollAt: Value(paused ? null : submitted.add(policy.initial)),
           errorCode: current.status == GenerationTaskStatus.action_required
               ? const Value.absent()
               : Value(paused ? 'local_wait_cancelled' : null),
@@ -688,6 +692,9 @@ class VideoTaskService {
         ),
       );
       if (recorded) {
+        if (!_started) {
+          _submittedBeforeStart.add(id);
+        }
         await onGenerationEvent?.call(current, MediaGenerationEvent.accepted);
         if (current.cancelRequestedAt != null) {
           await onGenerationEvent?.call(
@@ -837,7 +844,8 @@ class VideoTaskService {
       }
     }
     _started = true;
-    await _refreshDue(skipped);
+    await _refreshDue(skipped, recovering: true);
+    _submittedBeforeStart.clear();
   }
 
   Future<void> _recoverTask(GenerationTask task) async {
@@ -877,13 +885,15 @@ class VideoTaskService {
   }
 
   void setForeground(bool foreground) {
-    _foreground = foreground;
-    _schedule(immediate: true);
+    _schedule(immediate: foreground);
   }
 
   Future<void> refreshDue() => _refreshDue(const {});
 
-  Future<void> _refreshDue(Set<String> skipped) async {
+  Future<void> _refreshDue(
+    Set<String> skipped, {
+    bool recovering = false,
+  }) async {
     if (_disposed || _dispatching) {
       return;
     }
@@ -910,7 +920,13 @@ class VideoTaskService {
                 !_busy.contains(t.id) &&
                 !skipped.contains(t.id) &&
                 t.providerTaskId != null &&
-                (t.nextPollAt == null || !t.nextPollAt!.isAfter(now())),
+                // 启动时立即查回已提交的任务，失败后的退避和 Retry-After 仍生效。
+                (t.nextPollAt == null ||
+                    !t.nextPollAt!.isAfter(now()) ||
+                    (recovering &&
+                        !_submittedBeforeStart.contains(t.id) &&
+                        t.status == GenerationTaskStatus.running &&
+                        t.errorCode == null)),
           );
       for (final task in due) {
         if (_disposed || !_online) {
@@ -1052,6 +1068,11 @@ class VideoTaskService {
       _failures.remove(id);
       switch (result) {
         case ProviderPending():
+          final checked = now();
+          final policy = MediaPollingPolicy.video(
+            current.videoRequest.durationSeconds,
+          );
+          final elapsed = checked.difference(current.submittedAt ?? checked);
           await database.generationTaskDao.transition(
             task.id,
             {task.status},
@@ -1061,9 +1082,7 @@ class VideoTaskService {
               errorMessage: const Value(null),
               errorDetail: const Value(null),
               providerState: Value.absentIfNull(result.state),
-              nextPollAt: Value(
-                now().add(Duration(seconds: _foreground ? 10 : 60)),
-              ),
+              nextPollAt: Value(checked.add(policy.afterPending(elapsed))),
             ),
           );
         case ProviderSucceeded():
@@ -1628,6 +1647,11 @@ class VideoTaskService {
             : MediaGenerationEvent.query_interrupted,
       );
     } else if (error is FileSystemException ||
+        code == VideoErrorCode.invalid_request ||
+        (code == VideoErrorCode.rejected &&
+            !MediaPollingPolicy.retryableStatus(
+              error is VideoException ? error.statusCode : null,
+            )) ||
         code == VideoErrorCode.authentication ||
         code == VideoErrorCode.configuration_required) {
       await _status(
@@ -1668,14 +1692,11 @@ class VideoTaskService {
     } else {
       final failures = (_failures[id] ?? 0) + 1;
       _failures[id] = failures;
-      var delay = Duration(
-        seconds: min(60, 10 * (1 << min(failures - 1, 3))) + random.nextInt(3),
+      final delay = MediaPollingPolicy.backoff(
+        failures,
+        random: random,
+        retryAfter: error is VideoException ? error.retryAfter : null,
       );
-      if (error is VideoException &&
-          error.retryAfter != null &&
-          error.retryAfter! > delay) {
-        delay = error.retryAfter!;
-      }
       await _status(
         task,
         task.status == GenerationTaskStatus.reconciliation_required

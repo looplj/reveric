@@ -20,7 +20,9 @@ import '../../models/audio/result.dart';
 import '../../models/audio/exception.dart';
 import '../../logger/app_logger.dart';
 export '../../models/audio/result.dart';
+import '../ai/audio/retry.dart';
 import '../ai/media_diagnostics.dart';
+import '../ai/media_polling_policy.dart';
 import '../storyboard/service.dart';
 import 'asset_queries.dart';
 import 'audio_service.dart';
@@ -229,8 +231,9 @@ class ProductionAudioGenerateOrchestrator {
     AudioTaskService jobs,
     String id,
     AiProvider provider,
-    String predictionId,
-  ) async {
+    String predictionId, {
+    bool resume = false,
+  }) async {
     final query = jobs.query;
     if (query == null) {
       throw const AudioException('invalid_config');
@@ -241,6 +244,7 @@ class ProductionAudioGenerateOrchestrator {
       predictionId,
       _abort.future,
       interval: jobs.pollInterval,
+      resume: resume,
     );
     if (!cancelled) {
       await jobs.recordOutput(id, result);
@@ -257,33 +261,60 @@ Future<AudioGenerationResult> waitForAudioPrediction(
   AiProvider provider,
   String predictionId,
   Future<void> abort, {
-  Duration interval = const Duration(seconds: 2),
+  Duration? interval,
+  bool resume = false,
 }) async {
-  var cancelled = false;
-  unawaited(abort.then((_) => cancelled = true));
-  final deadline = DateTime.now().add(const Duration(minutes: 30));
-  while (true) {
+  final stopped = Completer<void>();
+  void stop() {
+    if (!stopped.isCompleted) {
+      stopped.complete();
+    }
+  }
+
+  unawaited(abort.then((_) => stop()));
+  final deadline = Timer(const Duration(minutes: 30), stop);
+  final schedule = MediaPollSchedule(
+    MediaPollingPolicy.audio,
+    resume: resume,
+    interval: interval,
+  );
+  try {
     await Future<void>.value();
-    if (cancelled) {
-      throw const AudioException('cancelled');
+    while (!stopped.isCompleted) {
+      await schedule.wait(stopped.future);
+      if (stopped.isCompleted) {
+        break;
+      }
+      try {
+        final result = await Future.any<AudioGenerationResult?>([
+          query(provider, predictionId, stopped.future),
+          stopped.future.then((_) => null),
+        ]);
+        if (result == null || stopped.isCompleted) {
+          break;
+        }
+        if (!result.isPending) {
+          return result;
+        }
+        schedule.pending();
+      } catch (error) {
+        if (stopped.isCompleted) {
+          break;
+        }
+        if (!retryableAudioQuery(error)) {
+          rethrow;
+        }
+        schedule.retry(error is AudioException ? error.retryAfter : null);
+        _log.warning(
+          'query retry provider=${provider.id} prediction=$predictionId '
+          'delay_ms=${schedule.delay.inMilliseconds} error=${safeMediaDiagnostic(error, provider.effectiveApiKey)}',
+        );
+      }
     }
-    if (DateTime.now().isAfter(deadline)) {
-      throw const AudioException('unavailable');
-    }
-    final result = await query(provider, predictionId, abort);
-    if (cancelled) {
-      throw const AudioException('cancelled');
-    }
-    if (!result.isPending) {
-      return result;
-    }
-    final wait = Completer<void>();
-    final timer = Timer(interval, wait.complete);
-    try {
-      await Future.any([wait.future, abort]);
-    } finally {
-      timer.cancel();
-    }
+    throw AudioException(deadline.isActive ? 'cancelled' : 'unavailable');
+  } finally {
+    deadline.cancel();
+    stop();
   }
 }
 

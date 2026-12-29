@@ -87,10 +87,6 @@ void main() {
           request.response.write('{"data":[{"b64_json":"AQID"}]}');
         } else if (scenario.endsWith('invalid-id')) {
           request.response.write('{"status":"submitted","remoteTaskId":""}');
-        } else if (scenario.endsWith('receipt')) {
-          request.response.write(
-            '{"status":"submitted","remoteTaskId":"accepted","state":{"cursor":7}}',
-          );
         } else {
           request.response.write(
             scenario.startsWith('plugin')
@@ -195,7 +191,7 @@ void main() {
             'server-error',
           ],
           'configuration',
-          if (provider.isPluginProvider) ...['invalid-id', 'receipt'],
+          if (provider.isPluginProvider) 'invalid-id',
         ]) {
           final id = '${provider.id}-$scenario';
           if (scenario == 'configuration' && !provider.isPluginProvider) {
@@ -223,9 +219,7 @@ void main() {
             reason: id,
           );
           final reconcile =
-              scenario == 'malformed' ||
-              scenario == 'malformed-bytes' ||
-              scenario == 'receipt';
+              scenario == 'malformed' || scenario == 'malformed-bytes';
           expect(
             row.status,
             reconcile
@@ -236,16 +230,11 @@ void main() {
           expect(row.errorCode, switch (scenario) {
             'malformed' || 'malformed-bytes' => 'invalid_outputs',
             'rejected' => 'rejected',
-            'receipt' => 'result_fetch_failed',
             'configuration' => 'generation_failed',
             _ => 'submission_unknown',
           }, reason: id);
           if (scenario == 'rejected' && provider.isPluginProvider) {
             expect(row.errorMessage, 'explicit rejection', reason: id);
-          }
-          if (scenario == 'receipt') {
-            expect(row.providerTaskId, 'accepted');
-            expect(row.providerState, {'cursor': 7});
           }
         }
       }

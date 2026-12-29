@@ -4,26 +4,31 @@
 //   lib/shared/models/audio/exception.dart
 //   lib/shared/services/ai/media_diagnostics.dart
 import 'dart:async';
-import 'dart:io';
-import 'package:http/http.dart' as http;
 import '../../../logger/app_logger.dart';
 import '../../../models/audio/exception.dart';
 import '../media_diagnostics.dart';
+import '../media_polling_policy.dart';
 
 final _log = AppLogger.forModule('AudioRead');
 
-bool retryableAudioRead(Object error) {
-  if (error is http.RequestAbortedException) {
-    return false;
-  }
+/// 区分可重试的网络故障与响应格式错误，两者对外都使用 unavailable。
+final class AudioQueryTransportException extends AudioException {
+  const AudioQueryTransportException({required super.detail})
+    : super('unavailable');
+}
+
+bool retryableAudioQuery(Object error) =>
+    error is AudioQueryTransportException ||
+    (error is AudioException &&
+        MediaPollingPolicy.retryableStatus(error.statusCode)) ||
+    MediaPollingPolicy.transportFailure(error);
+
+bool _retryableDownload(Object error) {
   if (error is AudioException) {
     final status = error.statusCode;
     return status == 429 || (status != null && status >= 500 && status <= 599);
   }
-  return error is SocketException ||
-      error is HandshakeException ||
-      error is TimeoutException ||
-      error is http.ClientException;
+  return MediaPollingPolicy.transportFailure(error);
 }
 
 Future<T> retryAudioRead<T>(
@@ -48,7 +53,7 @@ Future<T> retryAudioRead<T>(
       if (cancelled || error is AudioException && error.code == 'cancelled') {
         throw const AudioException('cancelled');
       }
-      final retry = attempt < 3 && retryableAudioRead(error);
+      final retry = attempt < 3 && _retryableDownload(error);
       final wait = delay * attempt;
       _log.warning(
         '$context attempt=$attempt/3 retry=$retry '
