@@ -205,7 +205,7 @@ class ChatPromptUseCase {
       '- `current_workspace_context` 用于理解“这里”“这部分”等指代。用户未明确指定其他对象时，结合当前资源理解修改范围；当前位置本身不构成修改授权，也不代表需要创建或同步其他资源。',
     );
     guide.writeln('- 以最新一条工作区上下文为准，未提供的字段不沿用旧值；status 为 `cleared` 表示上下文已清除。');
-    guide.writeln('- 已执行工具或委派的回合，只概括关键结果和下一步建议，不重述全过程。');
+    guide.writeln('- 已执行工具或委派的回合，只概括关键结果，不重述全过程。');
     return guide.toString().trim();
   }
 

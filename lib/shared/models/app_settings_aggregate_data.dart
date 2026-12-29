@@ -242,7 +242,7 @@ class AiAgentSettingsData {
   final String soul;
   final String avatarPath;
 
-  /// 是否允许 AI 在回合结束时挂下一步建议。关闭后 SuggestNextAction 不下发。
+  /// 是否在聊天结束后生成下一步建议。
   final bool nextActionSuggestions;
 
   static const defaults = AiAgentSettingsData(

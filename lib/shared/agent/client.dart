@@ -34,6 +34,20 @@ import 'agent_tool_dispatcher.dart' show ToolDef;
 import 'message.dart' show AgentMessage, ToolCall;
 import 'agent_config.dart' show AgentConfig;
 
+/// 最后一次实际请求的前缀与对应的回复（含工具回执），供只读旁路使用。
+class AgentRequestSnapshot {
+  AgentRequestSnapshot({
+    required Iterable<AgentMessage> messages,
+    required List<ToolDef> tools,
+    required this.options,
+  }) : messages = List.unmodifiable(messages),
+       tools = List.unmodifiable(tools);
+
+  final List<AgentMessage> messages;
+  final List<ToolDef> tools;
+  final AgentConfig options;
+}
+
 // ---------------------------------------------------------------------------
 // 通用 Token Usage 模型
 // ---------------------------------------------------------------------------

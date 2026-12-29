@@ -6,16 +6,19 @@
 //   lib/shared/agent/client.dart
 //   lib/shared/agent/client/trace_headers_http_client.dart
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../heuristic/chat_next_action.dart';
 import '../../models/models_catalog.dart'
     show lookupCatalogImageInput, resolveReasoningBudget;
 import '../../agent/agent_config.dart'
     show AgentConfig, resolveAgentMaxTokens, resolveReasoningEffort;
 import '../../agent/agent_event.dart' show AgentRoundResult;
 import '../../agent/agent_hook.dart' show AgentHook;
+import '../../agent/message.dart' show AgentMessage;
 import '../../models/ai_chat_models.dart';
 import '../../models/agent_skill.dart';
 import '../../models/ai_provider.dart';
@@ -31,6 +34,7 @@ import '../novel_content.dart';
 import '../working_overlay.dart';
 import 'ai_chat_service.dart';
 import 'ai_service_config.dart';
+import 'prompts/prompt_fragments.dart';
 import 'provider_initializer.dart';
 import 'ai_http_client_lease.dart';
 import 'spawn_agent_handler.dart' show SpawnAgentResources;
@@ -71,7 +75,6 @@ class AiClient {
       subAgentListProvider: c.subAgentListProvider,
       sessionModeNotifier: c.sessionModeNotifier,
       askUserCallback: c.askUserCallback,
-      suggestNextActionCallback: c.suggestNextActionCallback,
 
       themesCommandCallback: c.themesCommandCallback,
       subagentsCommandCallback: c.subagentsCommandCallback,
@@ -115,7 +118,6 @@ class AiClient {
     this._subAgentListProvider,
     this._sessionModeNotifier,
     this._askUserCallback,
-    this._suggestNextActionCallback,
 
     this._sessionId,
     this._sourceSessionId,
@@ -157,7 +159,6 @@ class AiClient {
   final SubAgentListProvider? _subAgentListProvider;
   final ValueNotifier<AiSessionMode>? _sessionModeNotifier;
   final AiAskUserCallback? _askUserCallback;
-  final SuggestNextActionCallback? _suggestNextActionCallback;
 
   final String? _sessionId;
   final String? _sourceSessionId;
@@ -276,7 +277,6 @@ class AiClient {
       subAgentListProvider: _subAgentListProvider,
       sessionModeNotifier: _sessionModeNotifier,
       askUserCallback: _askUserCallback,
-      suggestNextActionCallback: _suggestNextActionCallback,
 
       skillLoader: _skillLoader,
       skillNamesProvider: availableSkills.isEmpty
@@ -466,6 +466,112 @@ class AiClient {
     List<AiMessage> messages, {
     AiSessionContext? context,
   }) => _ensureChatService.chatCompletion(messages, context: context);
+
+  /// 独占客户端及取消句柄，保留主请求的模型、会话标识与缓存路由。
+  Future<List<ChatNextAction>> suggestNextActions(
+    AgentRequestSnapshot snapshot, {
+    required String contentKind,
+    required AgentCancellationToken cancellation,
+    required List<AgentHook> hooks,
+  }) async {
+    if (_disposed || cancellation.isCancellationRequested) {
+      return const [];
+    }
+    final initializer = AiProviderInitializer(
+      config: _config,
+      chatModel: _chatModel,
+      traceHeadersProvider: _traceHeadersProvider,
+      cacheKeyUserId: _cacheKeyUserId,
+    );
+    void Function()? unlink;
+    try {
+      final client = await initializer.initialize();
+      if (cancellation.isCancellationRequested) {
+        return const [];
+      }
+      unlink = cancellation.onCancel(client.cancel);
+      final result = await sampleNextActions(
+        client,
+        snapshot,
+        hooks,
+        contentKind: contentKind,
+      ).timeout(const Duration(seconds: 30));
+      return cancellation.isCancellationRequested ? const [] : result;
+    } finally {
+      unlink?.call();
+      initializer.dispose();
+    }
+  }
+
+  /// 流式请求不经过非流式重试。保留工具声明，但此处没有工具执行器。
+  @visibleForTesting
+  static Future<List<ChatNextAction>> sampleNextActions(
+    ProviderClient client,
+    AgentRequestSnapshot snapshot,
+    List<AgentHook> hooks, {
+    String contentKind = contentKindNovel,
+  }) async {
+    final stream = client.chatStream(
+      messages: [
+        ...snapshot.messages,
+        AgentMessage.user(
+          id: 'next_actions',
+          content: PromptFragments.nextActions(contentKind),
+        ),
+      ],
+      tools: snapshot.tools,
+      options: snapshot.options,
+    );
+    final text = StringBuffer();
+    var rejected = false;
+    var completed = false;
+    await for (final event in stream) {
+      switch (event) {
+        case TextDelta():
+          text.write(event.text);
+        case ToolCallDelta() || StreamCancelled() || StreamError():
+          rejected = true;
+        case StreamComplete(:final usage, :final finishReason):
+          completed =
+              finishReason == null || finishReason == StreamFinishReason.stop;
+          if (usage != null) {
+            final result = AgentRoundResult(
+              text: text.toString(),
+              thinking: '',
+              toolCalls: const [],
+              usage: usage,
+              finishReason: finishReason,
+            );
+            for (final hook in hooks) {
+              await hook.afterLLM(result);
+            }
+          }
+        default:
+          break;
+      }
+    }
+    if (rejected || !completed || text.isEmpty) {
+      return const [];
+    }
+    final value = text.toString().trim();
+    final start = value.indexOf('{');
+    final end = value.lastIndexOf('}');
+    if (start < 0 || end <= start) {
+      return const [];
+    }
+    try {
+      final response = jsonDecode(value.substring(start, end + 1));
+      if (response case {'suggestions': final List suggestions}) {
+        return ChatNextActionArbiter.judge(
+          suggestions,
+          allowFeatures: contentKind != contentKindCanvas,
+        ).actions;
+      }
+    } on FormatException {
+      _aiClientLog.warning('Invalid next-action JSON');
+    }
+    return const [];
+  }
 
   /// 一次性旁路补全（会话标题生成等），跑在**独占** [ProviderClient] 上。
   ///

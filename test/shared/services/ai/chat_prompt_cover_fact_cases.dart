@@ -5,6 +5,7 @@
 //   assets/prompts/agent/orchestrator.md
 
 import 'dart:io';
+import 'package:reveric/shared/services/ai/prompts/prompt_fragments.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart'
@@ -47,51 +48,36 @@ void main() {
     });
   });
 
-  group('orchestrator 下一步建议场景指引', () {
-    test('画布提示词保留下步建议并使用画布任务', () {
-      final rendered = const ChatPromptUseCase().system(
+  test('小说、剧本和画布的建议指令只出现在旁路请求', () {
+    for (final kind in [
+      contentKindNovel,
+      contentKindScreenplay,
+      contentKindCanvas,
+    ]) {
+      final main = const ChatPromptUseCase().system(
         ChatPanelPromptInput(
-          context: const AiSessionContext(contentKind: contentKindCanvas),
+          context: AiSessionContext(contentKind: kind),
           systemInstruction: File(
             'assets/prompts/agent/orchestrator.md',
           ).readAsStringSync(),
         ),
       );
-      expect(rendered, contains('SuggestNextAction'));
-      expect(rendered, contains('当前画布的后续制作任务用 `kind=prompt` 建议'));
-      expect(rendered, isNot(contains('feature=ai_council')));
-    });
-    test('调用时机经由 orchestrator 组装进主对话 system prompt，且按作品区分', () {
-      final rawOrchestrator = File(
-        'assets/prompts/agent/orchestrator.md',
-      ).readAsStringSync();
-      final novelRendered = const ChatPromptUseCase().system(
-        ChatPanelPromptInput(
-          context: const AiSessionContext(contentKind: contentKindNovel),
-          systemInstruction: rawOrchestrator,
-        ),
-      );
-      final screenplayRendered = const ChatPromptUseCase().system(
-        ChatPanelPromptInput(
-          context: const AiSessionContext(contentKind: contentKindScreenplay),
-          systemInstruction: rawOrchestrator,
-        ),
-      );
-
-      for (final rendered in [novelRendered, screenplayRendered]) {
-        expect(rendered, contains('# 下一步建议'));
-        expect(rendered, contains('SuggestNextAction'));
-        expect(rendered, contains('没有值得推荐的下一步时不要调用'));
-        expect(rendered, contains('每回合最多调用一次本工具'));
-        expect(rendered, contains('多步任务执行途中不要挂建议'));
-        expect(rendered, contains('feature=ai_council'));
-        expect(rendered, contains('feature=ai_theater'));
-        expect(rendered, contains('feature=ai_roleplay'));
-        expect(rendered, contains('一次为限'));
+      expect(main, isNot(contains('SuggestNextAction')));
+      expect(main, isNot(contains('下一步建议')));
+      expect(main, isNot(contains('feature=ai_council')));
+      final instruction = PromptFragments.nextActions(kind);
+      expect(instruction, contains('"suggestions"'));
+      expect(instruction, isNot(contains('{{')));
+      if (kind == contentKindCanvas) {
+        expect(instruction, isNot(contains('feature=ai_council')));
+      } else {
+        expect(instruction, contains('feature=ai_council'));
+        expect(
+          instruction,
+          contains(kind == contentKindNovel ? '本章要核对什么' : '本场 / 本集要核对什么'),
+        );
       }
-      expect(novelRendered, contains('本章要核对什么'));
-      expect(screenplayRendered, contains('本场 / 本集要核对什么'));
-    });
+    }
   });
 }
 

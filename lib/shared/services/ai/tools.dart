@@ -170,7 +170,6 @@ import '../../agent/agent_tool_dispatcher.dart'
         ToolWorkingChange;
 import '../../models/ask_user_models.dart'
     show AskUserInput, AskUserRequest, AiAskUserCallback;
-import '../../heuristic/chat_next_action.dart';
 import '../../models/todo.dart';
 import 'image.dart';
 import 'tool_error_normalize.dart';
@@ -199,7 +198,6 @@ export '../../models/ask_user_models.dart'
         AskUserInput,
         AiAskUserCallback;
 part 'tools_ask_user.dart';
-part 'tools_suggest_next_action.dart';
 part 'tools_subagent.dart';
 part 'tools_support.dart';
 part 'tools_schema.dart';
@@ -3819,7 +3817,6 @@ abstract class _AiToolManagerBase {
 
   SkillLoaderCallback? get skillLoader;
   SkillNamesProvider? get skillNamesProvider;
-  SuggestNextActionCallback? get suggestNextActionCallback;
   AiRunNotifyCallback? get notifyCallback;
 
   /// 把已校验的地图设计草稿交给当前宿主展示。
@@ -3978,7 +3975,6 @@ enum AiToolGroup {
   image,
   subagent,
   askUser,
-  suggestion,
   todo,
   skill,
 }
@@ -4032,12 +4028,6 @@ const List<AiToolDefinition> aiToolCatalog = [
     group: AiToolGroup.askUser,
     subAgentConfigurable: false,
   ),
-  // 同 AskUser：SubAgent 不得调用，否则正文写手会在委派中途给用户推导航。
-  AiToolDefinition(
-    name: suggestNextActionToolName,
-    group: AiToolGroup.suggestion,
-    subAgentConfigurable: false,
-  ),
   AiToolDefinition(name: 'TodoWrite', group: AiToolGroup.todo),
   AiToolDefinition(name: 'AgentSkill', group: AiToolGroup.skill),
 ];
@@ -4085,8 +4075,7 @@ class AiToolManager extends _AiToolManagerBase
         _AiToolManagerCrossWorkMixin,
         _AiToolManagerCreateMixin,
         _AiToolManagerRemoveMixin,
-        _AiToolManagerTodoMixin,
-        _AiToolManagerSuggestNextActionMixin
+        _AiToolManagerTodoMixin
     implements AgentToolDispatcher, McpRunCommandHost {
   AiToolManager(
     this._primaryContentService, {
@@ -4109,7 +4098,6 @@ class AiToolManager extends _AiToolManagerBase
     this.subAgentListProvider,
     this.sessionModeNotifier,
     this.askUserCallback,
-    this.suggestNextActionCallback,
     this.skillLoader,
     this.skillNamesProvider,
     this.agentSkillsCommandCallback,
@@ -4272,11 +4260,6 @@ class AiToolManager extends _AiToolManagerBase
   final AiCanvasActivityReporter? canvasActivityReporter;
   final ValueNotifier<AiSessionMode>? sessionModeNotifier;
   final AiAskUserCallback? askUserCallback;
-
-  /// 已裁决建议的挂载回调。为 null（宿主未启用建议，或用户在设置里关闭）时，
-  /// SuggestNextAction 既不注册 dispatch 也不下发 ToolDef。
-  @override
-  final SuggestNextActionCallback? suggestNextActionCallback;
 
   /// 工具名 → 直接调用句柄(供 Agent runtime 自行 dispatch)。
   final Map<String, RawToolHandler> _dispatchHandlers = {};
@@ -4618,14 +4601,6 @@ class AiToolManager extends _AiToolManagerBase
       );
     }
 
-    if (suggestNextActionCallback != null) {
-      _registerDispatch(
-        suggestNextActionToolName,
-        AiToolGroup.suggestion,
-        (input, callId) => _runSuggestNextActionTool(input: input, ref: callId),
-      );
-    }
-
     // Register TodoWrite tool
     _registerDispatch(
       'TodoWrite',
@@ -4861,33 +4836,6 @@ class AiToolManager extends _AiToolManagerBase
       _emitToolFinished(callId, 'AskUser', input, failed, null);
       return failed;
     }
-  }
-
-  /// Runs the SuggestNextAction tool.
-  ///
-  /// 与 [_runAskUserTool] 平行，但**不建 Completer、不 await 用户操作** —— 本工具
-  /// 在回合收尾被调用，挂起会让整个 turn 卡死（方案核心原则 6）。
-  Future<Map<String, dynamic>> _runSuggestNextActionTool({
-    required Map<String, dynamic> input,
-    String? ref,
-  }) async {
-    const toolName = suggestNextActionToolName;
-    final callId = _nextCallId(toolName, ref: ref);
-    _emitToolCallRequested(callId, toolName, input);
-    await Future<void>.delayed(Duration.zero);
-
-    final mode = sessionModeNotifier?.value ?? AiSessionMode.chat;
-    if (!mode.canUseTool(toolName)) {
-      return _modeDeniedResult(toolName, mode);
-    }
-    if (shouldExecuteTool != null && !shouldExecuteTool!()) {
-      return aiCancelledToolResultPayload();
-    }
-
-    _emitToolStarted(callId, toolName, input, null);
-    final result = _handleSuggestNextAction(input, callId);
-    _emitToolFinished(callId, toolName, input, result, null);
-    return result;
   }
 
   /// Produces a diff preview for a Write call without persisting anything.
@@ -5140,18 +5088,6 @@ class AiToolManager extends _AiToolManagerBase
         ),
       );
     }
-    // 宿主未启用建议，或用户在设置里关闭建议时，工具连 schema 都不下发。
-    if (suggestNextActionCallback != null) {
-      defs.add(
-        ToolDef(
-          name: suggestNextActionToolName,
-          outputSchema: _builtinToolOutputSchema(suggestNextActionToolName),
-          description: _suggestNextActionDescription,
-          inputSchema: buildSuggestNextActionInputSchema(),
-        ),
-      );
-    }
-
     defs.addAll([
       ToolDef(
         name: 'GraphSearch',

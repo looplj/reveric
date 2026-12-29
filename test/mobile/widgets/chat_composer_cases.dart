@@ -13,6 +13,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:reveric/shared/widgets/ai/chat/composer_controller.dart';
+import 'package:reveric/shared/widgets/ai/chat/prompt_prediction.dart';
 import 'package:reveric/shared/services/ai/chat_attachments.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/mobile/widgets/chat_composer.dart';
@@ -24,6 +25,110 @@ import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUp(() => rootBundle.clear());
+  testWidgets(
+    'prediction fills an empty draft without sending or replacing text',
+    (tester) async {
+      final controller = ChatComposerController();
+      final focus = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focus.dispose);
+      final prediction = ComposerPrediction(
+        '继续写第二章',
+        isCurrent: () => true,
+        dismiss: () => fail('Accepting must not dismiss the prediction'),
+      );
+      await tester.pumpWidget(
+        _wrap(
+          MobileChatComposer(
+            controller: controller,
+            focusNode: focus,
+            isBusy: false,
+            prediction: prediction,
+            onSend: () => fail('must not send'),
+            onStop: () => fail('must not stop'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.text, isEmpty);
+      expect(find.text(prediction.text), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '草稿');
+      await tester.pumpAndSettle();
+      expect(find.text('Use'), findsNothing);
+      expect(prediction.accept(controller), isFalse);
+      expect(controller.text, '草稿');
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use'));
+      await tester.pumpAndSettle();
+      expect(controller.text, prediction.text);
+      expect(controller.selection.extentOffset, prediction.text.length);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(find.text(prediction.text), findsOneWidget);
+      expect(find.text('Use'), findsOneWidget);
+      expect(focus.hasFocus, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  for (final withPrediction in [true, false]) {
+    testWidgets(
+      'first IME composition keeps the field stable (prediction: $withPrediction)',
+      (tester) async {
+        final controller = ChatComposerController();
+        final focus = FocusNode();
+        addTearDown(controller.dispose);
+        addTearDown(focus.dispose);
+        final prediction = ComposerPrediction(
+          '继续写第二章',
+          isCurrent: () => true,
+          dismiss: () => fail('Typing must not dismiss the prediction'),
+        );
+        await tester.pumpWidget(
+          _wrap(
+            MobileChatComposer(
+              controller: controller,
+              focusNode: focus,
+              isBusy: false,
+              prediction: withPrediction ? prediction : null,
+              onSend: () => fail('must not send'),
+              onStop: () => fail('must not stop'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final field = find.byType(TextField);
+        await tester.showKeyboard(field);
+        await tester.pumpAndSettle();
+        final initial = tester.widget<TextField>(field);
+        final rect = tester.getRect(field);
+        const composing = TextEditingValue(
+          text: 'z',
+          selection: TextSelection.collapsed(offset: 1),
+          composing: TextRange(start: 0, end: 1),
+        );
+        tester.testTextInput.updateEditingValue(composing);
+        await tester.pump();
+        expect(tester.widget<TextField>(field), same(initial));
+        expect(tester.getRect(field), rect);
+        expect(focus.hasFocus, isTrue);
+        expect(controller.value, composing);
+        expect(find.text('Use'), findsNothing);
+        expect(find.text(prediction.text), findsNothing);
+        tester.testTextInput.updateEditingValue(TextEditingValue.empty);
+        await tester.pump();
+        expect(
+          find.text('Use'),
+          withPrediction ? findsOneWidget : findsNothing,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
   testWidgets('inline files preserve IME composition and delete as one unit', (
     tester,
   ) async {

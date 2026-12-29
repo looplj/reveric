@@ -43,9 +43,6 @@ class AiServiceConfig {
   final ValueNotifier<AiSessionMode>? sessionModeNotifier;
   final AiAskUserCallback? askUserCallback;
 
-  /// 已裁决的下一步建议挂载回调。为 null 时 SuggestNextAction 不注册也不下发。
-  final SuggestNextActionCallback? suggestNextActionCallback;
-
   final AiThemesCommandCallback? themesCommandCallback;
   final AiSubagentsCommandCallback? subagentsCommandCallback;
   final AiSessionsCommandCallback? sessionsCommandCallback;
@@ -88,7 +85,6 @@ class AiServiceConfig {
     this.subAgentListProvider,
     this.sessionModeNotifier,
     this.askUserCallback,
-    this.suggestNextActionCallback,
 
     this.themesCommandCallback,
     this.subagentsCommandCallback,

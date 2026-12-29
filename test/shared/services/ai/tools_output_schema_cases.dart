@@ -43,7 +43,6 @@ void main() {
       workingOverlayService: overlay,
       sessionId: 'test',
       skillLoader: (_) async => null,
-      suggestNextActionCallback: (_, _) {},
     )..registerAllTools();
   });
   tearDown(() async {

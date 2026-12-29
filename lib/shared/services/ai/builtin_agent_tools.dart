@@ -47,7 +47,6 @@ const builtinDefaultSubAgentDisabledToolNames = {
   'SpawnAgent',
   'ForkAgent',
   'AskUser',
-  'SuggestNextAction',
   'SendAgentMessage',
   'StopAgent',
 };
@@ -65,7 +64,6 @@ const builtinSpecialModeDisabledToolNames = {
   'SpawnAgent',
   'ForkAgent',
   'AskUser',
-  'SuggestNextAction',
   'SendAgentMessage',
   'StopAgent',
   'Codemode',

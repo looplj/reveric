@@ -116,7 +116,7 @@ final class AiChatRuntimeProvider
   }
 }
 
-String _$aiChatRuntimeHash() => r'905a3b3fcd1599d8ffac178b83309e2582efb47d';
+String _$aiChatRuntimeHash() => r'be3b0d9c023cf0700b668494669fb1b4727549f8';
 
 final class AiChatRuntimeFamily extends $Family
     with
@@ -217,7 +217,7 @@ final class AiChatSessionProvider
   }
 }
 
-String _$aiChatSessionHash() => r'd7b828fde01f4e3755fe885214f6230b3b80463d';
+String _$aiChatSessionHash() => r'6164fdd383105c71f9f15ce0fd8688c9e2a6d0f4';
 
 /// AI 聊天会话 Notifier
 

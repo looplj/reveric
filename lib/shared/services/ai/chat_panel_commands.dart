@@ -16,7 +16,6 @@ import '../../logger/app_logger.dart';
 
 import '../../agent/agent.dart';
 import '../../database/app_database.dart' show Novel;
-import '../../heuristic/chat_next_action.dart';
 import '../../models/ai_chat_models.dart';
 import '../../models/ai_session_mode.dart';
 import '../../models/novel_workspace.dart';
@@ -41,7 +40,6 @@ typedef ChatPanelBinding = ({
   ChatHost host,
   ChatComposerStore store,
   ChatPanelWorkspace workspace,
-  ChatNextActionEnvironment nextActions,
 });
 
 abstract interface class ChatPanelCommands {
@@ -329,8 +327,6 @@ final class LocalChatPanelCommands implements ChatPanelCommands {
         userRules: _prompt.userRules,
         novelChatSessionCount: _prompt.novelChatSessionCount,
       ),
-      nextActionEnvironment: panel.nextActions,
-      supportsNextActionSuggestions: true,
     );
   }
 

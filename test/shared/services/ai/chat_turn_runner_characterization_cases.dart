@@ -50,11 +50,10 @@ import 'package:reveric/shared/providers/spawn_agent_run_providers.dart';
 import 'package:reveric/shared/services/ai/agent_message_mapping.dart';
 import 'package:reveric/shared/services/ai/chat_session_controller.dart'
     show deliverSystemRemindToSession, promoteQueuedMessageForSurvivingTurn;
-import 'package:reveric/shared/services/ai/chat_turn_completion_hook.dart';
+import 'package:reveric/shared/services/ai/chat.dart';
+import 'package:reveric/shared/heuristic/chat_next_action.dart';
 import 'package:reveric/shared/services/ai/chat_turn_outcome.dart';
 import 'package:reveric/shared/services/ai/chat_turn_runner.dart';
-import 'package:reveric/shared/services/ai/context_message_matcher.dart'
-    show compactReplayFromMessageId;
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/session_persistence.dart';
@@ -293,6 +292,25 @@ class _SkillContextSkills extends InstalledAgentSkillsNotifier {
   }
 }
 
+class _PredictionClient extends Fake implements AiClient {
+  final result = Completer<List<ChatNextAction>>();
+  final requests = <AgentRequestSnapshot>[];
+
+  @override
+  Future<List<ChatNextAction>> suggestNextActions(
+    AgentRequestSnapshot snapshot, {
+    required String contentKind,
+    required AgentCancellationToken cancellation,
+    required List<AgentHook> hooks,
+  }) {
+    requests.add(snapshot);
+    return result.future;
+  }
+
+  @override
+  void dispose() {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -378,8 +396,10 @@ void main() {
     void Function(Agent agent)? onAgentContextCompacted,
     QueuedChatMessage? Function(String? sessionId)? takeQueuedMessage,
     AiAskUserCallback? askUserHandler,
+    bool allowNextActions = false,
   }) {
     return ChatTurnRunner(
+      allowNextActions: allowNextActions,
       container: container,
       novel: novel ?? testWork(novelId, contentKind),
       databasePath: databasePath,
@@ -527,6 +547,95 @@ void main() {
     final requestId = runtime.startRequest();
     return (sessionId: sessionId, requestId: requestId);
   }
+
+  test(
+    'successful chat completes before its prediction and preserves the transcript',
+    () async {
+      final container = buildTestContainer(
+        overrides: [
+          aiAgentNextActionSuggestionsProvider.overrideWithValue(true),
+        ],
+      );
+      addTearDown(container.dispose);
+      const id = 'prediction';
+      final session = container.listen(aiChatSessionProvider(id), (_, _) {});
+      final runtime = container.listen(aiChatRuntimeProvider(id), (_, _) {});
+      final turn = seedSession(
+        container,
+        sessionId: id,
+        agent: FakeAgent.create(),
+      );
+      final notifier = container.read(aiChatRuntimeProvider(id).notifier);
+      addTearDown(notifier.attachNextActionViewer());
+      final prediction = _PredictionClient();
+      notifier.attachAgentAiService(prediction);
+      final outcome = await buildRunner(container, allowNextActions: true)
+          .runTurn(
+            'hello',
+            requestId: turn.requestId,
+            sessionId: id,
+            userMessageId: session.read().messages.first.id,
+          );
+      notifier.markRequestIdle(turn.requestId, notifyOnComplete: false);
+      expect(outcome.isCompleted, isTrue);
+      expect(
+        prediction.requests.single.messages.last.content,
+        outcome.finalText,
+      );
+      expect(runtime.read().promptPrediction, isNull);
+      final messages = session.read().messages;
+      prediction.result.complete(const [
+        ChatNextAction(
+          id: '1',
+          label: 'Continue',
+          target: PromptActionTarget('Next step'),
+        ),
+        ChatNextAction(
+          id: '2',
+          label: 'Open',
+          target: WorkActionTarget('work'),
+        ),
+      ]);
+      await container.pump();
+      expect(runtime.read().promptPrediction, 'Next step');
+      expect(runtime.read().nextActions, hasLength(2));
+      expect(session.read().messages, orderedEquals(messages));
+      expect(
+        notifier.consumePromptPrediction(turn.requestId, 'Next step'),
+        isTrue,
+      );
+      expect(runtime.read().promptPrediction, isNull);
+    },
+  );
+
+  test('leaving during a turn skips only the prediction', () async {
+    final container = buildTestContainer(
+      overrides: [aiAgentNextActionSuggestionsProvider.overrideWithValue(true)],
+    );
+    addTearDown(container.dispose);
+    const id = 'left';
+    final session = container.listen(aiChatSessionProvider(id), (_, _) {});
+    final turn = seedSession(
+      container,
+      sessionId: id,
+      agent: FakeAgent.create(),
+    );
+    final notifier = container.read(aiChatRuntimeProvider(id).notifier);
+    final leave = notifier.attachNextActionViewer();
+    final prediction = _PredictionClient();
+    notifier.attachAgentAiService(prediction);
+    final pending = buildRunner(container, allowNextActions: true).runTurn(
+      'hello',
+      requestId: turn.requestId,
+      sessionId: id,
+      userMessageId: session.read().messages.first.id,
+    );
+    leave();
+    final outcome = await pending;
+    notifier.markRequestIdle(turn.requestId, notifyOnComplete: false);
+    expect(outcome.isCompleted, isTrue);
+    expect(prediction.requests, isEmpty);
+  });
 
   test(
     'cancelled Codemode drains original write without ending a newer request',
@@ -913,165 +1022,6 @@ void main() {
           .pending
           .singleWhere((notice) => notice.run.runId == run.runId);
     }
-
-    test(
-      'SuggestNextAction persists the tool pair without Todo follow-up and compacts it on the next user turn',
-      () async {
-        // The chat host keeps the session alive across asynchronous tool dispatch.
-        final lease = container.listen(
-          aiChatSessionProvider('parent'),
-          (_, _) {},
-        );
-        addTearDown(lease.close);
-        final requestId = runtime.startRequest();
-        const answer = '提示词已核对，请选择下一步。';
-        final client = FakeProviderClient(
-          responses: const [
-            FakeProviderClientResponse.toolCalls(
-              [
-                ToolCall(
-                  callId: 'suggest',
-                  toolName: suggestNextActionToolName,
-                  arguments: {
-                    'suggestions': [
-                      {'kind': 'prompt', 'label': '开始生成', 'prompt': '生成第一段'},
-                    ],
-                  },
-                ),
-              ],
-              text: answer,
-              usage: AiUsage(inputTokens: 1000),
-            ),
-            FakeProviderClientResponse.text('开始生成'),
-          ],
-        );
-        final manager = AiToolManager(
-          null,
-          askUserCallback: (_) => throw StateError('Unexpected question'),
-          suggestNextActionCallback: (callId, suggestions) =>
-              session.addSuggestNextActionBlock(
-                AiSuggestNextActionBlock(
-                  id: 'suggest_$callId',
-                  callId: callId,
-                  suggestions: suggestions,
-                ),
-              ),
-        )..registerAllTools();
-        var checkedTodos = false;
-        final openTodos = [createTodo(content: 'Finish production')];
-        final context = SmartAgentContextManager(compactThreshold: 500)
-          ..summarizer =
-              ({required messages, previousSummary, cancellationToken}) async =>
-                  '已核对提示词';
-        final agent = FakeAgent.create(
-          client: client,
-          toolManager: manager,
-          contextManager: context,
-          hooks: [
-            const ChatTurnCompletionHook(),
-            TodoContinuationHook(
-              loadTodos: () {
-                checkedTodos = true;
-                return openTodos;
-              },
-            ),
-          ],
-        );
-        runtime.agent = agent;
-        final outcome =
-            await buildRunner(
-              container,
-              novelId: 'novel',
-              databasePath: path,
-            ).runTurn(
-              'New discussion',
-              requestId: requestId,
-              sessionId: 'parent',
-              userMessageId: 'current',
-            );
-        expect(outcome.isCompleted, isTrue);
-        expect(outcome.finalText, answer);
-        expect(client.streamCallCount, 1);
-        expect(checkedTodos, isFalse);
-        final saved = await fixture.persistence.loadSessionMessages(
-          sessionId: 'parent',
-          novelDatabase: fixture.novelDb,
-        );
-        final reply = saved.messages.singleWhere(
-          (m) => m.role == AiMessageRole.assistant,
-        );
-        expect(reply.effectiveText, answer);
-        expect(
-          reply.blocks.whereType<AiSuggestNextActionBlock>().single.callId,
-          'suggest',
-        );
-        expect(
-          reply.blocks.whereType<AiToolCallBlock>().single.status,
-          AiToolCallStatus.success,
-        );
-        final replay = await restoreAgentMessages(saved.messages);
-        for (final history in [agent.conversation, replay]) {
-          final blocks = history.expand((m) => m.blocks);
-          expect(blocks.whereType<ToolCallBlock>().single.callId, 'suggest');
-          expect(
-            blocks.whereType<ToolResultBlock>().single.toolCallId,
-            'suggest',
-          );
-          expect(
-            history.any(
-              (m) =>
-                  m.content.contains('incomplete_continue') ||
-                  m.content.contains('todo_continuation'),
-            ),
-            isFalse,
-          );
-        }
-        runtime.markRequestIdle(requestId, notifyOnComplete: false);
-
-        openTodos.clear();
-        session.addUserMessage('生成第一段', id: 'next');
-        final nextId = runtime.startRequest();
-        final next =
-            await buildRunner(
-              container,
-              novelId: 'novel',
-              databasePath: path,
-            ).runTurn(
-              '生成第一段',
-              requestId: nextId,
-              sessionId: 'parent',
-              userMessageId: 'next',
-            );
-        runtime.markRequestIdle(nextId, notifyOnComplete: false);
-        expect(next.isCompleted, isTrue);
-        expect(context.compactionCount, 1);
-        final sent = client.capturedStreamRequests.last.messages;
-        expect(
-          sent
-              .where(
-                (m) =>
-                    m.role != AgentMessageRole.system &&
-                    m.type != AgentMessageType.compact_summary,
-              )
-              .map((m) => m.id),
-          ['next'],
-        );
-        final compacted = await fixture.persistence.loadSessionMessages(
-          sessionId: 'parent',
-          novelDatabase: fixture.novelDb,
-        );
-        final summary = compacted.messages.singleWhere(
-          (m) => m.type == AiMessageType.compact_summary,
-        );
-        expect(compactReplayFromMessageId(summary.metadata), 'next');
-        final cold = await restoreAgentMessages(
-          restorePersistedChatContext(compacted.messages).retainedMessages,
-        );
-        for (final history in [agent.conversation, cold]) {
-          expect(history.map((m) => m.content), ['生成第一段', '开始生成']);
-        }
-      },
-    );
 
     const queued = QueuedChatMessage(
       inputId: 'next-user',

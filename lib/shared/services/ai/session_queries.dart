@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/tool_approval.dart';
+import '../../heuristic/chat_next_action.dart';
 import '../../models/ask_user_models.dart';
 import '../../models/tool_permission.dart';
 import '../../models/todo.dart';
@@ -89,6 +90,34 @@ typedef SessionQuestion = ({
   DateTime startedAt,
 });
 
+/// 同一轮的提示和按钮共享一次生成。采纳或忽略只影响当前设备，不投影到其他设备。
+final class SessionNextActions {
+  const SessionNextActions({
+    required this.requestId,
+    this.prompt,
+    this.buttons = const [],
+  });
+
+  final int requestId;
+  final String? prompt;
+  final List<ChatNextAction> buttons;
+
+  static SessionNextActions? fromRuntime(AiChatRuntimeState state) {
+    if (state.nextActions.isEmpty) {
+      return null;
+    }
+    final inline = state.inlineAction;
+    final target = inline?.target;
+    return SessionNextActions(
+      requestId: state.requestSequence,
+      prompt: target is PromptActionTarget ? target.prompt : null,
+      buttons: List.unmodifiable(
+        state.nextActions.where((action) => action != inline),
+      ),
+    );
+  }
+}
+
 final class SessionRuntimeSnapshot {
   const SessionRuntimeSnapshot({
     required this.phase,
@@ -97,6 +126,7 @@ final class SessionRuntimeSnapshot {
     this.questions = const [],
     this.operations = const [],
     this.todos = const [],
+    this.nextActions,
     this.isPreparingQueuedMessage = false,
     this.isSessionMutationInFlight = false,
     this.activeToolExecutions = 0,
@@ -108,6 +138,7 @@ final class SessionRuntimeSnapshot {
   final List<SessionQuestion> questions;
   final List<SessionOperation> operations;
   final List<Todo> todos;
+  final SessionNextActions? nextActions;
   final bool isPreparingQueuedMessage;
   final bool isSessionMutationInFlight;
   final int activeToolExecutions;
@@ -170,6 +201,7 @@ final class LocalSessionQueries implements SessionQueries {
           activeToolExecutions: state.activeToolExecutions,
           operations: operations,
           todos: currentTodos,
+          nextActions: SessionNextActions.fromRuntime(state),
           approvals: List.unmodifiable([
             for (final request in broker.pendingFor(id))
               SessionApproval.fromRequest(target, request),
@@ -215,9 +247,13 @@ final class LocalSessionQueries implements SessionQueries {
       ),
       fireImmediately: true,
     );
+    final detachViewer = _container
+        .read(aiChatRuntimeProvider(id).notifier)
+        .attachNextActionViewer();
     try {
       yield* updates.stream;
     } finally {
+      detachViewer();
       todoListener.close();
       listener.close();
       await approvals.cancel();

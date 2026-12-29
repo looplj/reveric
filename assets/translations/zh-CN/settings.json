@@ -208,7 +208,7 @@
   "settings.ai_agent_soul": "人格",
   "settings.ai_agent_soul_description": "定义 AI 助手长期遵循的价值观、边界、判断方式和语气。",
   "settings.ai_agent_next_action_suggestions": "下一步建议",
-  "settings.ai_agent_next_action_suggestions_description": "让 AI 在轮次结束时推荐下一步动作。",
+  "settings.ai_agent_next_action_suggestions_description": "回复结束后，在输入框及上方按钮展示建议。每轮会按当前模型和思考设置额外请求一次，可能产生费用。",
   "settings.ai_agent_avatar": "头像",
   "settings.ai_agent_avatar_description": "设置 AI 助手在聊天中显示的自定义头像。",
   "settings.ai_agent_avatar_change": "更换",

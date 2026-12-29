@@ -208,7 +208,7 @@
   "settings.ai_agent_soul": "Soul",
   "settings.ai_agent_soul_description": "Defines the assistant's long-term values, boundaries, judgment style, and tone.",
   "settings.ai_agent_next_action_suggestions": "Next-step suggestions",
-  "settings.ai_agent_next_action_suggestions_description": "Let the assistant suggest what to do next when a turn wraps up.",
+  "settings.ai_agent_next_action_suggestions_description": "Show suggestions in and above the empty composer. Each turn uses one extra request with the current model and thinking settings. Charges may apply.",
   "settings.ai_agent_avatar": "Avatar",
   "settings.ai_agent_avatar_description": "Set a custom avatar for the AI assistant displayed in chat.",
   "settings.ai_agent_avatar_change": "Change",

@@ -100,6 +100,7 @@ import 'workspace_editor_page.dart';
 import '../../shared/widgets/ai/chat/chat_message_parts.dart';
 import '../../shared/widgets/ai/chat/attachment_input.dart';
 import '../../shared/widgets/ai/chat/composer_controller.dart';
+import '../../shared/widgets/ai/chat/prompt_prediction.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/ai/chat/composer_notice.dart';
 import '../../shared/utils/random_id.dart';
@@ -757,10 +758,13 @@ class _MobileNovelChatBody extends HookConsumerWidget {
     }, [entries]);
 
     // ── 下一步建议 ──────────────────────────────────────────────────────
-    // 建议来自模型的 SuggestNextAction 调用；模型没挂就什么都不显示。
-    final suggestionsEnabled = ref.watch(aiAgentNextActionSuggestionsProvider);
+    final suggestionsEnabled = isRemote
+        ? access.online && sessionReady && !sessionFailed
+        : ref.watch(aiAgentNextActionSuggestionsProvider);
+    final remotePrediction = isRemote
+        ? ComposerPrediction.watchRemote(ref, target)
+        : null;
     final nextActionEnv = ChatNextActionEnvironment(
-      suggestionsEnabled: suggestionsEnabled,
       hasCover: novel.coverAssetId != null,
       metadataReady:
           novel.title.trim().isNotEmpty && novel.description.trim().isNotEmpty,
@@ -906,6 +910,11 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       if (context.mounted &&
           activeSessionIdRef.value == sessionId &&
           selection != null) {
+        if (!isRemote) {
+          ref
+              .read(aiChatRuntimeProvider(sessionId).notifier)
+              .clearNextActions();
+        }
         pendingModelSelection.value = selection;
       }
     }
@@ -914,7 +923,6 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       final submittedText = composerController.text;
       return (
         workspace: novelContext.panelWorkspace(embedded: embedded),
-        nextActions: nextActionEnv,
         store: composerStore,
         host: ChatHost(
           encodeComposerBlocks: composerController.encodeBlocks,
@@ -1372,6 +1380,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
     final composerArea = <Widget>[
       // 输入条正上方。无建议时 NextActionBar 自己返回 SizedBox.shrink()。
       SessionNextActionBar(
+        nextActions: runtime?.nextActions,
         session: sessionView,
         showFeatureActions: canEdit,
         enabled: suggestionsEnabled,
@@ -1459,6 +1468,16 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           compact: compact,
           isBusy: isBusy,
           singleAction: isRemote,
+          prediction:
+              suggestionsEnabled &&
+                  attachedReferences.value.isEmpty &&
+                  pendingModelSelection.value == null &&
+                  runtime.questions.isEmpty &&
+                  runtime.approvals.isEmpty
+              ? (isRemote
+                    ? remotePrediction
+                    : ComposerPrediction.watch(ref, sessionId))
+              : null,
           sendBlocked:
               waitingForReceipt.value ||
               !access.online ||

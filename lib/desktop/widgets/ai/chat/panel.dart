@@ -393,6 +393,9 @@ class AiChatPanel extends HookConsumerWidget {
     void choose(AiModelOption option, [String? effort]) {
       s.composerNotice.value = null;
       final selection = models.choice(option, effort: effort);
+      ref
+          .read(aiChatRuntimeProvider(runtimeSessionId).notifier)
+          .clearNextActions();
       s.pendingModelSelection.value =
           selection.hasSameModelAs(sessionState) &&
               selection.reasoningEffort == sessionState.reasoningEffort
@@ -1215,11 +1218,8 @@ class AiChatPanel extends HookConsumerWidget {
       _ => LocaleKeys.aiChatOnboardingMessage,
     };
     // ── 下一步建议 ──────────────────────────────────────────────────────
-    // 建议来自模型的 SuggestNextAction 调用；模型没挂就什么都不显示，
-    // 不做本地兜底（空态目录除外，那是零调用时的引导）。
     final suggestionsEnabled = ref.watch(aiAgentNextActionSuggestionsProvider);
     final nextActionEnv = ChatNextActionEnvironment(
-      suggestionsEnabled: suggestionsEnabled,
       hasCover: novel.coverAssetId != null,
       metadataReady:
           novel.title.trim().isNotEmpty && novel.description.trim().isNotEmpty,
@@ -1467,6 +1467,7 @@ class AiChatPanel extends HookConsumerWidget {
                 // composer 正上方。无建议时 NextActionBar 自己返回
                 // SizedBox.shrink()，这里不留占位。
                 SessionNextActionBar(
+                  nextActions: runtimeState?.nextActions,
                   session: aiChatSessionProvider(activeSessionId),
                   enabled: suggestionsEnabled && _supportsNextActionSuggestions,
                   showFeatureActions: onOpenFeature != null,
@@ -1518,6 +1519,7 @@ class AiChatPanel extends HookConsumerWidget {
                     availableSubAgents: availableSubAgents,
                     promptBuilder: promptBuilder,
                     databasePath: databasePath,
+                    sessionId: runtimeSessionId,
                     composerHint: composerHint,
 
                     onRequestNewSession: requestNewSession,

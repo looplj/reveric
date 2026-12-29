@@ -37,7 +37,6 @@ import '../../models/content_kind.dart';
 import '../../models/novel_workspace.dart';
 import '../../models/queued_chat_message.dart';
 import '../../models/subagent.dart';
-import '../../heuristic/chat_next_action.dart';
 import '../../providers/ai_providers.dart';
 import '../../providers/canvas_providers.dart';
 import '../../providers/maps_providers.dart';
@@ -517,8 +516,6 @@ class ChatSessionController {
     required this.availableSubAgents,
     required this.aiPromptService,
     required AiSessionContext promptContext,
-    this.nextActionEnvironment = const ChatNextActionEnvironment(),
-    this.supportsNextActionSuggestions = false,
   }) : promptContext = promptContext
            .copyWith(databasePath: scope.databasePath)
            .withWork(scope.novel);
@@ -606,10 +603,6 @@ class ChatSessionController {
       return null;
     }
   }
-
-  /// 下一步建议开关与宿主能力，由 UI 宿主解析后注入 [ChatTurnRunner]。
-  final ChatNextActionEnvironment nextActionEnvironment;
-  final bool supportsNextActionSuggestions;
 
   /// 发送一条消息（含 in-flight 排队、临时→持久会话迁移、模型兜底、references/handoff
   /// 拼装、slash）。行为与原桌面 `_handleSendMessageWithReferences` 一致。
@@ -1956,10 +1949,6 @@ class ChatSessionController {
       availableSubAgents: availableSubAgents,
       aiPromptService: aiPromptService,
       promptContext: promptContext,
-
-      // UI 已卸载：建议没有落点，工具不下发。
-      nextActionEnvironment: nextActionEnvironment,
-      supportsNextActionSuggestions: false,
     ).send(
       message.text,
       sessionIdOverride: sessionId,
@@ -2575,8 +2564,8 @@ class ChatSessionController {
       onAgentContextCompacted: host.onContextCompacted,
       onAgentContextSettled: host.onContextSettled,
 
-      nextActionEnvironment: nextActionEnvironment,
-      supportsNextActionSuggestions: supportsNextActionSuggestions,
+      // 远程提交也来自聊天面板。旁路只在执行端按其设置启动。
+      allowNextActions: true,
     );
   }
 }

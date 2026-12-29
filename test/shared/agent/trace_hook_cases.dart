@@ -327,8 +327,6 @@ void main() {
       },
       onToolStarted: (_, _, _, _, _) => started++,
       askUserCallback: (_) async => throw StateError('Cancelled AskUser ran'),
-      suggestNextActionCallback: (_, _) =>
-          throw StateError('Cancelled SuggestNextAction ran'),
     )..registerAllTools();
     addTearDown(manager.dispose);
     final agent = FakeAgent.create(
@@ -343,11 +341,6 @@ void main() {
             arguments: {'path': 'chapters/missing/title', 'value': 'new'},
           ),
           ToolCall(callId: 'ask', toolName: 'AskUser', arguments: {}),
-          ToolCall(
-            callId: 'suggest',
-            toolName: 'SuggestNextAction',
-            arguments: {},
-          ),
         ]),
         FakeProviderClientResponse.text('Stopped.'),
       ],
@@ -355,10 +348,10 @@ void main() {
     // Reproduce the request cancellation gate without also cancelling Agent,
     // which would overwrite the tool result and hide the incorrect error code.
     final events = await agent.process('task').toList();
-    expect(gateChecks, 4);
+    expect(gateChecks, 3);
     expect(started, 0);
     expect(await db.select(db.workingChanges).get(), isEmpty);
-    expect(events.whereType<AgentToolSkipped>(), hasLength(4));
+    expect(events.whereType<AgentToolSkipped>(), hasLength(3));
     final rows = await fixture.database
         .select(fixture.database.anonymousOutboxEvents)
         .get();
@@ -366,7 +359,7 @@ void main() {
     final results = agent.contextManager.messages
         .expand((message) => message.blocks)
         .whereType<ToolResultBlock>();
-    expect(results, hasLength(4));
+    expect(results, hasLength(3));
     for (final result in results) {
       final payload =
           jsonDecode((result.content.single as TextBlock).text) as Map;

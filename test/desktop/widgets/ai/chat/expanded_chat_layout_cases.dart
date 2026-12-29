@@ -1,6 +1,7 @@
 // 职责: 验证展开聊天右侧栏响应式隐藏/缩放、ChatSidePanel 高度分配及 ChatHeader 收起按钮与窗口标题栏避让。
 // 关联文件:
 //   lib/desktop/widgets/ai/chat/expanded_chat_area.dart
+//   lib/desktop/widgets/ai/chat/composer.dart
 //   lib/desktop/widgets/ai/chat/chat_side_panel.dart
 //   lib/desktop/widgets/ai/chat/header.dart
 //   lib/desktop/widgets/desktop_window_frame.dart
@@ -17,6 +18,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/desktop/widgets/ai/chat/chat_side_panel.dart';
 import 'package:reveric/desktop/widgets/ai/chat/expanded_chat_area.dart';
+import 'package:reveric/desktop/widgets/ai/chat/composer.dart';
+import 'package:reveric/desktop/widgets/ai/chat/state.dart';
+import 'package:reveric/shared/heuristic/chat_next_action.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/ai/chat_prompt_builder.dart';
+import 'package:reveric/shared/services/ai/session_queries.dart';
 import 'package:reveric/desktop/widgets/ai/chat/header.dart';
 import 'package:reveric/desktop/widgets/desktop_window_frame.dart';
 import 'package:reveric/shared/database/novel_content_database.dart'
@@ -26,7 +33,7 @@ import '../../../../helpers/todo_fixture.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/todo.dart';
 import 'package:reveric/shared/providers/ai_providers.dart'
-    show AiChatSessionState;
+    show AiChatSessionState, aiChatRuntimeProvider;
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/todo_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -51,6 +58,145 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(windowManagerChannel, null);
   });
+
+  testWidgets(
+    'composer restores the same prediction on clear until Escape',
+    (tester) async {
+      const prompt = '继续写第二章';
+      const sessionId = 'test-prediction';
+      var samples = 0;
+      await tester.pumpWidget(
+        _wrapApp(
+          overrides: [
+            aiAgentNextActionSuggestionsProvider.overrideWithValue(true),
+          ],
+          child: HookConsumer(
+            builder: (context, ref, _) {
+              final state = useAiChatPanelState(
+                ref: ref,
+                work: localWorkRef('work'),
+                activeSessionId: sessionId,
+              );
+              return SizedBox(
+                width: 360,
+                child: ChatComposer(
+                  sessionId: sessionId,
+                  state: state,
+                  isConfigured: true,
+                  displayedModel: null,
+                  runtimeState: const SessionRuntimeSnapshot(
+                    phase: SessionPhase.idle,
+                  ),
+                  availableModels: const [],
+                  availableSubAgents: const [],
+                  promptBuilder: ChatPromptBuilder(),
+                  onSendMessage: (_) => fail('must not send'),
+                  onCancelRequest: () {},
+                  onSelectModel: (_) {},
+                  onRemoveReference: (_) {},
+                  onClearHandoff: () {},
+                  onSendQueuedMessageNow: () {},
+                  onClearQueuedMessage: () {},
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      final controller = tester.widget<TextField>(field).controller!;
+      final container = ProviderScope.containerOf(
+        tester.element(field),
+        listen: false,
+      );
+      final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
+      addTearDown(runtime.attachNextActionViewer());
+      final requestId = runtime.startRequest();
+      await runtime.suggestNextActions(requestId, (_) async {
+        samples++;
+        return const [
+          ChatNextAction(
+            id: 'one',
+            label: '续写',
+            target: PromptActionTarget(prompt),
+          ),
+        ];
+      });
+      runtime.markRequestIdle(requestId, notifyOnComplete: false);
+      await tester.pumpAndSettle();
+      final key = find.text('⇥ Tab');
+      expect(
+        tester.getRect(key).left,
+        greaterThan(tester.getRect(find.text(prompt)).right),
+      );
+      await tester.showKeyboard(field);
+      await tester.pumpAndSettle();
+      final initial = tester.widget<TextField>(field);
+      const composing = TextEditingValue(
+        text: 'c',
+        selection: TextSelection.collapsed(offset: 1),
+        composing: TextRange(start: 0, end: 1),
+      );
+      tester.testTextInput.updateEditingValue(composing);
+      await tester.pump();
+      expect(tester.widget<TextField>(field), same(initial));
+      expect(controller.value, composing);
+      expect(key, findsNothing);
+      expect(find.text(prompt), findsNothing);
+      await tester.enterText(field, '草稿');
+      await tester.pumpAndSettle();
+      expect(key, findsNothing);
+      expect(find.text(prompt), findsNothing);
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      expect(key, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(controller.text, prompt);
+      expect(key, findsNothing);
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      await tester.tap(key);
+      await tester.pumpAndSettle();
+      expect(controller.text, prompt);
+      expect(controller.selection.extentOffset, prompt.length);
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key, findsNothing);
+      expect(controller.text, isEmpty);
+      expect(samples, 1);
+
+      const longPrompt = '沿用上一章的视角，接着写第二章，从主角刚刚推开门的那一刻开始，不要提前揭露门后的人是谁。';
+      final next = runtime.startRequest();
+      await runtime.suggestNextActions(
+        next,
+        (_) async => const [
+          ChatNextAction(
+            id: 'two',
+            label: '续写',
+            target: PromptActionTarget(longPrompt),
+          ),
+        ],
+      );
+      runtime.markRequestIdle(next, notifyOnComplete: false);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(key).right, lessThan(tester.getRect(field).right));
+      expect(
+        tester.widget<Text>(find.text(longPrompt)).overflow,
+        TextOverflow.ellipsis,
+      );
+      await tester.tap(key);
+      await tester.pumpAndSettle();
+      expect(controller.text, longPrompt);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
   group('resolveExpandedChatSidePanelWidth', () {
     test('returns null when there is no todo or pending change content', () {

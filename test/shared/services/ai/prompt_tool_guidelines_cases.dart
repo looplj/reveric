@@ -253,7 +253,7 @@ void main() {
         expect(subAgent, isNot(contains('AskUser')), reason: kind);
         expect(subAgent, isNot(contains('SuggestNextAction')), reason: kind);
         expect(parent, contains('AskUser'), reason: kind);
-        expect(parent, contains('SuggestNextAction'), reason: kind);
+        expect(parent, isNot(contains('SuggestNextAction')), reason: kind);
         expect(parent, isNot(contains('交回主对话')), reason: kind);
         expect(
           subAgent.split('# 操作准则').first,

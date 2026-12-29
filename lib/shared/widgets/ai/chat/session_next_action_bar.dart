@@ -10,6 +10,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../heuristic/chat_next_action.dart';
 import '../../../providers/ai_providers.dart';
+import '../../../services/ai/session_queries.dart';
 import 'next_action_bar.dart';
 
 class SessionNextActionBar extends ConsumerWidget {
@@ -19,9 +20,11 @@ class SessionNextActionBar extends ConsumerWidget {
     required this.enabled,
     required this.onPick,
     this.showFeatureActions = true,
+    this.nextActions,
   });
 
   final ProviderListenable<AiChatSessionState?> session;
+  final SessionNextActions? nextActions;
   final bool enabled;
   final bool showFeatureActions;
   final ValueChanged<ChatNextAction> onPick;
@@ -31,6 +34,16 @@ class SessionNextActionBar extends ConsumerWidget {
     if (!enabled) {
       return const SizedBox.shrink();
     }
+    if (nextActions case final actions?) {
+      return NextActionBar(
+        actions: [
+          for (final action in actions.buttons)
+            if (showFeatureActions || !action.isFeatureTarget) action,
+        ],
+        onPick: onPick,
+      );
+    }
+    // 旧会话仍可显示已保存的建议块。
     final selection = ref.watch(
       session.select(
         (session) => (

@@ -12,6 +12,7 @@
 //   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+//   .agents/rules/text-input-ime.md
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
@@ -21,6 +22,8 @@ import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/ai/chat/attachment_input.dart';
+import '../../shared/components/reveric_button.dart';
+import '../../shared/widgets/ai/chat/prompt_prediction.dart';
 
 /// 底部输入条：统一圆角卡片 — 顶部左侧模型选择 pill、中部多行输入框、
 /// 底部一行（左 附加、右 发送/停止）。
@@ -41,6 +44,7 @@ class MobileChatComposer extends HookWidget {
     this.onAttach,
     this.onAttachFile,
     this.hint,
+    this.prediction,
   });
 
   final TextEditingController controller;
@@ -75,32 +79,79 @@ class MobileChatComposer extends HookWidget {
 
   /// 覆盖默认占位文字，例如远程连接断开时说明暂时不能发送。
   final String? hint;
+  final ComposerPrediction? prediction;
 
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final composerHint = useChatComposerHint(context);
+    final offered =
+        hint == null &&
+            !isBusy &&
+            !sendBlocked &&
+            !queueOccupied &&
+            !hasPendingHandoff
+        ? prediction
+        : null;
 
     final input = ChatAttachmentInput(
       controller: controller,
       focusNode: focusNode,
-      child: TextField(
-        contextMenuBuilder: chatAttachmentContextMenu,
-        controller: controller,
-        focusNode: focusNode,
-        minLines: 1,
-        maxLines: compact ? 3 : 5,
-        keyboardType: TextInputType.multiline,
-        textInputAction: TextInputAction.newline,
-        style: typo.body.copyWith(color: colors.textPrimary),
-        cursorColor: colors.accent,
-        decoration: InputDecoration(
-          isDense: true,
-          border: InputBorder.none,
-          hintText: hint ?? composerHint,
-          hintStyle: typo.body.copyWith(color: colors.textMuted),
-        ),
+      child: Stack(
+        alignment: AlignmentDirectional.centerStart,
+        children: [
+          TextField(
+            contextMenuBuilder: chatAttachmentContextMenu,
+            controller: controller,
+            focusNode: focusNode,
+            minLines: 1,
+            maxLines: compact ? 3 : 5,
+            keyboardType: TextInputType.multiline,
+            textInputAction: TextInputAction.newline,
+            style: typo.body.copyWith(color: colors.textPrimary),
+            cursorColor: colors.accent,
+            decoration: InputDecoration(
+              isDense: true,
+              border: InputBorder.none,
+              hintText: offered == null ? hint ?? composerHint : null,
+              hintStyle: typo.body.copyWith(color: colors.textMuted),
+            ),
+          ),
+          if (offered != null)
+            ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: RevericSizes.touchTargetSize,
+              ),
+              child: ComposerPredictionOverlay(
+                controller: controller,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: IgnorePointer(
+                        child: Text(
+                          offered.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: typo.body.copyWith(color: colors.textMuted),
+                        ),
+                      ),
+                    ),
+                    TextFieldTapRegion(
+                      child: RevericButton.text(
+                        label: context.t(LocaleKeys.aiAcceptPrediction),
+                        onPressed: () {
+                          if (offered.accept(controller)) {
+                            focusNode.requestFocus();
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
     final attachments = <Widget>[

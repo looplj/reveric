@@ -61,7 +61,6 @@ void main() {
         workingOverlayService: overlay,
         skillLoader: (_) async => null,
         skillNamesProvider: () => const <String>[],
-        suggestNextActionCallback: (_, _) {},
       )..registerAllTools();
       final promptService = AiPromptService.fromInitializedTemplates();
 

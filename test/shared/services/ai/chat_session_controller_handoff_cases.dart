@@ -24,6 +24,9 @@ import 'package:reveric/shared/services/remote_access/client.dart';
 import 'package:reveric/shared/services/remote_access/host.dart';
 import 'package:reveric/shared/services/remote_access/pairing.dart';
 import 'package:reveric/shared/services/remote_access/routes.dart';
+import 'package:reveric/shared/services/remote_access/session_codec.dart'
+    show encodeRuntime, decodeRuntime;
+import 'package:reveric/shared/heuristic/chat_next_action.dart';
 import 'package:reveric/shared/services/remote_access/rpc.dart';
 import 'package:reveric/shared/services/remote_access/subscriptions.dart';
 import 'package:reveric/shared/providers/session_access.dart';
@@ -32,7 +35,6 @@ import 'package:reveric/shared/providers/todo_providers.dart';
 import 'package:reveric/shared/services/ai/chat_attachments.dart';
 import 'package:reveric/shared/services/ai/chat_panel_commands.dart'
     show ChatPanelBinding;
-import 'package:reveric/shared/heuristic/chat_next_action.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/session_queries.dart';
 import 'package:reveric/shared/services/ai/session_commands.dart'
@@ -331,6 +333,9 @@ void main() {
     'paired phone sends once, sees the live turn and controls the desktop queue',
     () async {
       await PromptTemplateService.loadAll();
+      await container
+          .read(appSettingsProvider.notifier)
+          .setAiAgentNextActionSuggestions(false);
       final release = Completer<void>();
       final body = Completer<String>();
       var calls = 0;
@@ -442,6 +447,166 @@ void main() {
                   );
                 } finally {
                   await transcript.cancel();
+                }
+              }),
+              mock,
+            )
+            .timeout(const Duration(seconds: 30));
+      } finally {
+        if (!release.isCompleted) {
+          release.complete();
+        }
+      }
+    },
+  );
+
+  test('older runtime frames without suggestions still decode', () {
+    final frame = encodeRuntime(
+      const SessionRuntimeSnapshot(phase: SessionPhase.idle),
+    );
+    expect(frame.containsKey('nextActions'), isFalse);
+    expect(decodeRuntime(target, frame).nextActions, isNull);
+  });
+
+  test(
+    'paired phone receives one host-generated set of actions and consumes locally',
+    () async {
+      await PromptTemplateService.loadAll();
+      await container.read(appSettingsProvider.future);
+      expect(container.read(aiAgentNextActionSuggestionsProvider), isTrue);
+      final release = Completer<void>();
+      final bodies = <String>[];
+      http.Client mock() => MockClient((request) async {
+        if (!request.url.path.endsWith('/responses')) {
+          return http.Response('{"data":[]}', 200);
+        }
+        bodies.add(request.body);
+        final index = bodies.length;
+        await release.future;
+        final text = index == 1
+            ? 'Desktop reply'
+            : jsonEncode({
+                'suggestions': [
+                  {'kind': 'work', 'label': 'Open', 'work_id': 'other'},
+                  {
+                    'kind': 'prompt',
+                    'label': 'Continue',
+                    'prompt': 'Next chapter',
+                  },
+                  {
+                    'kind': 'prompt',
+                    'label': 'Review',
+                    'prompt': 'Check dates',
+                  },
+                ],
+              });
+        return http.Response(
+          'event: response.output_text.delta\n'
+          'data: {"type":"response.output_text.delta","sequence_number":1,'
+          '"item_id":"message_$index","output_index":0,"content_index":0,"delta":${jsonEncode(text)}}\n\n'
+          'event: response.completed\n'
+          'data: {"type":"response.completed","sequence_number":2,'
+          '"response":{"id":"response_$index","object":"response","status":"completed","output":[]}}\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      });
+      try {
+        await http
+            .runWithClient(
+              () => _withPhone(container, (phone) async {
+                final models = await watchValue(
+                  phone,
+                  sessionModelsProvider(remoteWork.source),
+                ).firstWhere((m) => m.options.isNotEmpty);
+                final input = await SessionInput.freeze(
+                  originId: 'phone',
+                  draft: ChatDraft('Phone question', {}),
+                  model: models.defaultSelection,
+                  handoff: store.pendingHandoff,
+                );
+                final commands = phone.read(
+                  sessionCommandsProvider(remoteWork),
+                );
+                final started =
+                    await commands.submit((
+                          work: remoteWork,
+                          sessionId: signal,
+                        ), input)
+                        as SubmitStarted;
+                final current = (
+                  work: remoteWork,
+                  sessionId: started.sessionId,
+                );
+                final remote = sessionRuntimeProvider(current);
+                final prompt = remotePromptProvider(current);
+                final subscription = phone.listen(prompt, (_, _) {});
+                final host = aiChatRuntimeProvider(started.sessionId);
+                try {
+                  expect(
+                    (await phone.read(remote.future)).phase,
+                    SessionPhase.running,
+                  );
+                  release.complete();
+                  final snapshot = await watchProvider(
+                    phone,
+                    remote,
+                  ).firstWhere((s) => s.nextActions != null && !s.isEditing);
+                  final actions = snapshot.nextActions!;
+                  expect(actions.prompt, 'Next chapter');
+                  expect(actions.buttons.map((a) => a.label), [
+                    'Open',
+                    'Review',
+                  ]);
+                  expect(
+                    (actions.buttons.first.target as WorkActionTarget).workId,
+                    'other',
+                  );
+                  expect(
+                    (actions.buttons.last.target as PromptActionTarget).prompt,
+                    'Check dates',
+                  );
+                  expect(bodies, hasLength(2));
+                  expect(bodies.last, contains('Desktop reply'));
+                  expect(bodies.last, contains('下一步建议'));
+                  final offered = subscription.read()!;
+                  expect(phone.read(prompt.notifier).consume(offered), isTrue);
+                  expect(subscription.read(), isNull);
+                  expect(container.read(host).promptPrediction, 'Next chapter');
+                  final runtime = container.read(host.notifier);
+                  expect(
+                    runtime.consumePromptPrediction(
+                      actions.requestId,
+                      'Next chapter',
+                    ),
+                    isTrue,
+                  );
+                  await container
+                      .read(sessionTodosProvider(started.sessionId).notifier)
+                      .saveTodos([createTodo(content: 'Review')]);
+                  final refreshed = await watchProvider(
+                    phone,
+                    remote,
+                  ).firstWhere((s) => s.todos.isNotEmpty);
+                  expect(refreshed.nextActions?.prompt, 'Next chapter');
+                  expect(subscription.read(), isNull);
+                  final next = runtime.startRequest();
+                  try {
+                    final busy = await watchProvider(
+                      phone,
+                      remote,
+                    ).firstWhere((s) => s.isRequestInFlight);
+                    expect(busy.nextActions, isNull);
+                    expect(
+                      phone.read(prompt.notifier).consume(offered),
+                      isFalse,
+                    );
+                  } finally {
+                    runtime.markRequestIdle(next, notifyOnComplete: false);
+                  }
+                  expect(phone.read(host.exists), isFalse);
+                } finally {
+                  subscription.close();
                 }
               }),
               mock,
@@ -679,6 +844,40 @@ void main() {
     },
   );
 
+  test('only the last runtime viewer leaving cancels the prediction', () async {
+    await container.read(appSettingsProvider.future);
+    final queries = container.read(sessionQueriesProvider(target.work));
+    final first = StreamIterator(queries.watchRuntime(target));
+    final second = StreamIterator(queries.watchRuntime(target));
+    addTearDown(first.cancel);
+    addTearDown(second.cancel);
+    expect(await first.moveNext(), isTrue);
+    expect(await second.moveNext(), isTrue);
+    final provider = aiChatRuntimeProvider(target.sessionId);
+    final runtime = container.read(provider.notifier);
+    final run = runtime.startRequest();
+    final response = Completer<List<ChatNextAction>>();
+    var cancelled = false;
+    final pending = runtime.suggestNextActions(run, (token) {
+      token.onCancel(() => cancelled = true);
+      return response.future;
+    });
+    await first.cancel();
+    expect(cancelled, isFalse);
+    await second.cancel();
+    expect(cancelled, isTrue);
+    response.complete(const [
+      ChatNextAction(
+        id: '1',
+        label: 'Late',
+        target: PromptActionTarget('Late'),
+      ),
+    ]);
+    await pending;
+    expect(container.read(provider).nextActions, isEmpty);
+    runtime.markRequestIdle(run, notifyOnComplete: false);
+  });
+
   test(
     'runtime includes saved todos and publishes edits without a turn',
     () async {
@@ -837,12 +1036,7 @@ void main() {
         chatPanelCommandsProvider((work: work, sessionId: target.sessionId)),
       );
       final receipt = await panel.send(
-        (
-          host: controller().host,
-          store: store,
-          workspace: emptyChatWorkspace,
-          nextActions: const ChatNextActionEnvironment(),
-        ),
+        (host: controller().host, store: store, workspace: emptyChatWorkspace),
         ChatDraft(composer, const {}),
         model: selected,
       );
@@ -1078,7 +1272,6 @@ void main() {
           hasMultipleSeasons: false,
           embedded: true,
         ),
-        nextActions: const ChatNextActionEnvironment(),
       );
       final draft = (work: work, sessionId: signal);
       container.listen(chatPanelSessionProvider(draft), (_, _) {});
@@ -1161,7 +1354,6 @@ void main() {
         ),
         store: store,
         workspace: workspace,
-        nextActions: const ChatNextActionEnvironment(),
       );
       final first = phone.read(
         chatPanelCommandsProvider((work: work, sessionId: signal)),
@@ -1228,6 +1420,7 @@ void main() {
         status: 'eligible',
       );
       await container.read(appSettingsProvider.notifier).setUsername('Ada');
+      expect(container.read(aiAgentNextActionSuggestionsProvider), isTrue);
       final chapter = await NovelContentService(
         db,
       ).createChapter(siblingOrder: 0, title: 'The gate');
@@ -1243,12 +1436,14 @@ void main() {
       final commands = container.read(sessionCommandsProvider(target.work));
       final firstBody = Completer<String>();
       final secondBody = Completer<String>();
+      var modelRequests = 0;
       final release = Completer<void>();
       final finish = Completer<void>();
       http.Client clientFactory() => MockClient((request) async {
         if (!request.url.path.endsWith('/responses')) {
           return http.Response('{"data":[]}', 200);
         }
+        modelRequests++;
         if (!firstBody.isCompleted) {
           firstBody.complete(request.body);
           await release.future;
@@ -1325,6 +1520,7 @@ void main() {
               final done = runtime.waitForActiveRequests();
               finish.complete();
               await done.timeout(const Duration(seconds: 8));
+              expect(modelRequests, 2, reason: '无人订阅时，排队接力不再发起建议请求');
               final messages = await db.aiChatMessageDao.getBySession(id);
               expect(
                 messages.where((row) => row.id == receipt.turnId),

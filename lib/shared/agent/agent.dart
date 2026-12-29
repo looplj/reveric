@@ -531,6 +531,7 @@ class Agent {
     AgentMessageInbox? inbox,
     bool completionInput = false,
     Iterable<AgentMessage> Function()? takeCompletionMessages,
+    void Function(AgentRequestSnapshot)? onFinalRequest,
   }) async* {
     if (_processing) {
       throw StateError('Agent($id) is already processing');
@@ -690,6 +691,8 @@ class Agent {
         // 不重发 AgentMessageStart、不写上下文）。重试前 yield AgentRoundRetry 让消费方
         // 清空 partial 气泡；详见 docs/solutions/agent-stream-retry.md。
         late AgentRoundResult round;
+        late List<AgentMessage> sentMessages;
+        late List<ToolDef> sentTools;
         // 本轮流里是否出现过参数没传完的 tool call。round.toolCalls 只保留完整
         // 调用，这是外层判断「模型输出停在工具参数中途」的唯一依据。每次 attempt
         // 重新赋值，成功那次的值留给 round 后续处理。
@@ -894,6 +897,8 @@ class Agent {
               'temperature=${effectiveConfig.temperature} '
               'maxTokens=${effectiveConfig.maxTokens}',
             );
+            sentMessages = msgs;
+            sentTools = hookTools;
             final rawStream = _client.chatStream(
               messages: msgs,
               tools: hookTools,
@@ -1721,6 +1726,22 @@ class Agent {
         // 检查空队列与关闭接收之间无 await，避免 accepted 后遗漏指令。
         inbox?.close();
         await _runOnDone(lastText);
+        if (onFinalRequest != null &&
+            !_cancelled &&
+            lastText.trim().isNotEmpty) {
+          // 前缀以最后一次发出的请求为准，保留 hook 改写及请求前临时追加的消息。
+          final history = _contextManager.messages;
+          final index = history.lastIndexOf(assistantMessage);
+          if (index >= 0) {
+            onFinalRequest(
+              AgentRequestSnapshot(
+                messages: [...sentMessages, ...history.skip(index)],
+                tools: sentTools,
+                options: _config,
+              ),
+            );
+          }
+        }
         yield AgentDone(lastText);
         return;
       }

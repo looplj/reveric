@@ -528,6 +528,29 @@ void main() {
     expect(StorageSettingsData.decode(saved!).changeRecordRetentionDays, 7);
   });
 
+  test('下一步建议默认开启，重载后保留用户的开关选择', () async {
+    final database = AppDatabase.forTest(NativeDatabase.memory());
+    final container = _createContainer(database);
+    addTearDown(() async {
+      container.dispose();
+      await database.close();
+    });
+    await container.read(appSettingsProvider.future);
+    expect(container.read(aiAgentNextActionSuggestionsProvider), isTrue);
+    for (final enabled in [false, true]) {
+      await container
+          .read(appSettingsProvider.notifier)
+          .setAiAgentNextActionSuggestions(enabled);
+      final raw = await database.appSettingsDao.get(
+        AiAgentSettingsData.appSettingsKey,
+      );
+      expect(jsonDecode(raw!)['nextActionSuggestions'], enabled);
+      container.invalidate(appSettingsProvider);
+      await container.read(appSettingsProvider.future);
+      expect(container.read(aiAgentNextActionSuggestionsProvider), enabled);
+    }
+  });
+
   test('writes recommended settings only to their aggregate keys', () async {
     final database = AppDatabase.forTest(NativeDatabase.memory());
     final container = _createContainer(database);
@@ -541,6 +564,7 @@ void main() {
     await notifier.setReadingFontSize(24);
     await notifier.setTheme(AppTheme.classic);
     await notifier.setAppBackgroundFit(AppBackgroundFit.contain);
+    await notifier.setAiAgentNextActionSuggestions(false);
     await notifier.setAiAgentIdentity('Custom identity');
     await notifier.setBackupDirectory('/tmp/backups');
     await notifier.setBackupFrequency(BackupFrequency.weekly);
@@ -580,6 +604,7 @@ void main() {
       (await database.appSettingsDao.get(AiAgentSettingsData.appSettingsKey))!,
     );
     expect(aiAgent.identity, 'Custom identity');
+    expect(aiAgent.nextActionSuggestions, isFalse);
 
     final storageRaw = (await database.appSettingsDao.get(
       StorageSettingsData.appSettingsKey,

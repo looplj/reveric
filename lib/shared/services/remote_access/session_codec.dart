@@ -7,6 +7,7 @@
 
 import 'dart:typed_data';
 
+import '../../heuristic/chat_next_action.dart';
 import '../../models/ai_chat_models.dart';
 import '../../models/ai_session_mode.dart';
 import '../../models/ask_user_models.dart';
@@ -243,6 +244,12 @@ Params encodeRuntime(SessionRuntimeSnapshot state) => {
   'mutating': state.isSessionMutationInFlight,
   'active': state.activeToolExecutions,
   'todos': state.todos.map((v) => v.toJson()).toList(),
+  if (state.nextActions case final actions?)
+    'nextActions': {
+      'requestId': actions.requestId,
+      'prompt': ?actions.prompt,
+      'buttons': actions.buttons.map(serializeChatNextAction).toList(),
+    },
   'approvals': [
     for (final a in state.approvals)
       {
@@ -284,9 +291,26 @@ Params encodeRuntime(SessionRuntimeSnapshot state) => {
   ],
 };
 
+// 旧执行端没有该字段。只解码展示数据，设备上的采纳状态不随快照传输。
+SessionNextActions? _decodeNextActions(Object? raw) {
+  if (raw is Params && raw['requestId'] is int && raw['buttons'] is List) {
+    final buttons = raw['buttons'] as List;
+    return SessionNextActions(
+      requestId: raw['requestId'] as int,
+      prompt: raw['prompt'] as String?,
+      buttons: List.unmodifiable([
+        for (final button in buttons.whereType<Params>())
+          ?deserializeChatNextAction(button),
+      ]),
+    );
+  }
+  return null;
+}
+
 SessionRuntimeSnapshot decodeRuntime(SessionRef target, Params v) =>
     SessionRuntimeSnapshot(
       phase: SessionPhase.values.byName(v['phase']),
+      nextActions: _decodeNextActions(v['nextActions']),
       queued: decodeQueue(v['queued']),
       isPreparingQueuedMessage: v['preparing'],
       isSessionMutationInFlight: v['mutating'],

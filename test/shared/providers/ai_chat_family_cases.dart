@@ -4,6 +4,7 @@
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 import 'dart:async';
+import 'package:reveric/shared/heuristic/chat_next_action.dart';
 import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,7 +23,80 @@ ProviderContainer _chatTestContainer() {
 }
 
 void main() {
+  List<ChatNextAction> suggestions(String text) => [
+    ChatNextAction(id: '1', label: text, target: PromptActionTarget(text)),
+  ];
   group('AI chat family providers', () {
+    test(
+      'prediction is isolated, discarded on new input and released on disable',
+      () async {
+        var enabled = true;
+        final container = ProviderContainer(
+          overrides: [
+            aiAgentNextActionSuggestionsProvider.overrideWith((_) => enabled),
+          ],
+        );
+        addTearDown(container.dispose);
+        final provider = aiChatRuntimeProvider('prediction');
+        final subscription = container.listen(provider, (_, _) {});
+        final runtime = container.read(provider.notifier);
+        addTearDown(runtime.attachNextActionViewer());
+        final first = runtime.startRequest();
+        final response = Completer<List<ChatNextAction>>();
+        late AgentCancellationToken token;
+        final pending = runtime.suggestNextActions(first, (value) {
+          token = value;
+          return response.future;
+        });
+        runtime.markRequestIdle(first, notifyOnComplete: false);
+        expect(subscription.read().isEditing, isFalse);
+        final second = runtime.startRequest();
+        expect(token.isCancellationRequested, isTrue);
+        await runtime.suggestNextActions(
+          second,
+          (_) async => suggestions('second'),
+        );
+        runtime.markRequestIdle(second, notifyOnComplete: false);
+        response.complete(suggestions('stale'));
+        await pending;
+        expect(subscription.read().promptPrediction, 'second');
+        expect(runtime.consumePromptPrediction(first, 'second'), isFalse);
+        enabled = false;
+        container.invalidate(aiAgentNextActionSuggestionsProvider);
+        await container.pump();
+        expect(subscription.read().promptPrediction, isNull);
+        var called = false;
+        await runtime.suggestNextActions(second, (_) async {
+          called = true;
+          return suggestions('disabled');
+        });
+        expect(called, isFalse);
+      },
+    );
+
+    test('a processing lease alone cannot start a prediction', () async {
+      final container = ProviderContainer(
+        overrides: [
+          aiAgentNextActionSuggestionsProvider.overrideWithValue(true),
+        ],
+      );
+      addTearDown(container.dispose);
+      final provider = aiChatRuntimeProvider('transient');
+      final runtime = container.read(provider.notifier);
+      final request = runtime.startRequest();
+      await container.pump();
+      expect(container.read(provider.exists), isTrue);
+      var sampled = false;
+      await runtime.suggestNextActions(request, (_) async {
+        sampled = true;
+        return suggestions('unused');
+      });
+      expect(sampled, isFalse);
+      runtime.markRequestIdle(request, notifyOnComplete: false);
+      await container.pump();
+      expect(container.read(provider.exists), isFalse);
+    });
+
     test(
       'operation retains an unread runtime until completion is consumed',
       () async {

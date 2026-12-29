@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/models/feature_id.dart
 //   lib/shared/models/ai_chat_models.dart
-//   lib/shared/services/ai/tools_suggest_next_action.dart
+//   lib/shared/services/ai/chat.dart
 //   lib/shared/widgets/ai/chat/next_action_bar.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/heuristic.json
@@ -13,24 +13,13 @@ import '../models/feature_id.dart';
 
 /// 模型可推荐的功能白名单。
 ///
-/// 模型只能从这里选目标；schema 枚举与裁决器共用同一份，避免两处漂移。
+/// 只接受当前支持的跳转目标。
 /// monologue 结构上支持，暂不放开（见方案「已知妥协 3」）。
 const List<FeatureId> chatNextActionFeatureWhitelist = [
   FeatureId.ai_council,
   FeatureId.ai_theater,
   FeatureId.ai_roleplay,
   FeatureId.ai_cover_studio,
-];
-
-/// SuggestNextAction schema 使用的固定 feature 枚举。
-///
-/// 工具契约不得随运行时状态变化；时机与是否该推由 prompt / skill 指引模型，
-/// 客户端只做白名单形状校验，不做动态可达性裁剪。
-const List<String> chatNextActionFeatureKeys = [
-  'ai_council',
-  'ai_theater',
-  'ai_roleplay',
-  'ai_cover_studio',
 ];
 
 /// 建议点击后的去向。
@@ -117,7 +106,7 @@ class ChatNextAction {
   bool get isFeatureTarget => target is FeatureActionTarget;
 }
 
-/// 空态目录与工具开关共用的环境事实。
+/// 空态目录的环境事实。
 ///
 /// 模型建议不做动态可达性裁决；`hasCover` / `metadataReady` / `setupDone`
 /// 只服务空态固定目录的封面项过滤。
@@ -161,10 +150,10 @@ typedef ChatNextActionJudgement = ({
   List<ChatNextActionDrop> drops,
 });
 
-/// 单次工具调用最多挂多少条建议。
+/// 单轮旁路最多展示的建议数量。
 const int chatNextActionMaxSuggestions = 3;
 
-/// 模型建议的白名单裁决器 —— 工具层与 UI 层共用同一份逻辑。
+/// 校验旁路返回的建议及跳转目标。
 abstract final class ChatNextActionArbiter {
   /// 逐条校验模型给的 raw 建议，丢弃非法项，最多保留 3 条。
   ///
@@ -175,6 +164,7 @@ abstract final class ChatNextActionArbiter {
     bool allowFeatures = true,
   }) {
     final actions = <ChatNextAction>[];
+    final prompts = <(ChatNextActionIntent, String)>{};
     final drops = <ChatNextActionDrop>[];
 
     for (var index = 0; index < raw.length; index++) {
@@ -205,6 +195,10 @@ abstract final class ChatNextActionArbiter {
           final prompt = _string(map['prompt']);
           if (prompt.isEmpty) {
             drops.add((index: index, reason: 'missing_prompt'));
+            continue;
+          }
+          if (!prompts.add((intent, prompt))) {
+            drops.add((index: index, reason: 'duplicate_prompt'));
             continue;
           }
           actions.add(

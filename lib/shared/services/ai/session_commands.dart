@@ -12,7 +12,6 @@ import 'package:drift/drift.dart' show Value;
 import '../../agent/agent_tool_dispatcher.dart' show ToolExecutionContext;
 import '../../agent/tool_approval.dart';
 import '../../database/app_database.dart' show Novel, AiChatSession;
-import '../../heuristic/chat_next_action.dart';
 import '../../logger/app_logger.dart';
 import '../../models/agent_rule.dart';
 import '../../models/ai_chat_models.dart';
@@ -239,7 +238,6 @@ final class LocalSessionCommands implements SessionCommands {
             ),
             store: store,
             workspace: sendWorkspace ?? emptyChatWorkspace,
-            nextActions: const ChatNextActionEnvironment(),
           ), fromSessionCommand: true),
         );
       } finally {

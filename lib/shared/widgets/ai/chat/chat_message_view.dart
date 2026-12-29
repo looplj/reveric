@@ -34,8 +34,6 @@ import 'package:reveric/shared/logger/app_logger.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/ai/session_commands.dart'
     show DecisionOutcome;
-import 'package:reveric/shared/services/ai/tools.dart'
-    show suggestNextActionToolName;
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/agent_avatar.dart';
 import 'package:reveric/shared/widgets/stable_selection_area.dart';
@@ -559,9 +557,8 @@ class ChatMessageView extends ConsumerWidget {
         if (block.toolName == 'AskUser') {
           continue;
         }
-        // SuggestNextAction 同理：建议由 panel 提升到 composer 上方的
-        // NextActionBar 统一渲染，消息流里不出现工具卡。
-        if (block.toolName == suggestNextActionToolName) {
+        // 旧会话的建议工具有单独的展示块。
+        if (block.toolName == 'SuggestNextAction') {
           continue;
         }
         // 生图调用由同一 callId 的图片卡展示，工具块只用于历史回放。

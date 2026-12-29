@@ -32,6 +32,7 @@ import '../../../../shared/models/subagent.dart';
 import '../../../../shared/models/slash_entry.dart';
 import '../../../../shared/models/novel_workspace.dart';
 import '../../../../shared/widgets/ai/chat/attachment_input.dart';
+import '../../../../shared/widgets/ai/chat/prompt_prediction.dart';
 import '../../../../shared/services/ai/chat_prompt_builder.dart';
 import '../../../../shared/services/ai/session_queries.dart';
 import '../../../../shared/services/ai/session_commands.dart';
@@ -40,6 +41,7 @@ import '../../../../shared/utils/text_input_composing.dart';
 import '../../../../shared/widgets/ai/chat/composer_notice.dart';
 import '../../../../shared/widgets/app_background.dart';
 import '../../../../shared/widgets/ai/chat/chat_message_parts.dart';
+import 'composer_text_field.dart';
 import 'state.dart';
 import '../model/model_selector.dart';
 import 'slash_commands.dart';
@@ -91,6 +93,7 @@ class ChatComposer extends HookConsumerWidget {
     required this.promptBuilder,
     this.databasePath,
     this.composerHint,
+    this.sessionId,
 
     this.onRequestNewSession,
     required this.onSendMessage,
@@ -114,6 +117,7 @@ class ChatComposer extends HookConsumerWidget {
   final ChatPromptBuilder promptBuilder;
   final String? databasePath;
   final String? composerHint;
+  final String? sessionId;
   final VoidCallback? onRequestNewSession;
   final SendMessageCallback onSendMessage;
   final CancelRequestCallback onCancelRequest;
@@ -131,7 +135,19 @@ class ChatComposer extends HookConsumerWidget {
     final typo = RevericTheme.typographyOf(context);
     final appBackgroundActive = ref.watch(appBackgroundActiveProvider);
     final defaultHint = useChatComposerHint(context);
-    final effectiveComposerHint = composerHint ?? defaultHint;
+    final prediction =
+        isConfigured &&
+            isRuntimeReady &&
+            composerHint == null &&
+            !runtimeState.isEditing &&
+            runtimeState.approvals.isEmpty &&
+            runtimeState.questions.isEmpty &&
+            state.attachedReferences.value.isEmpty &&
+            state.pendingHandoff.value == null &&
+            state.pendingModelSelection.value == null &&
+            state.slashMatches.value.isEmpty
+        ? ComposerPrediction.watch(ref, sessionId)
+        : null;
     const composerPadding = EdgeInsets.fromLTRB(
       RevericSpacing.x2l,
       RevericSpacing.sm,
@@ -188,6 +204,9 @@ class ChatComposer extends HookConsumerWidget {
         }
       }
 
+      if (prediction?.handleKey(event, state.composerController) == true) {
+        return KeyEventResult.handled;
+      }
       if (event.logicalKey != LogicalKeyboardKey.enter) {
         return KeyEventResult.ignored;
       }
@@ -420,7 +439,13 @@ class ChatComposer extends HookConsumerWidget {
                     ),
                     child: _buildInputColumn(
                       context: context,
-                      composerHint: effectiveComposerHint,
+                      input: ComposerTextField(
+                        controller: state.composerController,
+                        focusNode: state.composerFocusNode,
+                        enabled: isConfigured,
+                        hint: composerHint ?? defaultHint,
+                        prediction: prediction,
+                      ),
                       isConfigured: isConfigured,
                       canSelectModel: canSelectModel,
                       disabledRevericModelIds: const <String>{},
@@ -441,7 +466,7 @@ class ChatComposer extends HookConsumerWidget {
 
   Widget _buildInputColumn({
     required BuildContext context,
-    required String composerHint,
+    required Widget input,
     required bool isConfigured,
     required bool canSelectModel,
     required Set<String> disabledRevericModelIds,
@@ -524,31 +549,7 @@ class ChatComposer extends HookConsumerWidget {
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (node, event) => handleComposerKey(node, event),
-          child: ChatAttachmentInput(
-            controller: state.composerController,
-            focusNode: state.composerFocusNode,
-            enabled: isConfigured,
-            child: TextField(
-              contextMenuBuilder: chatAttachmentContextMenu,
-              focusNode: state.composerFocusNode,
-              controller: state.composerController,
-              enabled: isConfigured,
-              minLines: 1,
-              maxLines: 6,
-              textInputAction: TextInputAction.newline,
-              style: typo.ui.copyWith(color: colors.textPrimary),
-              decoration: InputDecoration(
-                filled: false,
-                border: InputBorder.none,
-                hintText: composerHint,
-                hintStyle: typo.ui.copyWith(color: colors.textSubtle),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: RevericSpacing.xl,
-                  vertical: RevericSpacing.lg,
-                ),
-              ),
-            ),
-          ),
+          child: input,
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(

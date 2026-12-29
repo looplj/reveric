@@ -325,11 +325,7 @@ mixin _AiToolManagerCreateMixin
         'created': true,
         'id': id,
         'path': '/works/$id',
-        if (suggestNextActionCallback != null)
-          'hint':
-              'This session cannot edit the new work. '
-              'Use SuggestNextAction with kind=work and work_id="$id" to open it. '
-              'Put any remaining task in prompt.',
+        'hint': 'This session cannot edit the new work.',
       };
     } on NovelTitleConflictException catch (error) {
       return _resourceError(

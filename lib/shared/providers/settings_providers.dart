@@ -268,7 +268,7 @@ class AppSettings {
   /// AI 助手头像图片路径（本地文件路径），为空则使用默认头像。
   final String aiAgentAvatarPath;
 
-  /// 是否允许 AI 在回合结束时挂下一步建议。关闭后工具不下发，空态推荐区也不渲染。
+  /// 允许每次聊天结束后使用当前模型额外请求一次建议。
   final bool aiAgentNextActionSuggestions;
 
   // ---- Editor ----

@@ -62,7 +62,6 @@ import '../../models/queued_chat_message.dart';
 import '../../utils/storage_paths.dart';
 import '../../models/subagent.dart';
 import '../../models/work_ref.dart';
-import '../../heuristic/chat_next_action.dart';
 import '../../providers/ai_providers.dart';
 import '../../providers/codemode_provider.dart';
 import '../../providers/ai_mode_processing.dart';
@@ -87,7 +86,6 @@ import 'ai_service_config.dart';
 import 'chat.dart';
 import 'run_callbacks.dart';
 import 'chat_agent_tool_dispatcher.dart';
-import 'chat_turn_completion_hook.dart';
 import 'codemode/orchestrator.dart';
 import 'codemode/tool.dart';
 import 'chat_turn_outcome.dart';
@@ -494,8 +492,7 @@ class ChatTurnRunner {
     this.onAgentContextSettled,
     this.askUserHandler,
 
-    this.nextActionEnvironment = const ChatNextActionEnvironment(),
-    this.supportsNextActionSuggestions = false,
+    this.allowNextActions = false,
     this.notifyCallback,
     this.sourceSessionId,
   }) : promptContext = promptContext
@@ -513,11 +510,7 @@ class ChatTurnRunner {
   final void Function(Agent agent)? onAgentContextSettled;
   final Future<AskUserResult> Function(AskUserRequest request)? askUserHandler;
 
-  /// 建议开关等环境事实，由宿主（面板）解析后注入；只用于决定是否下发工具。
-  final ChatNextActionEnvironment nextActionEnvironment;
-
-  /// 是否在聊天界面展示下一步建议。无界面的会话不下发此工具。
-  final bool supportsNextActionSuggestions;
+  final bool allowNextActions;
   late final Future<List<SubAgent>> _availableSubAgents =
       loadRuntimeChatSubAgents(container);
   final AiRunNotifyCallback? notifyCallback;
@@ -568,29 +561,6 @@ class ChatTurnRunner {
       notify(pending, reminder: false);
     }
     return pending.future;
-  }
-
-  /// 挂载已裁决的下一步建议。
-  ///
-  /// 与 [_askUser] 平行，但**不建 Completer、不 await** —— 建议必须在 turn 结束
-  /// 之后出现，绝不能挂起 turn（方案核心原则 6）。
-  void _suggestNextAction(
-    String? sessionId,
-    String callId,
-    List<Map<String, dynamic>> suggestions,
-  ) {
-    if (suggestions.isEmpty) {
-      return;
-    }
-    container
-        .read(aiChatSessionProvider(sessionId).notifier)
-        .addSuggestNextActionBlock(
-          AiSuggestNextActionBlock(
-            id: 'suggest_$callId',
-            callId: callId,
-            suggestions: suggestions,
-          ),
-        );
   }
 
   void _configureChatToolCallbacks({required AiToolManager toolManager}) {
@@ -1040,13 +1010,6 @@ class ChatTurnRunner {
 
       notifyCallback: notifyCallback,
       askUserCallback: (request) => _askUser(sessionId, request),
-      // 宿主不展示建议，或用户关掉了建议时保持 null：工具既不注册也不下发 schema。
-      suggestNextActionCallback:
-          (supportsNextActionSuggestions &&
-              nextActionEnvironment.suggestionsEnabled)
-          ? (callId, suggestions) =>
-                _suggestNextAction(sessionId, callId, suggestions)
-          : null,
       canvasActivityReporter: (work, activity) => container
           .read(canvasAiActivityProvider(work).notifier)
           .report(activity),
@@ -1257,13 +1220,6 @@ class ChatTurnRunner {
         );
       },
       askUserCallback: (request) => _askUser(sessionId, request),
-      // 宿主不展示建议，或用户关掉了建议时保持 null：工具既不注册也不下发 schema。
-      suggestNextActionCallback:
-          (supportsNextActionSuggestions &&
-              nextActionEnvironment.suggestionsEnabled)
-          ? (callId, suggestions) =>
-                _suggestNextAction(sessionId, callId, suggestions)
-          : null,
       skillLoader: (slug) async => null,
       agentSkillsCommandCallback: (command) => AgentSkillsRunCommandHandler(
         container: container,
@@ -1552,10 +1508,9 @@ class ChatTurnRunner {
       ),
       contextManager: ctxMgr,
       allowedTools: allowedTools,
-      // 建议收尾与 Todo 续跑仅用于主聊天，子 Agent 只复用 chatHooks。
+      // Todo 续跑仅用于主聊天。
       hooks: [
         ...chatHooks,
-        const ChatTurnCompletionHook(),
         _todoContinuationHook(sessionId: sessionId),
       ],
     );
@@ -1960,6 +1915,7 @@ class ChatTurnRunner {
     final requestSourceTurnIds = <String>{};
     ChatTurnError? turnError;
     var doneFinalText = '';
+    AgentRequestSnapshot? finalRequest;
     String? terminalFailureMessage;
     var reportedCompactionCount = agent.contextManager.compactionCount;
 
@@ -2011,6 +1967,14 @@ class ChatTurnRunner {
         userMessageId: userMessageId,
         completionInput: completionInput,
         takeCompletionMessages: takeCompletionMessages,
+        onFinalRequest:
+            allowNextActions &&
+                turnSession.sessionMode == AiSessionMode.chat &&
+                !completionInput &&
+                userMessageId != null &&
+                container.read(aiAgentNextActionSuggestionsProvider)
+            ? (snapshot) => finalRequest = snapshot
+            : null,
       )) {
         if (scopeLifetime.closed) {
           return cancelledAfterDisposal();
@@ -2737,6 +2701,28 @@ class ChatTurnRunner {
         sessionId: sessionId,
         requestId: requestId,
         finalText: doneFinalText,
+      );
+    }
+    final snapshot = finalRequest;
+    final client = runtime.agentAiService;
+    if (snapshot != null && client != null && identical(runtime.agent, agent)) {
+      unawaited(
+        runtime.suggestNextActions(requestId, (cancellation) {
+          return client.suggestNextActions(
+            snapshot,
+            contentKind: promptContext.contentKind,
+            cancellation: cancellation,
+            // 计入原聊天。旁路返回时用户可能已切换模型或关闭会话。
+            hooks: [
+              for (final hook in agent.hooks.whereType<UsageHook>())
+                hook.rebind(
+                  providerId: () => client.providerId,
+                  model: () => client.chatModel,
+                  sessionId: () => turnSession.sessionId ?? sessionId,
+                ),
+            ],
+          );
+        }),
       );
     }
     return ChatTurnOutcome.completed(

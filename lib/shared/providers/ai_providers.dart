@@ -20,6 +20,7 @@ import 'package:hooks_riverpod/misc.dart' show KeepAliveLink;
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../heuristic/chat_next_action.dart';
 import '../agent/agent.dart';
 import '../agent/client.dart';
 import '../models/ai_chat_models.dart';
@@ -259,6 +260,8 @@ class AiChatRuntimeState {
     this.requestSequence = 0,
     this.activeToolExecutions = 0,
     this.queuedMessage,
+    this.nextActions = const [],
+    this.promptDismissed = false,
     this.isSessionMutationInFlight = false,
     this.isPreparingQueuedMessage = false,
     this.subAgents = const SpawnAgentSessionState(),
@@ -269,6 +272,27 @@ class AiChatRuntimeState {
   final int requestSequence;
   final int activeToolExecutions;
   final QueuedChatMessage? queuedMessage;
+  final List<ChatNextAction> nextActions;
+  final bool promptDismissed;
+
+  ChatNextAction? get inlineAction {
+    for (final action in nextActions) {
+      if (action.target case PromptActionTarget(
+        intent: ChatNextActionIntent.continue_chat,
+      )) {
+        return action;
+      }
+    }
+    return null;
+  }
+
+  String? get promptPrediction {
+    final target = inlineAction?.target;
+    return !promptDismissed && target is PromptActionTarget
+        ? target.prompt
+        : null;
+  }
+
   bool get hasPendingNextTurnMessage => queuedMessage?.sendOnNextTurn == true;
   final bool isSessionMutationInFlight;
 
@@ -287,6 +311,8 @@ class AiChatRuntimeState {
     int? requestSequence,
     int? activeToolExecutions,
     Optional<QueuedChatMessage?> queuedMessage = const Optional.absent(),
+    List<ChatNextAction>? nextActions,
+    bool? promptDismissed,
     bool? isSessionMutationInFlight,
     bool? isPreparingQueuedMessage,
     SpawnAgentSessionState? subAgents,
@@ -297,6 +323,8 @@ class AiChatRuntimeState {
       requestSequence: requestSequence ?? this.requestSequence,
       activeToolExecutions: activeToolExecutions ?? this.activeToolExecutions,
       queuedMessage: queuedMessage.orElse(this.queuedMessage),
+      nextActions: nextActions ?? this.nextActions,
+      promptDismissed: promptDismissed ?? this.promptDismissed,
       isSessionMutationInFlight:
           isSessionMutationInFlight ?? this.isSessionMutationInFlight,
       isPreparingQueuedMessage:
@@ -803,10 +831,107 @@ class AiChatRuntime extends _$AiChatRuntime {
     return pending;
   }
 
+  final _nextActionViewers = <Object>{};
+  AgentCancellationController? _suggestionsRequest;
+  ProviderSubscription<bool>? _suggestionsSetting;
+
+  /// 本机和远程面板都订阅会话快照。主回合和后台任务的保活不代表有人查看。
+  void Function() attachNextActionViewer() {
+    final viewer = Object();
+    _nextActionViewers.add(viewer);
+    return () {
+      if (_nextActionViewers.remove(viewer) &&
+          _nextActionViewers.isEmpty &&
+          _suggestionsRequest != null) {
+        _cancelSuggestions();
+      }
+    };
+  }
+
+  void _cancelSuggestions() {
+    _suggestionsSetting?.close();
+    _suggestionsSetting = null;
+    _suggestionsRequest?.cancel();
+    _suggestionsRequest = null;
+  }
+
+  bool consumePromptPrediction(int requestId, String text) {
+    if (!ref.mounted ||
+        state.requestSequence != requestId ||
+        state.isEditing ||
+        state.promptPrediction != text) {
+      return false;
+    }
+    state = state.copyWith(promptDismissed: true);
+    return true;
+  }
+
+  void clearNextActions() {
+    _cancelSuggestions();
+    if (state.nextActions.isNotEmpty) {
+      state = state.copyWith(nextActions: const [], promptDismissed: false);
+    }
+  }
+
+  Future<void> suggestNextActions(
+    int requestId,
+    Future<List<ChatNextAction>> Function(AgentCancellationToken) sample,
+  ) async {
+    if (_nextActionViewers.isEmpty ||
+        requestId != state.requestSequence ||
+        cancelledRequestIds.contains(requestId) ||
+        state.isSessionMutationInFlight ||
+        state.isPreparingQueuedMessage ||
+        queuedMessage != null ||
+        pendingAskUserRequests.isNotEmpty ||
+        !ref.read(aiAgentNextActionSuggestionsProvider)) {
+      return;
+    }
+    clearNextActions();
+    final owner = ref;
+    final controller = _suggestionsRequest = AgentCancellationController();
+    _suggestionsSetting = owner.container.listen(
+      aiAgentNextActionSuggestionsProvider,
+      (_, enabled) {
+        if (!enabled) {
+          clearNextActions();
+        }
+      },
+    );
+    try {
+      final actions = await sample(controller.token);
+      if (owner.mounted &&
+          identical(_suggestionsRequest, controller) &&
+          state.requestSequence == requestId &&
+          actions.isNotEmpty) {
+        state = state.copyWith(
+          nextActions: List.unmodifiable(actions),
+          promptDismissed: false,
+        );
+      }
+    } catch (error, stackTrace) {
+      if (!controller.token.isCancellationRequested) {
+        _aiProvidersLog.error(
+          'Next-action request failed requestId=$requestId',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    } finally {
+      if (identical(_suggestionsRequest, controller)) {
+        _suggestionsRequest = null;
+        if (state.nextActions.isEmpty) {
+          _cancelSuggestions();
+        }
+      }
+    }
+  }
+
   int startRequest() {
     if (state.isSessionMutationInFlight || _stopAllDepth > 0) {
       throw StateError('Chat startup is blocked by a session operation.');
     }
+    clearNextActions();
     final nextRequestId = state.requestSequence + 1;
     cancelledRequestIds.remove(nextRequestId);
     _requestCompletions[nextRequestId] = Completer<void>();
@@ -875,6 +1000,7 @@ class AiChatRuntime extends _$AiChatRuntime {
     if (state.isSessionMutationInFlight) {
       return false;
     }
+    clearNextActions();
     _sessionMutationKeepAliveLink = ref.keepAlive();
     subAgents.beginSessionMutation();
     operations.beginSessionMutation();
@@ -897,6 +1023,7 @@ class AiChatRuntime extends _$AiChatRuntime {
   /// 下次发送从截断后的会话历史重建 context，避免模型仍看到已删除的消息。
   /// 非在途回退不会经过 cancel，必须显式失效。
   void invalidateAgent() {
+    clearNextActions();
     agent = null;
     agentAiService?.dispose();
     agentAiService = null;
@@ -970,6 +1097,7 @@ class AiChatRuntime extends _$AiChatRuntime {
     if (state.requestSequence != requestId) {
       return;
     }
+    clearNextActions();
     if (source != null) {
       lastCancellationSource = source.code;
     }
@@ -1027,6 +1155,7 @@ class AiChatRuntime extends _$AiChatRuntime {
   }
 
   void _cancelResources() {
+    _cancelSuggestions();
     for (final pending in pendingAskUserRequests.values.toList()) {
       pending.cancel();
     }
@@ -1713,39 +1842,6 @@ class AiChatSession extends _$AiChatSession {
     if (changed) {
       state = state.copyWith(messages: messages);
     }
-  }
-
-  /// Inserts or updates a next-action suggestion block in the last assistant
-  /// message.
-  ///
-  /// 与 [addAskUserBlock] 平行，但不阻塞回合：模型挂完就走，用户没点也是正常终态。
-  void addSuggestNextActionBlock(AiSuggestNextActionBlock block) {
-    if (!ref.mounted) {
-      return;
-    }
-    final messages = state.messages;
-    if (messages.isEmpty) {
-      return;
-    }
-    final targetIndex = _activeStreamingAssistantIndex(messages);
-    // 没有在途 assistant 消息时直接丢弃：建议只在一轮收尾有意义，
-    // 不为它单独造一条空 assistant 消息。
-    if (targetIndex < 0) {
-      return;
-    }
-    final target = messages[targetIndex];
-    final blocks = List<AiMessageBlock>.from(target.blocks);
-    final existingIndex = blocks.indexWhere(
-      (b) => b is AiSuggestNextActionBlock && b.callId == block.callId,
-    );
-    if (existingIndex >= 0) {
-      blocks[existingIndex] = block;
-    } else {
-      blocks.add(block);
-    }
-    final updatedMessages = [...messages];
-    updatedMessages[targetIndex] = target.copyWith(blocks: blocks);
-    state = state.copyWith(messages: updatedMessages);
   }
 
   /// Inserts or updates an AskUser block inside the last assistant message.

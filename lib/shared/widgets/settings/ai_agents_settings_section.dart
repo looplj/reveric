@@ -52,7 +52,9 @@ class AiAgentsSettingsSection extends HookConsumerWidget {
     final soul = ref.watch(aiAgentSoulProvider);
     final avatarPath = ref.watch(aiAgentAvatarPathProvider);
     final nextActionSuggestions = ref.watch(
-      aiAgentNextActionSuggestionsProvider,
+      appSettingsProvider.select(
+        (settings) => settings.value?.aiAgentNextActionSuggestions,
+      ),
     );
     final notifier = ref.read(appSettingsProvider.notifier);
 
@@ -78,8 +80,10 @@ class AiAgentsSettingsSection extends HookConsumerWidget {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: RevericSwitch(
-                      value: nextActionSuggestions,
-                      onChanged: notifier.setAiAgentNextActionSuggestions,
+                      value: nextActionSuggestions ?? true,
+                      onChanged: nextActionSuggestions == null
+                          ? null
+                          : notifier.setAiAgentNextActionSuggestions,
                     ),
                   ),
                 ),

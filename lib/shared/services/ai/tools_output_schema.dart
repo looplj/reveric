@@ -327,7 +327,6 @@ Map<String, dynamic> _builtinToolOutputSchema(String name) {
       ['session_id', 'accepted'],
     ),
     'AgentSkill' => (<String, dynamic>{'content': _outputString}, ['content']),
-    'SuggestNextAction' => (<String, dynamic>{}, <String>[]),
     'TodoWrite' => (
       <String, dynamic>{
         'todos': {

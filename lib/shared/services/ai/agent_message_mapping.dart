@@ -374,11 +374,7 @@ List<AgentMessage> convertAiMessageToAgentMessagesForModel(
           // restoring a session.
           continue;
         }
-        // SuggestNextAction 与其他工具一视同仁地进上下文。曾经在这里成对剥离，
-        // 结果是活着的 agent（ContextManager 里原样留着 tool_use/tool_result）与
-        // 重建历史的 agent 看到的上下文不一致 —— 同一会话重启前后模型对「自己挂过
-        // 什么建议」的记忆会变。代价只是每次约 300-400 字符的 args，换来模型不重复
-        // 挂同一组建议。
+        // 旧会话中的工具调用和回执仍需配对回放，保留原有签名上下文。
         if (callId.trim().isEmpty) {
           throw const FormatException('Tool call is missing its call ID.');
         }

@@ -1503,6 +1503,8 @@ abstract final class LocaleKeys {
   static const aiImageNoResult = 'ai.image_no_result';
   static const aiImagePathEmpty = 'ai.image_path_empty';
   static const aiImagePromptEmpty = 'ai.image_prompt_empty';
+  static const aiAcceptPrediction = 'ai.accept_prediction';
+  static const aiPredictionTab = 'ai.prediction_tab';
   static const aiInputHint = 'ai.input_hint';
   static const aiInputHintSkill = 'ai.input_hint_skill';
   static const aiInputHintWriting = 'ai.input_hint_writing';

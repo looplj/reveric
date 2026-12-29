@@ -171,6 +171,50 @@ final chatPanelRuntimeProvider = Provider.autoDispose
       );
     });
 
+typedef RemotePrompt = ({int requestId, String text});
+
+/// 远程输入框单独记录本机已采纳的提示。待办等无关更新不能让同一条提示重新出现。
+final remotePromptProvider = NotifierProvider.autoDispose
+    .family<RemotePromptNotifier, RemotePrompt?, SessionRef>(
+      RemotePromptNotifier.new,
+    );
+
+final class RemotePromptNotifier extends Notifier<RemotePrompt?> {
+  RemotePromptNotifier(this.target);
+
+  final SessionRef target;
+
+  @override
+  RemotePrompt? build() {
+    return ref.watch(
+      chatPanelRuntimeProvider(target).select((snapshot) {
+        final runtime = snapshot.asData?.value;
+        final actions = runtime?.nextActions;
+        final text = actions?.prompt;
+        if (runtime == null ||
+            actions == null ||
+            text == null ||
+            runtime.isEditing ||
+            runtime.queued != null ||
+            runtime.isPreparingQueuedMessage ||
+            runtime.questions.isNotEmpty ||
+            runtime.approvals.isNotEmpty) {
+          return null;
+        }
+        return (requestId: actions.requestId, text: text);
+      }),
+    );
+  }
+
+  bool consume(RemotePrompt offered) {
+    if (!ref.mounted || state != offered) {
+      return false;
+    }
+    state = null;
+    return true;
+  }
+}
+
 final sessionHistoryQueriesProvider = Provider.autoDispose
     .family<SessionHistoryQueries, SourceRef>((ref, source) {
       if (source != localSource) {

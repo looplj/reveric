@@ -124,14 +124,11 @@ void main() {
         novelWriteService: buildNovelWriteService(appDb),
         readNovel: appDb.novelDao.get,
       );
-      // skillLoader / suggestNextActionCallback 决定 AgentSkill 与 SuggestNextAction
-      // 是否下发 ToolDef，桌面正常会话两者都挂着，基准必须包含它们。
       final toolManager = AiToolManager(
         contentService,
         workingOverlayService: overlay,
         skillLoader: (_) async => null,
         skillNamesProvider: () => const <String>[],
-        suggestNextActionCallback: (_, _) {},
       )..registerAllTools();
       final promptService = AiPromptService.fromInitializedTemplates();
 

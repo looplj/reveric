@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/services/ai/session_queries.dart';
 import 'package:reveric/shared/widgets/ai/chat/session_next_action_bar.dart';
 import 'package:reveric/shared/heuristic/chat_next_action.dart';
 import '../../../../helpers/test_asset_loader.dart';
@@ -30,6 +31,52 @@ void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
+  });
+
+  testWidgets('only the first ordinary follow-up becomes the composer hint', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    const actions = [
+      ChatNextAction(id: 'work', label: '打开作品', target: WorkActionTarget('w')),
+      ChatNextAction(
+        id: 'inline',
+        label: '接着写',
+        target: PromptActionTarget('从断点接着写'),
+      ),
+      ChatNextAction(
+        id: 'other',
+        label: '检查伏笔',
+        target: PromptActionTarget('检查本章伏笔'),
+      ),
+    ];
+    const runtime = AiChatRuntimeState(nextActions: actions);
+    expect(runtime.promptPrediction, '从断点接着写');
+    expect(
+      runtime.copyWith(nextActions: [actions.first]).promptPrediction,
+      isNull,
+    );
+    final picked = <ChatNextAction>[];
+    await tester.pumpWidget(
+      _wrap(
+        ProviderScope(
+          child: SessionNextActionBar(
+            nextActions: SessionNextActions.fromRuntime(runtime),
+            session: aiChatSessionProvider('s'),
+            enabled: true,
+            onPick: picked.add,
+          ),
+        ),
+        tickersEnabled: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('接着写'), findsNothing);
+    expect(find.text('检查伏笔'), findsOneWidget);
+    await tester.tap(find.text('打开作品'));
+    expect(picked.single, same(actions.first));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets(

@@ -94,12 +94,6 @@ abstract final class PromptFragments {
   }) {
     final screenplay = contentKind == contentKindScreenplay;
     final canvas = contentKind == contentKindCanvas;
-    final actions = canvas
-        ? _fragment(PromptFragmentPaths.orchestratorCanvasActions)
-        : _fragment(PromptFragmentPaths.orchestratorStoryActions, {
-            'current_unit': screenplay ? '本场 / 本集' : '本章',
-            'next_unit': screenplay ? '下一场 / 下一集' : '下一章',
-          });
     return [
       _fragment(PromptFragmentPaths.orchestratorInteraction),
       if (isMobile)
@@ -108,10 +102,23 @@ abstract final class PromptFragments {
         _fragment(PromptFragmentPaths.orchestratorDesktopCanvas),
       if (setupPhase && contentKind == contentKindNovel)
         _fragment(PromptFragmentPaths.orchestratorSetupPhase),
-      _fragment(PromptFragmentPaths.orchestratorNextAction, {
-        'workspace_actions': actions,
-      }),
     ].join('\n\n');
+  }
+
+  /// 仅在主回合结束后的独立请求中追加，不改变主 Agent 的系统指令。
+  static String nextActions(String contentKind) {
+    final screenplay = contentKind == contentKindScreenplay;
+    final canvas = contentKind == contentKindCanvas;
+    final actions = canvas
+        ? _fragment(PromptFragmentPaths.orchestratorCanvasActions)
+        : _fragment(PromptFragmentPaths.orchestratorStoryActions, {
+            'current_unit': screenplay ? '本场 / 本集' : '本章',
+            'next_unit': screenplay ? '下一场 / 下一集' : '下一章',
+          });
+    return PromptTemplateService.instance.renderAsset(
+      PromptFragmentPaths.orchestratorNextAction,
+      {'workspace_actions': actions},
+    );
   }
 
   static Map<String, dynamic> agentTemplateVariables() {

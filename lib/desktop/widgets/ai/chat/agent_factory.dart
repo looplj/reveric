@@ -105,19 +105,6 @@ extension _AiChatPanelAgentFactory on AiChatPanel {
       availableSubAgents: availableSubAgents,
       aiPromptService: aiPromptService,
       promptContext: promptContext,
-
-      nextActionEnvironment: _resolveNextActionEnvironment(container),
-      supportsNextActionSuggestions: _supportsNextActionSuggestions,
-    );
-  }
-
-  /// 工具层只需要开关：空态卡片额外用到的作品状态
-  /// （hasCover / metadataReady / setupDone）由 UI 层单独解析，不进工具层。
-  ChatNextActionEnvironment _resolveNextActionEnvironment(
-    ProviderContainer container,
-  ) {
-    return ChatNextActionEnvironment(
-      suggestionsEnabled: container.read(aiAgentNextActionSuggestionsProvider),
     );
   }
 }

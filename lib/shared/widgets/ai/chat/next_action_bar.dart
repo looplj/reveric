@@ -19,9 +19,7 @@ import '../../../theme/theme.dart';
 
 /// 建议条渲染在输入框正上方。
 ///
-/// 建议来自模型的 `SuggestNextAction` 工具调用，不是客户端规则 —— 所以模型没挂
-/// 建议时整条不渲染，不占高度、不留占位。刻意不做本地兜底：空着比凑一条模板
-/// 建议好，只有当建议真的出现时它才是有效信号。
+/// 无建议时不占用空间。
 class NextActionBar extends StatelessWidget {
   const NextActionBar({super.key, required this.actions, required this.onPick});
 

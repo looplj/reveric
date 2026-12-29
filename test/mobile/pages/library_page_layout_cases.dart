@@ -38,6 +38,7 @@ import 'package:reveric/shared/services/ai/session_commands.dart';
 import 'package:reveric/shared/services/ai/session_history_actions.dart';
 import 'package:reveric/shared/services/ai/session_history_queries.dart';
 import 'package:reveric/shared/services/ai/session_queries.dart';
+import 'package:reveric/shared/heuristic/chat_next_action.dart';
 import 'package:reveric/shared/services/ai/session_tools.dart';
 import 'package:reveric/mobile/pages/chapter_editor_page.dart';
 import 'package:reveric/mobile/pages/novel_chat_page.dart';
@@ -359,6 +360,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(watchedKinds(localSource), {contentKindNovel});
     await container.read(appSettingsProvider.notifier).setUsername('River');
+    await container
+        .read(appSettingsProvider.notifier)
+        .setAiAgentNextActionSuggestions(false);
+    expect(container.read(aiAgentNextActionSuggestionsProvider), isFalse);
     await tester.pumpAndSettle();
     expect(find.textContaining(', River'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'filter');
@@ -530,6 +535,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(chat.sent.last.$1, session);
     expect(chat.sent.last.$2.draft.text, 'Next draft');
+    expect(find.text('Review the chapter'), findsOneWidget);
+    await tester.tap(find.text('Use'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<EditableText>(field).controller.text,
+      'Review the chapter',
+    );
+    expect(chat.sent, hasLength(2));
+    await tester.enterText(field, '');
+    await tester.pumpAndSettle();
+    expect(find.text('Review the chapter'), findsOneWidget);
+    expect(find.text('Use'), findsOneWidget);
+    expect(find.text('Open recent novel'), findsOneWidget);
     expect(
       container.read(aiChatRuntimeProvider(session.sessionId).exists),
       isFalse,
@@ -1237,7 +1255,22 @@ class _ComputerChat extends Fake
 
   @override
   Stream<SessionRuntimeSnapshot> watchRuntime(SessionRef target) =>
-      Stream.value(const SessionRuntimeSnapshot(phase: SessionPhase.idle));
+      Stream.value(
+        const SessionRuntimeSnapshot(
+          phase: SessionPhase.idle,
+          nextActions: SessionNextActions(
+            requestId: 1,
+            prompt: 'Review the chapter',
+            buttons: [
+              ChatNextAction(
+                id: 'open',
+                label: 'Open recent novel',
+                target: WorkActionTarget('recent'),
+              ),
+            ],
+          ),
+        ),
+      );
 
   @override
   Provider<List<SessionBackgroundRun>> runs(String sessionId) =>
@@ -1260,18 +1293,6 @@ class _ComputerChat extends Fake
                 id: 'text',
                 text:
                     'Reply from desktop\n<a2ui>root = ChapterCard("second")</a2ui>',
-              ),
-              AiSuggestNextActionBlock(
-                id: 'next',
-                callId: 'work',
-                suggestions: [
-                  {
-                    'id': 'open',
-                    'kind': 'work',
-                    'label': 'Open recent novel',
-                    'work_id': 'recent',
-                  },
-                ],
               ),
             ],
           ),

@@ -210,6 +210,15 @@ void main() {
       expect(result.drops.single.reason, 'unknown_kind');
     });
 
+    test('同一条追问换个按钮名也只保留一次', () {
+      final result = ChatNextActionArbiter.judge([
+        {'kind': 'prompt', 'label': '续写', 'prompt': '继续写'},
+        {'kind': 'prompt', 'label': '再写一点', 'prompt': ' 继续写 '},
+      ]);
+      expect(result.actions.single.label, '续写');
+      expect(result.drops.single.reason, 'duplicate_prompt');
+    });
+
     test('传 5 条 → 最多挂 3 条，其余记 drop', () {
       final result = ChatNextActionArbiter.judge([
         for (var i = 0; i < 5; i++)

@@ -107,6 +107,8 @@
   "ai.synopsis_path": "Characters / Iren",
   "ai.synopsis_excerpt": "Iren Vell，27 岁。制图师 Aldous Vell 的外孙女，回到家族故居后……",
   "ai.synopsis_meta": "412 词 · 点击打开 →",
+  "ai.accept_prediction": "采纳",
+  "ai.prediction_tab": "按 Tab 采纳",
   "ai.input_hint": "有什么想法都可以和 AI 说",
   "ai.input_hint_skill": "输入 / 指定使用 skill",
   "ai.input_hint_writing": "不知道怎么写，问问 AI 吧",
