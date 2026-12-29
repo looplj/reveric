@@ -57,6 +57,43 @@ void main() {
         ),
       );
   test(
+    'TokenDance limits inline images to protocols that accept them',
+    () async {
+      final provider = aiProviderBuiltinById(
+        'openai',
+      )!.copyWith(type: 'tokendance');
+      final storage = service(null);
+      final scope = PluginFileScope(
+        pluginId: 'builtin',
+        providerId: provider.id,
+        taskId: 'test',
+      );
+      Future<List<Map<String, dynamic>>> prepare(String model) =>
+          storage.prepareVideos(
+            [(input, file, media)],
+            provider: provider,
+            modelId: model,
+            supportsCertifiedAssets: false,
+            files: scope,
+            taskId: 'test',
+          );
+      for (final id in ['kling-4.0', 'pixverse-v7-i2v']) {
+        await expectLater(
+          prepare(id),
+          throwsA(
+            isA<VideoException>().having(
+              (e) => e.field,
+              'field',
+              'reference_storage',
+            ),
+          ),
+        );
+      }
+      expect((await prepare('seedance-2.5')).single['source']['kind'], 'file');
+    },
+  );
+
+  test(
     'typed video references enforce aggregate inline budget and refuse video inline',
     () async {
       final provider = aiProviderBuiltinById('openai')!;

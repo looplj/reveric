@@ -24,6 +24,7 @@ import '../../../utils/ai_error.dart';
 import '../../../logger/app_logger.dart';
 import '../../../models/ai_provider.dart';
 import '../../../models/network_proxy.dart';
+import '../../../models/tokendance.dart';
 import '../../proxy_client.dart';
 import '../../../models/image/channels.dart';
 import '../image.dart';
@@ -153,6 +154,7 @@ abstract class ImageClient {
         password: config.proxyPassword.trim(),
       ),
       options: BaseOptions(
+        headers: tokenDanceAppHeaders(config.type),
         connectTimeout: imageHttpConnectTimeout,
         sendTimeout: imageHttpDataTimeout,
         receiveTimeout: imageHttpDataTimeout,
@@ -181,6 +183,7 @@ abstract class ImageClient {
             uri,
             headers: {
               ...?headers,
+              ...?tokenDanceAppHeaders(config.type),
               if (headers == null) 'Authorization': 'Bearer $apiKey',
               'Content-Type': 'application/json',
             },

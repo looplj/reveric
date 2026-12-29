@@ -12,6 +12,7 @@ String videoProviderType(VideoProtocol protocol) => switch (protocol) {
   VideoProtocol.apibar_video => 'apibar',
   VideoProtocol.new_api_video => 'api88',
   VideoProtocol.ark_video => 'doubao',
+  VideoProtocol.tokendance_video => 'tokendance',
   VideoProtocol.modelgo_video => 'modelgo',
   VideoProtocol.minimax_video_v2 => 'minimax',
   VideoProtocol.wan_video => 'qwen',

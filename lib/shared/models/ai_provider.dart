@@ -26,6 +26,7 @@ import '../services/proxy_client.dart';
 import 'models_catalog.dart';
 import 'gateway_chat_protocol.dart';
 import 'modelgo.dart';
+import 'tokendance.dart';
 import 'provider_brand.dart' show apiBarOrigin;
 import 'plugin/text.dart';
 import 'plugin/provider_registry.dart';
@@ -51,6 +52,7 @@ enum AiProviderType {
   ooki,
   token91,
   modelgo,
+  tokendance,
   openrouter,
   xai,
   anthropic,
@@ -157,6 +159,14 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     imageProtocol: ImageProtocol.openai_images,
     videoProtocol: VideoProtocol.modelgo_video,
     audioProtocol: AudioProtocol.openai_speech,
+    fixedBaseUrl: true,
+  ),
+  'tokendance': AiProviderTypeConfig(
+    displayName: 'TokenDance',
+    modelIdSource: ModelIdSource.registered,
+    textModelKinds: _chatOnlyKinds,
+    imageProtocol: ImageProtocol.openai_images,
+    videoProtocol: VideoProtocol.tokendance_video,
     fixedBaseUrl: true,
   ),
   'comfyui': AiProviderTypeConfig(
@@ -446,6 +456,7 @@ String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   AiProviderType.sand_ai => 'https://api.sand.ai/compatible/ark/api/v3',
   AiProviderType.agnes => agnesDefaultBaseUrl,
   AiProviderType.codex => 'https://chatgpt.com/backend-api/codex',
+  AiProviderType.tokendance => 'https://tokendance.space/gateway/v1',
   AiProviderType.modelgo => 'https://api.modelgo.ai/v1',
   AiProviderType.openrouter => 'https://openrouter.ai/api/v1',
   AiProviderType.volcengine => 'https://ark.cn-beijing.volces.com/api/v3',
@@ -1028,6 +1039,10 @@ extension AiProviderX on AiProvider {
   GatewayChatProtocol? gatewayChatProtocol(String model) {
     if (typeConfig.usesNewApi || type == AiProviderType.apibar.name) {
       return GatewayChatProtocol.forModel(model);
+    }
+    if (type == AiProviderType.tokendance.name) {
+      return tokenDanceModel(this, model)?.chatProtocol ??
+          GatewayChatProtocol.forModel(model);
     }
     if (type == AiProviderType.modelgo.name) {
       return modelGoChatProtocol(this, model);

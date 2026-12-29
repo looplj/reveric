@@ -9,6 +9,7 @@
 //   assets/translations/zh-CN/production.json
 
 import '../../../models/provider_model.dart';
+import '../../../models/tokendance.dart';
 import '../../../agent/agent_tool_dispatcher.dart';
 import '../../../models/image/config.dart';
 import '../../../models/production/image_request.dart';
@@ -318,13 +319,22 @@ class ReferenceStorageService {
       );
     }
     return inputs.isNotEmpty &&
-        inputs.every((input) => _canInline(input, provider));
+        inputs.every((input) => _canInline(input, provider, modelId));
   }
 
-  bool _canInline(VideoInput input, AiProvider provider) =>
-      (provider.type == 'compshare' ||
-          input.role.kind != VideoMediaKind.video) &&
-      input.mimeType.startsWith('${input.role.kind.name}/');
+  bool _canInline(VideoInput input, AiProvider provider, [String? modelId]) {
+    if (provider.type == 'tokendance' && modelId != null) {
+      final route = tokenDanceVideoRoute(provider, modelId, null);
+      if (route == 'pixverse' ||
+          route?.startsWith('kling/') == true ||
+          (route == 'wan3' && input.role.kind == VideoMediaKind.audio)) {
+        return false;
+      }
+    }
+    return (provider.type == 'compshare' ||
+            input.role.kind != VideoMediaKind.video) &&
+        input.mimeType.startsWith('${input.role.kind.name}/');
+  }
 
   /// 固定整组参考的 OSS 配置，并在发送任何文件前检查每个输入的路径。
   /// 调用方已探测过媒体信息，这里直接复用，不再重复探测。
@@ -377,6 +387,7 @@ class ReferenceStorageService {
     List<(VideoInput, File, VideoMediaInfo)> inputs, {
     required AiProvider provider,
     required bool supportsCertifiedAssets,
+    String? modelId,
     required PluginFileScope files,
     required String taskId,
     AgentCancellationToken? cancellation,
@@ -425,7 +436,7 @@ class ReferenceStorageService {
       if (channel) {
         _validateUpload(provider, input.mimeType, size);
       } else if (target == null && !provider.isComfy) {
-        if (!_canInline(input, provider)) {
+        if (!_canInline(input, provider, modelId)) {
           throw _storageRequired();
         }
         encodedSize += ((size + 2) ~/ 3) * 4;

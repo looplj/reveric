@@ -11,6 +11,7 @@ import '../ai_provider.dart' show ModelIdSource, aiProviderTypeConfigFor;
 import '../openrouter_media.dart';
 import 'catalog.dart';
 import 'request.dart';
+import 'tokendance.dart';
 
 class VideoProtocolOptions {
   const VideoProtocolOptions({
@@ -3077,7 +3078,13 @@ VideoChannelModel? lookupVideoChannelModel(
   if (providerType == 'apibar') {
     return apiBarVideoModels[providerId]?[modelId?.trim()];
   }
-  if (providerType == 'modelgo') {
+  if (providerType == 'tokendance') {
+    final channel = tokenDanceVideos[modelId?.trim()];
+    if (channel != null) {
+      return channel;
+    }
+  }
+  if (providerType == 'modelgo' || providerType == 'tokendance') {
     final id = recognizeVideoModel(modelId);
     if (id == null) {
       return null;
@@ -3088,7 +3095,7 @@ VideoChannelModel? lookupVideoChannelModel(
     }
     final ark = videoChannelModels[VideoProtocol.ark_video]![id];
     if (ark != null) {
-      // ModelGo 不走火山方舟素材认证接口，不继承 supportsCertifiedAssets。
+      // 聚合网关不走火山方舟素材认证接口，不继承 supportsCertifiedAssets。
       final capabilities = VideoModelCapabilities(
         framesRequireAdaptiveRatio: ark.capabilities.framesRequireAdaptiveRatio,
       );

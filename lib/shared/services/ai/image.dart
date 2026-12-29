@@ -22,7 +22,7 @@ import 'package:http/http.dart' as http;
 import '../../models/ai_provider.dart';
 import '../../agent/agent_tool_dispatcher.dart';
 import '../../models/provider_model.dart';
-import '../../models/modelgo.dart';
+import '../../models/tokendance.dart';
 import '../../models/production/image_request.dart'
     show ProductionImageReference;
 import 'video/reference_storage_service.dart';
@@ -32,6 +32,7 @@ import '../../models/image/choices.dart';
 import 'codex/image_client.dart';
 import 'image/agnes.dart';
 import 'image/apibar.dart';
+import 'image/tokendance.dart';
 import 'image/plugin.dart';
 import '../plugins/host.dart';
 import '../plugins/runtime.dart' show PluginExecutionError, PluginHostError;
@@ -450,13 +451,33 @@ class AiImageGenerationService {
       }
       return PluginImageClient(_config, host);
     }
-    if (usesModelGoGeminiImage(_config, model ?? _model)) {
+    final id = model ?? _model;
+    if (_config.type == 'tokendance') {
+      final api = tokenDanceImageApi(id, tokenDanceModel(_config, id));
+      switch (api) {
+        case TokenDanceImageApi.hunyuan:
+          return TokenDanceHyImageClient(_config);
+        case TokenDanceImageApi.kling || TokenDanceImageApi.kling_long:
+          return TokenDanceKlingImageClient(
+            _config,
+            longImage: api == TokenDanceImageApi.kling_long,
+          );
+        case TokenDanceImageApi.ark:
+          return ArkImageClient(
+            _config,
+            endpoint: Uri.parse(
+              _config.effectiveBaseUrl,
+            ).resolve('ark/v3/images/generations'),
+          );
+        case TokenDanceImageApi.gemini:
+          return GeminiImageClient(_config, useGateway: true);
+        case TokenDanceImageApi.openai || null:
+          break;
+      }
+    } else if (usesGatewayGeminiImage(_config, id)) {
       return GeminiImageClient(_config, useGateway: true);
     }
-    final options = lookupProviderImageChannel(
-      _config,
-      model ?? _model,
-    )?.protocolOptions;
+    final options = lookupProviderImageChannel(_config, id)?.protocolOptions;
     if (options is MidjourneyImageOptions) {
       return MidjourneyImageClient(
         _config,

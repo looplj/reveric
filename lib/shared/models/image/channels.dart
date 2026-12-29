@@ -13,6 +13,7 @@ import '../ai_provider.dart'
     show AiProvider, AiProviderX, ModelIdSource, aiProviderTypeConfigFor;
 import '../provider_model.dart';
 import '../modelgo.dart';
+import '../tokendance.dart';
 import '../openrouter_media.dart';
 import 'catalog.dart';
 export 'catalog.dart';
@@ -1024,10 +1025,35 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
   },
 };
 
-// ModelGo 的 Seedream 和 Qwen 参考图走 generations 的 JSON image 字段。
+bool usesGatewayGeminiImage(AiProvider provider, String model) =>
+    provider.type == 'tokendance'
+    ? tokenDanceImageApi(model, tokenDanceModel(provider, model)) ==
+          TokenDanceImageApi.gemini
+    : usesModelGoGeminiImage(provider, model);
+
+ImageChannelModel? _tokenDanceImage(String? id, TokenDanceImageApi? api) {
+  if (id == null) {
+    return null;
+  }
+  if (api == TokenDanceImageApi.kling || api == TokenDanceImageApi.kling_long) {
+    final longImage = api == TokenDanceImageApi.kling_long;
+    return ImageChannelModel(
+      catalogId: id,
+      capabilities: ImageModelCapabilities(
+        referenceTransport: ImageReferenceTransport.url,
+        resolutions: const {'1K', '2K'},
+        maxReferences: longImage ? 3 : null,
+        unlimitedReferences: !longImage,
+      ),
+    );
+  }
+  return _gatewayImage(id, gemini: api == TokenDanceImageApi.gemini);
+}
+
+// ModelGo 和 TokenDance 的 Seedream 和 Qwen 参考图走 generations 的 JSON image 字段。
 // https://modelgo.ai/docs/models/images/seedream
 // https://modelgo.ai/docs/models/images/qwen-image
-ImageChannelModel? _modelGoImage(String? modelId, {required bool gemini}) {
+ImageChannelModel? _gatewayImage(String? modelId, {required bool gemini}) {
   final catalogId = recognizeImageModel(modelId);
   if (gemini) {
     return _geminiChannels[modelId] ?? _geminiChannels[catalogId];
@@ -1053,13 +1079,19 @@ ImageChannelModel? _modelGoImage(String? modelId, {required bool gemini}) {
   return openai[modelId] ?? openai[catalogId];
 }
 
-/// 实例查表时校验 ModelGo 连接指纹，避免换密钥后沿用上一份图片协议。
+/// 实例查表时校验网关连接指纹，避免换密钥后沿用上一份图片协议。
 ImageChannelModel? lookupProviderImageChannel(
   AiProvider provider,
   String modelId,
 ) {
+  if (provider.type == 'tokendance') {
+    return _tokenDanceImage(
+      modelId.trim(),
+      tokenDanceImageApi(modelId, tokenDanceModel(provider, modelId)),
+    );
+  }
   if (provider.type == 'modelgo') {
-    return _modelGoImage(
+    return _gatewayImage(
       modelId.trim(),
       gemini: usesModelGoGeminiImage(provider, modelId),
     );
@@ -1081,8 +1113,14 @@ ImageChannelModel? lookupImageChannelModel(
   if (providerType == 'apibar') {
     return apiBarImageModels[providerId]?[modelId?.trim()];
   }
+  if (providerType == 'tokendance') {
+    return _tokenDanceImage(
+      modelId?.trim(),
+      tokenDanceChannelImageApi(providerId, modelId),
+    );
+  }
   if (providerType == 'modelgo') {
-    return _modelGoImage(
+    return _gatewayImage(
       modelId?.trim(),
       gemini: isModelGoGeminiImageForChannel(providerId, modelId),
     );
@@ -1174,7 +1212,7 @@ String? imageComplexityLabelKey(String level) => switch (level) {
 
 List<String> imageModelsForProvider(String providerType) {
   // 自定义配置也只保留用户从密钥目录选择的型号。
-  if (providerType == 'modelgo') {
+  if (providerType == 'modelgo' || providerType == 'tokendance') {
     return const [];
   }
   return imageChannelModels[aiProviderTypeConfigFor(

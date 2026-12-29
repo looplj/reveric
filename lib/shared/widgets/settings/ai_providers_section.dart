@@ -835,6 +835,9 @@ class ProviderStatusDot extends StatelessWidget {
 
 /// Provider 类型展示名；兼容协议名称及有中英文品牌名的渠道走 locale key。
 String localizedProviderTypeName(BuildContext context, String type) {
+  if (type == 'tokendance') {
+    return context.t(LocaleKeys.providerTypeTokenDance);
+  }
   if (type == 'infistar') {
     return context.t(LocaleKeys.providerTypeInfistar);
   }

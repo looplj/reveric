@@ -28,6 +28,7 @@ import 'interaction_mode_error_cases.dart' as t17_interaction_mode_error;
 import 'interaction_mode_prompt_context_cases.dart'
     as t18_interaction_mode_prompt_context;
 import 'midjourney_cases.dart' as t19_midjourney;
+import 'tokendance_cases.dart' as tokendance;
 import 'modelgo_cases.dart' as t20_modelgo;
 import 'new_api_cases.dart' as t21_new_api;
 
@@ -71,6 +72,7 @@ void main() {
     t18_interaction_mode_prompt_context.main,
   );
   group('midjourney', t19_midjourney.main);
+  group('tokendance', tokendance.main);
   group('modelgo', t20_modelgo.main);
   group('new_api', t21_new_api.main);
 }

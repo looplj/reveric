@@ -4295,6 +4295,9 @@ abstract final class LocaleKeys {
   static const providerDescriptionApi88 = 'provider.description_api88';
   static const providerDescriptionOoki = 'provider.description_ooki';
   static const providerDescriptionToken91 = 'provider.description_token91';
+  static const providerTypeTokenDance = 'provider.type_tokendance';
+  static const providerDescriptionTokenDance =
+      'provider.description_tokendance';
   static const providerDescriptionModelgo = 'provider.description_modelgo';
   static const providerDescriptionOpenrouter =
       'provider.description_openrouter';

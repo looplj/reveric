@@ -41,6 +41,20 @@ const approvedOpenRouterModels = {
 };
 
 void main() {
+  test('TokenDance shares Kling 4.5 Preview capabilities with the catalog', () {
+    const id = 'kling-4.5-preview';
+    final channel = lookupVideoChannelModel('tokendance', id)!;
+    expect(channel.model, same(lookupVideoModel(id)));
+    expect(channel.capabilities.modes, [
+      VideoMode.text,
+      VideoMode.first_frame,
+      VideoMode.first_last_frame,
+    ]);
+    expect(channel.capabilities.supportsLastFrameOnly, isTrue);
+    expect(channel.resolutions, {'480p', '1080p'});
+    expect(channel.durations, {for (var i = 3; i <= 45; i++) i});
+  });
+
   test('Seedance task modes are channel specific and survive snapshots', () {
     for (final (type, id, supported) in [
       ('volcengine', 'doubao-seedance-2-5-260628', true),

@@ -11,6 +11,8 @@ import 'package:reveric/shared/models/provider_model.dart';
 import 'package:reveric/shared/models/modelgo.dart';
 import 'package:reveric/shared/services/ai/media_catalog_cache.dart';
 import 'package:reveric/shared/services/ai/modelgo.dart';
+import 'package:reveric/shared/services/ai/tokendance.dart';
+import 'package:reveric/shared/models/tokendance.dart';
 import 'package:reveric/shared/widgets/settings/provider_config_panel.dart';
 import 'dart:io';
 
@@ -176,6 +178,96 @@ void main() {
     }
   }
 
+  for (final (protocol, path) in [
+    ('tencent:hy-image-generations', 'v1/wand/hunyuan-image/v35-generation'),
+    ('ark:image-generations', 'ark/v3/images/generations'),
+    ('gemini:generate-content', 'v1beta/models/artist:generateContent'),
+  ]) {
+    test('tokendance routes an image alias through $protocol', () async {
+      final provider = _provider('tokendance');
+      addTearDown(() => clearTokenDanceCatalog(provider.id));
+      await tokenDanceModelIds(
+        provider,
+        [
+          {
+            'id': 'artist',
+            'supported_protocols': [protocol],
+            'output_modalities': ['image'],
+          },
+        ],
+        AiModelKind.image,
+        null,
+      );
+      await http.runWithClient(
+        () async {
+          final result = await AiImageGenerationService(
+            provider,
+            model: 'artist',
+          ).generateImage('bird');
+          expect(
+            File(result.localFilePath!).readAsBytesSync(),
+            base64Decode(_png),
+          );
+        },
+        () => MockClient((request) async {
+          expect(
+            request.url.toString(),
+            'https://tokendance.space/gateway/$path',
+          );
+          expect(request.headers['Authorization'], 'Bearer test-key');
+          final body = jsonDecode(request.body);
+          expect(
+            request.headers['X-App-URL'],
+            'https://tokendance.space/apps/01MAYY79E73V1CXCD20Y1J8QVJ',
+          );
+          if (protocol == 'tencent:hy-image-generations') {
+            expect(body['messages'][0]['content'][0]['text'], 'bird');
+            return http.Response(
+              jsonEncode({
+                'choices': [
+                  {
+                    'delta': {
+                      'image': {'url': _image},
+                    },
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (protocol == 'gemini:generate-content') {
+            expect(body['contents'], isNotEmpty);
+            return http.Response(
+              jsonEncode({
+                'candidates': [
+                  {
+                    'content': {
+                      'parts': [
+                        {
+                          'inlineData': {'mimeType': 'image/png', 'data': _png},
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          expect(body['model'], 'artist');
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {'b64_json': _png},
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+    });
+  }
+
   test('ModelGo restores Gemini image routing for an unfamiliar ID', () async {
     final provider = aiProviderBuiltinById(
       'modelgo',
@@ -259,12 +351,14 @@ void main() {
     );
   });
 
-  for (final model in ['doubao-seedream-5.0-pro', 'qwen-image-3.0']) {
-    test('ModelGo $model sends references in the generation JSON', () async {
-      final service = AiImageGenerationService(
-        _provider('modelgo'),
-        model: model,
-      );
+  for (final (type, model, base) in [
+    ('modelgo', 'doubao-seedream-5.0-pro', 'https://api.modelgo.ai/v1'),
+    ('modelgo', 'qwen-image-3.0', 'https://api.modelgo.ai/v1'),
+    ('tokendance', 'seedream-5.0-pro', 'https://tokendance.space/gateway/v1'),
+    ('tokendance', 'qwen-image-2.1-pro', 'https://tokendance.space/gateway/v1'),
+  ]) {
+    test('$type $model sends references in the generation JSON', () async {
+      final service = AiImageGenerationService(_provider(type), model: model);
       await http.runWithClient(
         () async {
           final result = await service.editImages(
@@ -277,9 +371,12 @@ void main() {
           );
         },
         () => _ReferenceClient((request) async {
+          expect(request.url.toString(), '$base/images/generations');
           expect(
-            request.url.toString(),
-            'https://api.modelgo.ai/v1/images/generations',
+            request.headers['X-App-URL'],
+            type == 'tokendance'
+                ? 'https://tokendance.space/apps/01MAYY79E73V1CXCD20Y1J8QVJ'
+                : null,
           );
           expect(request.headers['Authorization'], 'Bearer test-key');
           final body = jsonDecode(request.body);
@@ -1402,6 +1499,7 @@ class _ReferenceClient extends MockClient {
               'reference.test',
             }.contains(request.url.host)) {
           expect(request.headers['Authorization'], isNull);
+          expect(request.headers['X-App-URL'], isNull);
           return http.Response.bytes(
             base64Decode(_png),
             200,

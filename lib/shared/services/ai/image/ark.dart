@@ -13,7 +13,8 @@ import '../../../models/image/channels.dart';
 import 'client.dart';
 
 class ArkImageClient extends ImageClient {
-  ArkImageClient(super.config);
+  ArkImageClient(super.config, {this.endpoint});
+  final Uri? endpoint;
 
   @override
   Future<ProviderSubmitResult> submit(
@@ -28,9 +29,10 @@ class ArkImageClient extends ImageClient {
       references.add(await imageInputAsUrlOrDataUri(image, outputs));
     }
     final data = await postImageJson(
-      Uri.parse(
-        '${config.effectiveBaseUrl.replaceFirst(RegExp(r'/+$'), '')}/images/generations',
-      ),
+      endpoint ??
+          Uri.parse(
+            '${config.effectiveBaseUrl.replaceFirst(RegExp(r'/+$'), '')}/images/generations',
+          ),
       {
         'model': request.model,
         'prompt': request.prompt,

@@ -116,6 +116,7 @@ bool requiresVideoModelMapping(String type) =>
 bool supportsUnlistedVideoAudio(AiProvider provider) =>
     switch (provider.typeConfig.videoProtocol) {
       VideoProtocol.ark_video ||
+      VideoProtocol.tokendance_video ||
       VideoProtocol.modelgo_video ||
       VideoProtocol.wan_video ||
       VideoProtocol.openrouter_video ||

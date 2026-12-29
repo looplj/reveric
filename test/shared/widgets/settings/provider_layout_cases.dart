@@ -146,27 +146,24 @@ void main() {
     ]);
   });
   testWidgets(
-    'MiMo presets both chat and speech on desktop',
+    'Chinese picker shows local names for TokenDance and MiMo and keeps MiMo presets',
     (tester) async {
       expect(providerTypePickerKinds('mimo'), [
         AiModelKind.chat,
         AiModelKind.audio,
       ]);
-      late AiProvider draft;
       await tester.pumpWidget(
         _wrap(
-          Builder(
-            builder: (context) {
-              draft = newProviderDraft(context, 'mimo');
-              return const SizedBox.shrink();
-            },
-          ),
+          ProviderTypePicker(showHeader: true, onPick: (_) {}),
           true,
           locale: const Locale('zh', 'CN'),
         ),
       );
       await tester.pumpAndSettle();
-      expect(draft.name, '小米 MiMo');
+      expect(find.text('词元跳动'), findsOneWidget);
+      expect(find.text('小米'), findsOneWidget);
+      final draft = newProviderDraft(tester.element(find.text('小米')), 'mimo');
+      expect(draft.name, '小米');
       expect(draft.effectiveBaseUrl, 'https://api.xiaomimimo.com/v1');
       expect(draft.availableModels, mimoPresetChatModels);
       expect(draft.availableAudioModels, audioModelsForProvider('mimo'));
@@ -175,7 +172,10 @@ void main() {
         isNull,
       );
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.android,
+    }),
   );
   testWidgets(
     'MiMo saves the selected cluster using the provider Base URL',
@@ -1114,6 +1114,8 @@ void _draftFlowTests() {
       await tester.tap(find.text('Add Custom'));
       await tester.pumpAndSettle();
       expect(find.byType(ProviderTypePickerPanel), findsOneWidget);
+      expect(find.text('TokenDance'), findsOneWidget);
+      expect(find.text('Xiaomi MiMo'), findsOneWidget);
       expect(find.text('88API'), findsOneWidget);
       expect(find.text('OpenAI Compatible'), findsNothing);
       await tester.tap(find.text('API formats'));

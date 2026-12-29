@@ -26,6 +26,7 @@ import 'package:reveric/shared/services/production/generate_orchestrator.dart'
     show compileProductionVideoRequest;
 import 'package:reveric/shared/services/ai/video/ark.dart';
 import 'package:reveric/shared/services/ai/video/modelgo.dart';
+import 'package:reveric/shared/services/ai/video/tokendance.dart';
 import 'package:reveric/shared/services/ai/video/new_api.dart';
 import 'package:reveric/shared/services/ai/video/atlascloud.dart';
 import 'package:reveric/shared/services/ai/video/bach.dart';
@@ -60,6 +61,7 @@ VideoRequest request(
       : protocol == VideoProtocol.apibar_video ||
             protocol == VideoProtocol.ark_video ||
             protocol == VideoProtocol.new_api_video ||
+            protocol == VideoProtocol.tokendance_video ||
             protocol == VideoProtocol.modelgo_video
       ? '720p'
       : protocol == VideoProtocol.minimax_video_v2
@@ -156,6 +158,13 @@ VideoClient client(VideoProtocol protocol, http.Client transport) =>
         endpoint: Uri.parse('https://example.com/proxy/v1'),
         apiKey: 'secret',
       ),
+      VideoProtocol.tokendance_video => tokenDanceVideoClient(
+        aiProviderBuiltinById(
+          'openai',
+        )!.copyWith(type: 'tokendance', apiKey: 'secret'),
+        request(protocol, 'seedance-2.6'),
+        transport,
+      ),
       VideoProtocol.modelgo_video => ModelGoContentClient(
         httpClient: transport,
         providerType: videoProviderType(protocol),
@@ -208,7 +217,9 @@ Map<String, dynamic> receipt(VideoProtocol protocol) => switch (protocol) {
     'task_id': 'billing-task',
     'video_id': 'task-1',
   },
-  VideoProtocol.modelgo_video || VideoProtocol.ark_video => {'id': 'task-1'},
+  VideoProtocol.tokendance_video ||
+  VideoProtocol.modelgo_video ||
+  VideoProtocol.ark_video => {'id': 'task-1'},
   VideoProtocol.apibar_video ||
   VideoProtocol.minimax_video_v2 => {'task_id': 'task-1'},
   VideoProtocol.wan_video => {
@@ -278,7 +289,9 @@ Map<String, dynamic> result(
     'internal_status': 'pending',
     if (withUrl) 'url': 'https://result.example/movie.mp4',
   },
-  VideoProtocol.modelgo_video || VideoProtocol.ark_video => {
+  VideoProtocol.tokendance_video ||
+  VideoProtocol.modelgo_video ||
+  VideoProtocol.ark_video => {
     'id': 'task-1',
     'status': status,
     'content': {if (withUrl) 'video_url': 'https://result.example/movie.mp4'},
@@ -427,6 +440,7 @@ void main() {
       (VideoProtocol.new_api_video, 'doubao-seedance-$version'),
       (VideoProtocol.atlascloud_video, 'bytedance/seedance-$version'),
       (VideoProtocol.modelgo_video, 'doubao-seedance-$version'),
+      (VideoProtocol.tokendance_video, 'seedance-$version'),
     ],
   ]) {
     test(
@@ -1186,7 +1200,8 @@ void main() {
   )) {
     final fixtureModel = protocol == VideoProtocol.modelgo_video
         ? 'unlisted-model'
-        : protocol == VideoProtocol.apibar_video
+        : protocol == VideoProtocol.apibar_video ||
+              protocol == VideoProtocol.tokendance_video
         ? 'seedance-2.6'
         : videoModelsForProvider(videoProviderType(protocol)).first;
     test(

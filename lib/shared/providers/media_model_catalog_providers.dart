@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import '../models/openrouter_media.dart';
 import '../services/ai/media_catalog_cache.dart';
 import '../services/ai/modelgo.dart';
+import '../services/ai/tokendance.dart';
 import '../services/ai/apibar.dart';
 import '../services/ai/purefox_media.dart';
 import 'settings_providers.dart';
@@ -32,6 +33,7 @@ final mediaModelCatalogsProvider = FutureProvider<void>((ref) async {
   );
   final providers = settings.aiSettings.providers;
   await restoreModelGoCatalogs(providers, cache);
+  await restoreTokenDanceCatalogs(providers, cache);
   await restoreOpenRouterMediaModels(providers, cache);
   if (!ref.mounted) {
     return;

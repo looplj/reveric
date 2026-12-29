@@ -344,17 +344,18 @@ void main() {
     });
   }
 
-  for (final type in ['openai_compatible', 'agnes', 'modelgo']) {
+  for (final type in ['openai_compatible', 'agnes', 'modelgo', 'tokendance']) {
     test('$type requests and image downloads use the provider proxy', () async {
       final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => proxy.close(force: true));
-      final calls = <(String, String, String?, String?)>[];
+      final calls = <(String, String, String?, String?, String?)>[];
       proxy.listen((request) async {
         calls.add((
           request.method,
           request.uri.path,
           request.headers.value(HttpHeaders.authorizationHeader),
           request.headers.value(HttpHeaders.proxyAuthorizationHeader),
+          request.headers.value('X-App-URL'),
         ));
         await request.drain<void>();
         if (request.method == 'POST') {
@@ -379,26 +380,26 @@ void main() {
         proxyUsername: 'user',
         proxyPassword: 'secret',
       );
-      expect(
-        Uri.parse(configured.effectiveBaseUrl).host,
-        switch (type) {
-          'agnes' => 'apihub.agnes-ai.com',
-          'modelgo' => 'api.modelgo.ai',
-          _ => '127.0.0.1',
-        },
-      );
+      expect(Uri.parse(configured.effectiveBaseUrl).host, switch (type) {
+        'agnes' => 'apihub.agnes-ai.com',
+        'modelgo' => 'api.modelgo.ai',
+        'tokendance' => 'tokendance.space',
+        _ => '127.0.0.1',
+      });
       final service = AiImageGenerationService(
         configured,
         model: switch (type) {
           'agnes' => 'agnes-image-2.0-flash',
           'modelgo' => 'gpt-image-2',
+          'tokendance' => 'minimax-h3-image',
           _ => 'image-advance',
         },
       );
       final generated = await service.generateImage('cover');
       expect(File(generated.localFilePath!).readAsBytesSync(), _pngBytes);
+      final prefix = type == 'tokendance' ? '/gateway/v1' : '/v1';
       expect(calls.map((c) => (c.$1, c.$2)), [
-        ('POST', '/v1/images/generations'),
+        ('POST', '$prefix/images/generations'),
         ('GET', '/generated.png'),
       ]);
       final edited = await service.editImages(
@@ -410,12 +411,18 @@ void main() {
         ('GET', '/reference.png'),
         (
           'POST',
-          type == 'agnes' ? '/v1/images/generations' : '/v1/images/edits',
+          type == 'agnes' ? '/v1/images/generations' : '$prefix/images/edits',
         ),
         ('GET', '/generated.png'),
       ]);
       for (final call in calls) {
         expect(call.$3, call.$1 == 'POST' ? 'Bearer test-api-key' : null);
+        expect(
+          call.$5,
+          type == 'tokendance' && call.$1 == 'POST'
+              ? 'https://tokendance.space/apps/01MAYY79E73V1CXCD20Y1J8QVJ'
+              : null,
+        );
         expect(call.$4, 'Basic ${base64Encode(utf8.encode('user:secret'))}');
       }
       await generated.disposeTemporary();
@@ -517,6 +524,7 @@ class _FixtureHttpClient implements HttpClient {
       '127.0.0.1',
       'apihub.agnes-ai.com',
       'api.modelgo.ai',
+      'tokendance.space',
       'results.invalid',
       'reference.example',
     }.contains(url.host)) {

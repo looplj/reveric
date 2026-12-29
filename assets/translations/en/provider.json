@@ -203,6 +203,8 @@
   "provider.description_openai_compatible": "Connect to an OpenAI-compatible service using its base URL and API key.",
   "provider.description_api88": "Access models from multiple providers through 88API for chat, image, video, and speech generation.",
   "provider.description_ooki": "Access models from multiple providers through OOKiAPI for chat, image, video, and speech generation.",
+  "provider.type_tokendance": "TokenDance",
+  "provider.description_tokendance": "Use one TokenDance API key for chat, image generation, and video generation.",
   "provider.description_modelgo": "Use one ModelGo API key for chat, image and video generation, and text to speech.",
   "provider.description_openrouter": "Access models from multiple providers through OpenRouter with one API key and account balance.",
   "provider.description_xai": "Access xAI Grok models for chat and image generation.",

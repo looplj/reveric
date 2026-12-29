@@ -59,6 +59,7 @@ import '../../services/ai/purefox_media.dart';
 import '../../models/network_proxy.dart';
 import '../../models/image/channels.dart';
 import '../../services/ai/modelgo.dart';
+import '../../services/ai/tokendance.dart';
 import '../../models/openrouter_media.dart';
 import '../../models/audio/channels.dart';
 import '../../models/video/channels.dart';
@@ -1019,6 +1020,7 @@ Future<List<String>> fetchProviderModels(
   }
   final remoteMedia =
       config.typeEnum == AiProviderType.openrouter ||
+      config.typeEnum == AiProviderType.tokendance ||
       config.typeEnum == AiProviderType.modelgo;
   if (kind == AiModelKind.audio && !remoteMedia) {
     return audioModelsForProvider(config.type);
@@ -1095,6 +1097,9 @@ Future<List<String>> fetchProviderModels(
           if (config.hasApiKey)
             'Authorization': 'Bearer ${config.effectiveApiKey}',
         };
+      case AiProviderType.tokendance:
+        url = baseUri.replace(path: '$basePath/models');
+        headers = const {};
       case AiProviderType.atlascloud when kind == AiModelKind.image:
         final rootPath = basePath.replaceFirst(RegExp(r'/v1/?$'), '');
         url = baseUri.replace(
@@ -1141,6 +1146,12 @@ Future<List<String>> fetchProviderModels(
             )
             .where((name) => !name.contains('/tunedModels/'))
             .toList(),
+      AiProviderType.tokendance => await tokenDanceModelIds(
+        config,
+        body['data'] as List,
+        kind,
+        cache,
+      ),
       AiProviderType.modelgo => await modelGoModelIds(
         config,
         body['data'] as List,

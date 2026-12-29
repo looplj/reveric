@@ -56,6 +56,7 @@ import 'minimax.dart';
 import 'openrouter.dart';
 import 'apibar.dart';
 import 'modelgo.dart';
+import 'tokendance.dart';
 import 'purefox.dart';
 import '../new_api.dart';
 import '../trace_reporter_service.dart'
@@ -803,6 +804,7 @@ class VideoTaskService {
       ],
       provider: provider,
       supportsCertifiedAssets: providerAssets,
+      modelId: task.modelId,
       files: scope,
       taskId: task.id,
       cancellation: cancellation,
@@ -1777,6 +1779,13 @@ class VideoTaskService {
         providerType: type,
         endpoint: endpoint,
         apiKey: apiKey,
+      ),
+      VideoProtocol.tokendance_video => tokenDanceVideoClient(
+        provider,
+        task.videoRequest,
+        transport,
+        pollingUrl:
+            task.providerState?['queryUrl'] as String? ?? task.pollingUrl,
       ),
       VideoProtocol.modelgo_video => modelGoVideoClient(
         provider,

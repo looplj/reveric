@@ -20,6 +20,7 @@ import '../../../utils/ai_error.dart';
 import '../../../localization/ai_run_failure_localization.dart';
 import '../../../logger/app_logger.dart';
 import '../../../models/ai_run_failure.dart';
+import '../../../models/tokendance.dart';
 import '../../../models/video/capabilities.dart';
 import '../../../models/video/request.dart';
 import '../../../models/video/task_result.dart';
@@ -383,6 +384,7 @@ abstract class VideoClient {
           ..followRedirects = false
           ..headers.addAll({
             'Authorization': 'Bearer $apiKey',
+            ...?tokenDanceAppHeaders(providerType),
             'Accept': 'application/json',
             'Content-Type': 'application/json',
           });

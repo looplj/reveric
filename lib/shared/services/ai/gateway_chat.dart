@@ -12,6 +12,7 @@ import '../../agent/client/gemini_client.dart';
 import '../../agent/client/trace_headers_http_client.dart';
 import '../../models/ai_provider.dart';
 import '../../models/gateway_chat_protocol.dart';
+import '../../models/tokendance.dart';
 import '../../models/models_catalog.dart' show useThinkingField;
 
 ProviderClient createGatewayChatClient(
@@ -24,9 +25,11 @@ ProviderClient createGatewayChatClient(
   String? cacheKeyUserId,
 }) {
   final root = config.effectiveBaseUrl.replaceFirst(RegExp(r'/v1$'), '');
+  final headers = tokenDanceAppHeaders(config.type);
   return switch (protocol) {
     GatewayChatProtocol.responses => OpenAIResponsesClient(
       apiKey: config.effectiveApiKey,
+      defaultHeaders: headers,
       baseUrl: config.effectiveBaseUrl,
       model: model,
       httpClient: httpClient,
@@ -35,6 +38,7 @@ ProviderClient createGatewayChatClient(
     ),
     GatewayChatProtocol.anthropic => AnthropicClient(
       apiKey: config.effectiveApiKey,
+      defaultHeaders: headers,
       baseUrl: root,
       model: model,
       httpClient: httpClient,
@@ -44,6 +48,7 @@ ProviderClient createGatewayChatClient(
     ),
     GatewayChatProtocol.gemini => GeminiClient(
       apiKey: config.effectiveApiKey,
+      defaultHeaders: headers,
       baseUrl: root,
       model: model,
       httpClient: httpClient,
@@ -53,6 +58,7 @@ ProviderClient createGatewayChatClient(
     ),
     GatewayChatProtocol.openai => OpenAiClient(
       apiKey: config.effectiveApiKey,
+      defaultHeaders: headers,
       baseUrl: config.effectiveBaseUrl,
       model: model,
       httpClient: httpClient,

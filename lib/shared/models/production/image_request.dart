@@ -6,7 +6,6 @@
 import '../ai_provider.dart';
 import '../image/channels.dart';
 import '../provider_model.dart';
-import '../modelgo.dart';
 import 'view_presets.dart';
 
 class ProductionImageDraft {
@@ -163,7 +162,7 @@ class ProductionImageCapabilities {
             ));
 
   bool get _usesRatioParameters =>
-      usesModelGoGeminiImage(provider, model) ||
+      usesGatewayGeminiImage(provider, model) ||
       provider.typeConfig.imageProtocol == ImageProtocol.openrouter_image ||
       provider.typeConfig.imageProtocol == ImageProtocol.gemini_image ||
       (provider.typeConfig.imageProtocol == ImageProtocol.new_api_images &&

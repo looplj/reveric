@@ -21,6 +21,7 @@ const providerChannelUrls = {
   'ooki': 'https://ookiapi.com/',
   'token91': 'https://91token.com/keys',
   'openai': 'https://platform.openai.com/api-keys',
+  'tokendance': 'https://tokendance.space/keys',
   'modelgo':
       'https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme',
   'openrouter': 'https://openrouter.ai/settings/keys',
@@ -60,6 +61,7 @@ const providerLogoAssets = <String, String>{
   'doubao_audio': 'assets/icons/providers/doubao.png',
   'minimax': 'assets/icons/providers/minimax.png',
   'mimo': 'assets/icons/providers/mimo.png',
+  'tokendance': 'assets/icons/providers/tokendance.svg',
   'modelgo': 'assets/icons/providers/modelgo.png',
   'openrouter': 'assets/icons/providers/openrouter.png',
   'xai': 'assets/icons/providers/xai.png',

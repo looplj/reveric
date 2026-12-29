@@ -480,6 +480,23 @@ final Map<String, VideoModelCatalogEntry> videoModelsCatalog = {
       references: {VideoMediaKind.image: _frameImages},
     ),
   ),
+  'kling-4.5-preview': VideoModelCatalogEntry(
+    capabilities: VideoModelCapabilities(
+      modes: const [
+        VideoMode.text,
+        VideoMode.first_frame,
+        VideoMode.first_last_frame,
+      ],
+      supportsLastFrameOnly: true,
+      ratios: const {'16:9', '9:16', '1:1'},
+      resolutions: const {'480p', '1080p'},
+      durations: {for (var i = 3; i <= 45; i++) i},
+      maxReferences: 7,
+      references: const {
+        VideoMediaKind.image: VideoReferenceLimits(maxCount: 7),
+      },
+    ),
+  ),
   'kling-v3.0-pro': VideoModelCatalogEntry(
     aliases: {'kling-v3-0-pro'},
     capabilities: VideoModelCapabilities(

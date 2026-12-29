@@ -59,6 +59,7 @@ class AiProviderInitializer {
   bool get _logChatResponses =>
       _config.type == AiProviderType.mimo.name ||
       _config.type == AiProviderType.apibar.name ||
+      _config.type == AiProviderType.tokendance.name ||
       _config.type == AiProviderType.modelgo.name;
 
   Future<ProviderClient> initialize() {
