@@ -26,6 +26,7 @@ import '../../services/production/inputs.dart';
 import '../../services/production/image_generation.dart';
 import 'history.dart';
 import 'image_candidates.dart';
+import 'result_retry_button.dart';
 import 'support.dart';
 
 class ProductionImageHistory extends HookConsumerWidget {
@@ -76,6 +77,7 @@ class ProductionImageHistory extends HookConsumerWidget {
       rows: [
         for (var i = 0; i < list.length; i++)
           Builder(
+            key: ValueKey(list[i].id),
             builder: (context) {
               final run = list[i];
               final inUse =
@@ -123,12 +125,11 @@ class ProductionImageHistory extends HookConsumerWidget {
                       }),
                     ),
                   if (run.status.name == 'action_required')
-                    RevericButton.secondary(
+                    ProductionResultRetryButton(
                       label: context.t(
                         refetch?.action ?? LocaleKeys.commonRetry,
                       ),
-                      size: RevericButtonSize.compact,
-                      onPressed: () => productionRun(
+                      onRetry: () => productionRun(
                         context,
                         () => commands.retrySaveOutput(node.clipId!, run.id),
                       ),

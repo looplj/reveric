@@ -26,6 +26,7 @@ import '../../services/production/canvas_service.dart';
 import '../../services/production/audio_generation.dart';
 import '../../services/production/inputs.dart';
 import 'history.dart';
+import 'result_retry_button.dart';
 import 'support.dart';
 
 class ProductionAudioHistory extends HookConsumerWidget {
@@ -72,6 +73,7 @@ class ProductionAudioHistory extends HookConsumerWidget {
       rows: [
         for (var i = 0; i < list.length; i++)
           Builder(
+            key: ValueKey(list[i].id),
             builder: (context) {
               final run = list[i];
               final result = run.resultAssetId;
@@ -127,14 +129,13 @@ class ProductionAudioHistory extends HookConsumerWidget {
                       }),
                     ),
                   if (run.status.name == 'action_required')
-                    RevericButton.secondary(
+                    ProductionResultRetryButton(
                       label: context.t(
                         pendingPrediction
                             ? LocaleKeys.productionRetryFetch
                             : LocaleKeys.productionRetrySave,
                       ),
-                      size: RevericButtonSize.compact,
-                      onPressed: () => productionRun(
+                      onRetry: () => productionRun(
                         context,
                         () => service
                             .audioCommands(jobs)

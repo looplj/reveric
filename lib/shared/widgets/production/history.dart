@@ -34,6 +34,7 @@ import '../../theme/theme.dart';
 import 'elapsed_time.dart' show productionElapsedLabel;
 import 'node_card.dart' show ProductionAssetThumb;
 import 'popover.dart';
+import 'result_retry_button.dart';
 import 'support.dart';
 import 'draft_completion.dart';
 import 'storage_dialog.dart';
@@ -121,6 +122,7 @@ class ProductionHistory extends HookConsumerWidget {
       rows: [
         for (var i = 0; i < list.length; i++)
           Builder(
+            key: ValueKey(list[i].id),
             builder: (context) {
               final task = list[i];
               final result = task.resultAssetId;
@@ -265,12 +267,11 @@ class ProductionHistory extends HookConsumerWidget {
                           : () => run(() => confirm(task)),
                     ),
                   if (retryable)
-                    RevericButton.secondary(
+                    ProductionResultRetryButton(
                       label: context.t(
                         recovery?.actionKey ?? LocaleKeys.commonRetry,
                       ),
-                      size: RevericButtonSize.compact,
-                      onPressed: busy.value
+                      onRetry: busy.value
                           ? null
                           : () => run(
                               () => commands().retry(node.clipId!, task.id),

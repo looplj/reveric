@@ -4,6 +4,7 @@
 //   lib/shared/widgets/production/history.dart
 //   lib/shared/services/storyboard/service.dart
 //   lib/shared/services/production/image_service.dart
+import 'dart:async';
 import 'dart:io';
 
 import 'package:reveric/shared/models/generation/task.dart';
@@ -21,11 +22,15 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import '../../../helpers/test_asset_loader.dart';
 import 'package:reveric/shared/models/production/image_request.dart';
 import 'package:reveric/shared/models/video/request.dart';
+import 'package:reveric/shared/models/video/task_result.dart';
 import 'package:reveric/shared/models/audio/request.dart';
+import 'package:reveric/shared/providers/video_tasks.dart';
+import 'package:reveric/shared/services/ai/video/task_service.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
+import 'package:reveric/shared/services/production/result_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -33,6 +38,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/storyboard.dart';
+
+class _VideoTasks extends Fake implements VideoTaskService {
+  _VideoTasks(this.database);
+
+  @override
+  final app.AppDatabase database;
+  final requests = <String>[];
+  final result = Completer<void>();
+
+  @override
+  Future<void> resumeAfterConfigurationFixed(String id) {
+    requests.add(id);
+    return result.future;
+  }
+}
 
 Widget wrap(Widget child, {Locale locale = const Locale('en')}) =>
     EasyLocalization(
@@ -684,7 +704,7 @@ void main() {
   }
 
   testWidgets(
-    'video history explains stopped wait and offers Fetch again instead of Retry',
+    'video history explains stopped wait and restores Fetch again after failure',
     (tester) async {
       final db = NovelContentDatabase.forTest(NativeDatabase.memory());
       final appDb = app.AppDatabase.forTest(NativeDatabase.memory());
@@ -730,8 +750,15 @@ void main() {
               ),
             ),
           );
+      final jobs = _VideoTasks(appDb);
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            videoTaskServiceProvider.overrideWith((_) async => jobs),
+            productionResultServiceProvider.overrideWithValue(
+              ProductionResultService(appDb, (_) async => canvasService),
+            ),
+          ],
           child: wrap(
             ProductionHistory(
               service: canvasService,
@@ -754,6 +781,32 @@ void main() {
       expect(find.text('Fetch again'), findsOneWidget);
       expect(find.textContaining('Action required'), findsNothing);
       expect(find.text('Retry'), findsNothing);
+      final button = find.widgetWithText(OutlinedButton, 'Fetch again');
+      final bounds = tester.getRect(button);
+      await tester.tap(button);
+      await tester.pump();
+      expect(tester.getRect(button), bounds);
+      expect(tester.widget<OutlinedButton>(button).enabled, isFalse);
+      expect(
+        find.descendant(
+          of: button,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(button);
+      await tester.pump();
+      expect(jobs.requests, ['stopped-video']);
+      jobs.result.completeError(
+        const VideoException(
+          VideoErrorCode.unavailable,
+          providerMessage: 'Offline',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Offline'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(tester.widget<OutlinedButton>(button).enabled, isTrue);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
