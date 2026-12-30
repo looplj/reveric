@@ -13,8 +13,38 @@ class _RenderTask {
     this.projects,
     this.runner,
     this.directory,
-    this.token,
-  );
+    this.token, {
+    this.videoCodec = 'h264',
+    this.watermark,
+  });
+  final String videoCodec;
+  int? _backend;
+
+  Future<ComposeVideoEncoder> openEncoder(
+    _OpenEncoder? open,
+    File output,
+    (int, int) size, {
+    required bool preview,
+  }) async {
+    final crf = preview ? 23 : 18;
+    if (open != null) {
+      return open(output, size, document.fps, crf, token);
+    }
+    await initializeMediaRuntime();
+    final encoder = await ComposeVideoEncoder.open(
+      file: output,
+      width: size.$1,
+      height: size.$2,
+      fps: document.fps,
+      crf: crf,
+      cancellation: token,
+      videoCodec: videoCodec,
+      pinnedBackend: _backend,
+    );
+    // 文件预览按块缓存，后续块使用首段的后端，避免混入不同参数集。
+    _backend = encoder.backend;
+    return encoder;
+  }
 
   final EditingDocument document;
   final EditingService projects;
@@ -28,7 +58,35 @@ class _RenderTask {
     tempDir: directory,
     enableIntraProxy: true,
   );
-  final _canvas = ComposeCanvasRenderer();
+  final EditingWatermarkCorner? watermark;
+  ui.Image? _logo;
+  late final _canvas = ComposeCanvasRenderer(
+    drawForeground: watermark == null ? null : _drawWatermark,
+  );
+
+  // 在合成帧最后绘制一次，避免加水印时整片重新解码和软件编码。
+  void _drawWatermark(ui.Canvas canvas, int width, int height) {
+    final logo = _logo!;
+    final edge = math.min(width, height);
+    final margin = (edge * .025).roundToDouble();
+    final w = (edge * .30).roundToDouble() * 2;
+    final h = w * logo.height / logo.width;
+    final right = width - margin - w;
+    final bottom = height - margin - h;
+    final (x, y) = switch (watermark!) {
+      EditingWatermarkCorner.top_left => (margin, margin),
+      EditingWatermarkCorner.top_right => (right, margin),
+      EditingWatermarkCorner.bottom_left => (margin, bottom),
+      EditingWatermarkCorner.bottom_right => (right, bottom),
+    };
+    canvas.drawImageRect(
+      logo,
+      ui.Rect.fromLTWH(0, 0, logo.width.toDouble(), logo.height.toDouble()),
+      ui.Rect.fromLTWH(x, y, w, h),
+      ui.Paint()..filterQuality = ui.FilterQuality.medium,
+    );
+  }
+
   late final _audioWindows = [
     for (final clip in document.clips)
       if (EditingRenderService._hasAudio(
@@ -74,6 +132,7 @@ class _RenderTask {
 
   Future<void> dispose() async {
     _canvas.releaseTextures();
+    _logo?.dispose();
     await Future.wait([_decoder.dispose(), _bridge.dispose()]);
   }
 
@@ -85,11 +144,7 @@ class _RenderTask {
     );
   }
 
-  Future<Uint8List> _draw(
-    ComposeFramePlan plan,
-    (int, int) size, {
-    bool png = false,
-  }) {
+  Future<Uint8List> _draw(ComposeFramePlan plan, (int, int) size) {
     _check();
     return _canvas.renderFrame(
       plan,
@@ -97,58 +152,77 @@ class _RenderTask {
       height: _timeline.size.$2,
       decoder: _decoder,
       scale: math.min(size.$1, size.$2) / 1080,
-      asPng: png,
+      asPng: true,
     );
   }
 
   Future<Uint8List> still(int frame, (int, int) size) async {
     final plan = await _plan(frame, EditingSubtitles.burn);
-    await _decoder.preparedBatches([plan], token).drain<void>();
-    final bytes = await _draw(plan, size, png: true);
+    await _decoder
+        .preparedBatches(
+          [plan],
+          token,
+          scale: math.min(size.$1, size.$2) / 1080,
+        )
+        .drain<void>();
+    final bytes = await _draw(plan, size);
     _check();
     return bytes;
   }
 
   Future<void> encode(
-    _OpenEncoder open,
+    ComposeVideoEncoder encoder,
     _BlockRange range,
-    File output,
-    bool preview,
     void Function(double) progress,
   ) async {
     final (:size, :start, :count, :subtitles) = range;
-    final encoder = await open(
-      output,
-      size,
-      document.fps,
-      preview ? 23 : 18,
-      token,
-    );
-    try {
-      final limit = Platform.isAndroid || Platform.isIOS ? 12 : 24;
-      for (var base = start; base < start + count; base += limit) {
-        final end = math.min(base + limit, start + count);
-        final plans = <ComposeFramePlan>[];
-        for (var frame = base; frame < end; frame++) {
-          final plan = await _plan(frame, subtitles);
-          if (plans.isEmpty || !plans.last.hasSameDrawingAs(plan)) {
-            plans.add(plan);
-          }
-        }
-        var i = 0;
-        await for (final group in _decoder.preparedBatches(plans, token)) {
-          for (final plan in group) {
-            i++;
-            final next = i == plans.length ? end : plans[i].frame;
-            await encoder.addFrame(await _draw(plan, size), next - plan.frame);
-            progress((next - start) / count);
-          }
-        }
-        await Future<void>.delayed(Duration.zero);
+    if (watermark != null && _logo == null) {
+      final asset = await rootBundle.load(
+        'assets/logo/reveric_production_watermark.png',
+      );
+      final codec = await ui.instantiateImageCodec(
+        asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes),
+      );
+      try {
+        _logo = (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
       }
-      await encoder.finish();
-    } finally {
-      await encoder.dispose();
+    }
+    final limit = Platform.isAndroid || Platform.isIOS ? 12 : 24;
+    for (var base = start; base < start + count; base += limit) {
+      final end = math.min(base + limit, start + count);
+      final plans = <ComposeFramePlan>[];
+      for (var frame = base; frame < end; frame++) {
+        final plan = await _plan(frame, subtitles);
+        if (plans.isEmpty || !plans.last.hasSameDrawingAs(plan)) {
+          plans.add(plan);
+        }
+      }
+      var i = 0;
+      await for (final group in _decoder.preparedBatches(
+        plans,
+        token,
+        scale: math.min(size.$1, size.$2) / 1080,
+      )) {
+        for (final plan in group) {
+          i++;
+          final next = i == plans.length ? end : plans[i].frame;
+          _check();
+          await _canvas.encodeFrame(
+            plan,
+            width: _timeline.size.$1,
+            height: _timeline.size.$2,
+            decoder: _decoder,
+            scale: math.min(size.$1, size.$2) / 1080,
+            encoder: encoder,
+            repeat: next - plan.frame,
+          );
+
+          progress((next - start) / count);
+        }
+      }
+      await Future<void>.delayed(Duration.zero);
     }
   }
 

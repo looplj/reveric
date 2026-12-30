@@ -24,7 +24,7 @@ editing 负责组织素材并剪辑成片，FFmpeg 负责素材加工。需要�
 | `listen_audio` | `editing_id`、`expected_revision`、`start_frame`、`end_frame` | 试听处理后的混音。可传 `solo_clip_id` 单听一个发声片段。 |
 | `frames` | `editing_id`、`expected_revision`、`frames` | 返回合成时间线的画面拼图 |
 | `preview` | `editing_id`、`expected_revision` | 返回 480p MP4 |
-| `export` | `editing_id`、`expected_revision`，可选 `resolution` | 在剪辑所在的制作画布生成关联视频节点 |
+| `export` | `editing_id`、`expected_revision` | 可选 `resolution`、`video_codec`（默认 `h264`，也可选 `hevc`）。在剪辑所在的制作画布生成关联视频节点 |
 | `cleanup` | `run_id` | 清理已结束预览任务的会话输出，重复执行安全 |
 
 ## 定位与读取

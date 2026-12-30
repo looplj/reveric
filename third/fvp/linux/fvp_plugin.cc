@@ -6,6 +6,7 @@
 #include "include/fvp/fvp_plugin.h"
 
 #include <algorithm>
+#include <atomic>
 #include <flutter_linux/flutter_linux.h>
 #include <gtk/gtk.h>
 #include <gdk/gdkx.h>
@@ -105,7 +106,8 @@ public:
     g_object_unref(flTex);
   }
 
-  int64_t textureId;
+  std::atomic<double> renderedTime{-1.0};
+  int64_t textureId = -1;
   int width;
   int height;
 private:
@@ -159,7 +161,7 @@ static gboolean player_texture_populate(FlTextureGL *texture, uint32_t *target, 
   const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
   if (scissor)
     glDisable(GL_SCISSOR_TEST);
-  self->player->renderVideo();
+  self->player->renderedTime.store(self->player->renderVideo());
   if (scissor)
     glEnable(GL_SCISSOR_TEST);
 
@@ -234,6 +236,13 @@ static void fvp_plugin_handle_method_call(
     auto player = make_shared<TexturePlayer>(handle, tex, width, height, self->tex_registrar);
     self->players[player->textureId] = player;
     g_autoptr(FlValue) result = fl_value_new_int(player->textureId);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else if (strcmp(method, "RenderedTime") == 0) {
+    const auto args = fl_method_call_get_args(method_call);
+    const auto id = fl_value_get_int(fl_value_lookup_string(args, "texture"));
+    const auto it = self->players.find(id);
+    const double pts = it == self->players.end() ? -1.0 : it->second->renderedTime.load();
+    g_autoptr(FlValue) result = fl_value_new_float(pts);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
   } else if (strcmp(method, "ReleaseRT") == 0) {
     const auto args = fl_method_call_get_args(method_call);

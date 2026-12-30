@@ -6,6 +6,7 @@
 #include "fvp_plugin.h"
 #include "../lib/src/callbacks.h"
 #include <flutter/standard_method_codec.h>
+#include <atomic>
 
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "d3d11.lib")
@@ -60,9 +61,10 @@ public:
                 //printf("ObtainDescriptorCallback %llux%llu. shared_handle_ %p\n", width, height, shared_handle_); fflush(nullptr);
                 // Render on Flutter's raster thread. MDK holds its callback
                 // mutex during setRenderCallback notifications.
-                renderVideo();
+                const double pts = renderVideo();
                 ctx->CopyResource(tex.Get(), rt.Get());
                 ctx->Flush();
+                renderedTime.store(pts);
                 return pflt_surface_desc;
             }));
         textureId = texRegistrar->RegisterTexture(flt_tex.get());
@@ -89,6 +91,7 @@ public:
         }
     }
 
+    std::atomic<double> renderedTime{-1.0};
     int64_t textureId = -1;
 
 private:
@@ -186,6 +189,14 @@ void FvpPlugin::HandleMethodCall(
           players_[player->textureId] = player;
       }
       result->Success(flutter::EncodableValue(player->textureId));
+  } else if (method_call.method_name() == "RenderedTime") {
+    const auto& args = std::get<flutter::EncodableMap>(*method_call.arguments());
+    const auto id = args.at(flutter::EncodableValue("texture")).LongValue();
+    const auto it = players_.find(id);
+    const double pts = it == players_.end()
+        ? -1.0
+        : std::static_pointer_cast<TexturePlayer>(it->second)->renderedTime.load();
+    result->Success(flutter::EncodableValue(pts));
   } else if (method_call.method_name() == "ReleaseRT") {
     auto args = std::get<flutter::EncodableMap>(*method_call.arguments());
     const auto texId = args[flutter::EncodableValue("texture")].LongValue();

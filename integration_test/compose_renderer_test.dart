@@ -704,8 +704,13 @@ void main() {
         }
         expect(reference.gpuReadbacks, 0);
         expect(uploadRenderer.gpuReadbacks, 0);
-        expect(uploadRenderer.gpuEffectPasses, greaterThanOrEqualTo(12));
-        expect(renderer.gpuEffectPasses, greaterThanOrEqualTo(12));
+        expect(uploadRenderer.gpuEffectPasses, 0);
+        expect(
+          renderer.gpuEffectPasses,
+          Platform.isMacOS || Platform.isIOS
+              ? greaterThanOrEqualTo(12)
+              : equals(0),
+        );
         if (Platform.isMacOS || Platform.isIOS) {
           expect(renderer.gpuReadbacks, 4);
         } else {

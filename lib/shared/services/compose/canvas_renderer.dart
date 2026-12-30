@@ -22,6 +22,7 @@ import 'draw_list.dart';
 import 'frame_decoder.dart';
 import 'svg_path_parser.dart';
 import 'text_layout.dart';
+import 'video_encoder.dart';
 
 part 'gpu_particles.dart';
 part 'gpu_programs.dart';
@@ -29,17 +30,29 @@ part 'gpu_renderer.dart';
 
 const _maxParticlesPerOp = 4096;
 
+// 预览和导出共用 DrawList、Canvas 与 Flutter GPU，平台差异留在解码和编码边界。
+// 先实测回读同步和编解码开销。只有持续影响吞吐或多轨实时性，才值得替换合成引擎。
 class ComposeCanvasRenderer {
   ComposeCanvasRenderer({
     this.enableGpu = true,
+    this.drawForeground,
     @visibleForTesting this.wrapGpuImages,
   });
 
   final bool enableGpu;
+  final void Function(ui.Canvas canvas, int width, int height)? drawForeground;
   @visibleForTesting
   final bool? wrapGpuImages;
   _GpuRenderer? _gpu;
   int get gpuReadbacks => _gpu?.readbacks ?? 0;
+  int get packedReadbacks => (_gpu?.packedReadbacks ?? 0) + _canvasPacked;
+  int _canvasPacked = 0;
+  int _draws = 0;
+  int _previewFrames = 0;
+  int _previewUs = 0;
+  int _composeUs = 0;
+  int _conversionUs = 0;
+  int _readUs = 0;
   int get gpuParticleLayers => _gpu?.particleLayers ?? 0;
   int get gpuEffectPasses => _gpu?.effectPasses ?? 0;
 
@@ -55,6 +68,16 @@ class ComposeCanvasRenderer {
   int staticLayerHits = 0;
 
   void releaseTextures() {
+    if (_previewFrames > 0) {
+      _gpuLog.info('previewFrames=$_previewFrames composeUs=$_previewUs');
+      _previewFrames = _previewUs = 0;
+    }
+    if (_draws > 0) {
+      _gpuLog.info(
+        'frames=$_draws composeUs=$_composeUs yuvSubmitUs=$_conversionUs readbackWaitUs=$_readUs',
+      );
+      _draws = _composeUs = _conversionUs = _readUs = 0;
+    }
     for (final image in _layers.values) {
       image.dispose();
     }
@@ -175,6 +198,127 @@ class ComposeCanvasRenderer {
     );
   }
 
+  ui.FragmentProgram? _i420;
+
+  // 在 GLES / Vulkan 可直接采样 Canvas 图像。每像素存四个独立字节，
+  // 必须覆盖目标，禁止把第 4 字节当作透明度与背景混合。
+  Future<ByteData?> _packCanvas(ui.Image image, Stopwatch conversion) async {
+    conversion.start();
+    final program = _i420 ??= await ui.FragmentProgram.fromAsset(
+      'shaders/compose/i420.frag',
+    );
+    final w = image.width, h = image.height;
+    final aligned = w % 8 == 0 && h % 4 == 0;
+    final packedWidth = aligned ? w ~/ 4 : w ~/ 2;
+    final packedHeight = aligned ? h * 3 ~/ 2 : (h * 3 + 3) ~/ 4;
+    final shader = program.fragmentShader()..setImageSampler(0, image);
+    shader
+        .getUniformVec4('uSize')
+        .set(w.toDouble(), h.toDouble(), 1 / w, 1 / h);
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawRect(
+      ui.Rect.fromLTWH(0, 0, packedWidth.toDouble(), packedHeight.toDouble()),
+      ui.Paint()
+        ..blendMode = ui.BlendMode.src
+        ..shader = shader,
+    );
+    final picture = recorder.endRecording();
+    ui.Image? packed;
+    try {
+      packed = await picture.toImage(packedWidth, packedHeight);
+      conversion.stop();
+      final data = await packed.toByteData(format: ui.ImageByteFormat.rawRgba);
+      // 高度非 4 的倍数时末行有填充，FFI 只接收紧密排列的三个平面。
+      return data == null
+          ? null
+          : ByteData.sublistView(data, 0, w * h * 3 ~/ 2);
+    } finally {
+      packed?.dispose();
+      picture.dispose();
+      shader.dispose();
+    }
+  }
+
+  /// 优先在 GPU 转换成 BT.709 有限范围 I420，编码时仅回读一次。
+  Future<void> encodeFrame(
+    ComposeFramePlan plan, {
+    required int width,
+    required int height,
+    required ComposeFrameDecoder decoder,
+    required ComposeVideoEncoder encoder,
+    required int repeat,
+    double scale = 1,
+  }) async {
+    final watch = Stopwatch()..start();
+    await _render<void>(
+      plan,
+      width: width,
+      height: height,
+      decoder: decoder,
+      scale: scale,
+      asPng: false,
+      output: (image, gpu) async {
+        final composeUs = watch.elapsedMicroseconds;
+        // 统计调用方可观察的阶段耗时。异步 GPU 工作可能在读取像素时才完成，
+        // 这里的等待含同步开销，不能据此推断 GPU 内部复制或着色器执行时长。
+        final conversion = Stopwatch();
+        final metalPack = gpu?.canPack(image) ?? false;
+        final aligned = image.width % 8 == 0 && image.height % 4 == 0;
+        final packedHeight = aligned
+            ? image.height * 3 ~/ 2
+            : (image.height * 3 + 3) ~/ 4;
+        final canvasPack =
+            !metalPack &&
+            enableGpu &&
+            ui.PlatformDispatcher.instance.engineId != null &&
+            packedHeight <= (gpu?._context.maxRenderTargetHeight ?? 4096);
+        final planar = canvasPack || metalPack;
+        final ByteData? data;
+        if (canvasPack) {
+          data = await _packCanvas(image, conversion);
+          if (gpu != null &&
+              (await Future.wait(gpu._commands)).contains(false)) {
+            throw const ComposeException(
+              'shader_render_error',
+              'GPU submission failed during YUV conversion.',
+            );
+          }
+          _canvasPacked++;
+        } else if (gpu == null) {
+          data = await image.toByteData();
+        } else {
+          data = await gpu.read(
+            image,
+            planar: planar,
+            conversion: planar ? conversion : null,
+          );
+        }
+        _draws++;
+        _composeUs += composeUs;
+        _conversionUs += conversion.elapsedMicroseconds;
+        _readUs +=
+            watch.elapsedMicroseconds -
+            composeUs -
+            conversion.elapsedMicroseconds;
+        if (data == null) {
+          throw const ComposeException(
+            'render_failed',
+            'Failed to read frame pixels.',
+          );
+        }
+        final bytes = data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        );
+        if (planar) {
+          await encoder.addI420Frame(bytes, repeat);
+        } else {
+          await encoder.addFrame(bytes, repeat);
+        }
+      },
+    );
+  }
+
   /// 实时预览直接持有合成图像，显示结束后由调用方 dispose。
   Future<ui.Image> renderImage(
     ComposeFramePlan plan, {
@@ -182,24 +326,29 @@ class ComposeCanvasRenderer {
     required int height,
     required ComposeFrameDecoder decoder,
     double scale = 1,
-  }) => _render(
-    plan,
-    width: width,
-    height: height,
-    decoder: decoder,
-    scale: scale,
-    asPng: false,
-    output: (image, renderer) async {
-      if (renderer != null &&
-          (await Future.wait(renderer._commands)).contains(false)) {
-        throw const ComposeException(
-          'shader_render_error',
-          'GPU submission failed during preview.',
-        );
-      }
-      return image.clone();
-    },
-  );
+  }) async {
+    final watch = Stopwatch()..start();
+    return _render(
+      plan,
+      width: width,
+      height: height,
+      decoder: decoder,
+      scale: scale,
+      asPng: false,
+      output: (image, renderer) async {
+        if (renderer != null &&
+            (await Future.wait(renderer._commands)).contains(false)) {
+          throw const ComposeException(
+            'shader_render_error',
+            'GPU submission failed during preview.',
+          );
+        }
+        _previewFrames++;
+        _previewUs += watch.elapsedMicroseconds;
+        return image.clone();
+      },
+    );
+  }
 
   Future<T> _render<T>(
     ComposeFramePlan plan, {
@@ -289,6 +438,9 @@ class ComposeCanvasRenderer {
       ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
     );
     rootCanvas.drawColor(const ui.Color(0xFF000000), ui.BlendMode.src);
+    if (drawForeground != null) {
+      rootCanvas.save();
+    }
     rootCanvas.scale(sx, sy);
 
     final targets = <_CanvasTarget>[
@@ -587,6 +739,10 @@ class ComposeCanvasRenderer {
         root.saveTransformMarks.removeLast();
       }
 
+      if (drawForeground != null) {
+        rootCanvas.restore();
+        drawForeground!(rootCanvas, outW, outH);
+      }
       final picture = rootRecorder.endRecording();
       ui.Image? image;
       try {
@@ -920,9 +1076,15 @@ class ComposeCanvasRenderer {
     if (dst == null || dst.width <= 0.5 || dst.height <= 0.5) {
       return;
     }
-    final rawSrc =
-        _readRect(op['srcRect']) ??
-        ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
+    final crop = _readRect(op['srcRect']);
+    final rawSrc = crop == null
+        ? ui.Rect.fromLTWH(
+            0,
+            0,
+            image.width.toDouble(),
+            image.height.toDouble(),
+          )
+        : decoder.sourceRect(source, crop, image);
     final src = ui.Rect.fromLTWH(
       rawSrc.left.clamp(0.0, image.width.toDouble()),
       rawSrc.top.clamp(0.0, image.height.toDouble()),

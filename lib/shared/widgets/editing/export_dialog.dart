@@ -1,4 +1,4 @@
-// 职责: 导出成片：先选文件名、分辨率与字幕方式，再展示合成进度与取消，校验完成后交付成片文件或画布视频节点。
+// 职责: 导出成片：先选文件名、分辨率、编码与字幕方式，再展示合成进度与取消，校验完成后交付成片文件或画布视频节点。
 // 关联文件:
 //   lib/shared/services/editing/render_service.dart
 //   lib/desktop/features/production/region.dart
@@ -66,6 +66,7 @@ class EditingExportDialog extends HookWidget {
     final token = useRef(MediaCancellation());
     final phase = useState(_Phase.form);
     final res = useState(ProductionSettings.defaultResolution);
+    final videoCodec = useValueNotifier('h264');
     final subtitles = useState(EditingSubtitles.burn);
     final watermark = useState<EditingWatermarkCorner?>(null);
     final name = useTextEditingController(
@@ -99,6 +100,7 @@ class EditingExportDialog extends HookWidget {
           document,
           cancellation: token.value,
           resolution: res.value,
+          videoCodec: videoCodec.value,
           subtitles: subtitles.value,
           watermark: watermark.value,
           progress: (step, value) {
@@ -288,6 +290,7 @@ class EditingExportDialog extends HookWidget {
             ),
           ),
         ),
+        _ExportCodecRow(videoCodec),
         _ExportRow(
           icon: RevericIcons.subtitles,
           title: context.t(LocaleKeys.editingRoleSubtitle),
@@ -683,7 +686,7 @@ class EditingExportDialog extends HookWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ...body,
+                  Flexible(child: SingleChildScrollView(child: content)),
                   const SizedBox(height: RevericSpacing.lg),
                   footer,
                 ],
@@ -713,6 +716,32 @@ Future<void> showEditingExport(
     onExportNode: onExportNode,
   ),
 );
+
+class _ExportCodecRow extends HookWidget {
+  const _ExportCodecRow(this.codec);
+  final ValueNotifier<String> codec;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = useValueListenable(codec);
+    return _ExportRow(
+      icon: RevericIcons.movie_outlined,
+      title: context.t(LocaleKeys.editingExportCodec),
+      detail: '',
+      trailing: SizedBox(
+        width: RevericSizes.productionTextInputWidth,
+        child: RevericSegmentedControl<String>(
+          selected: selected,
+          segments: const [
+            RevericSegment(value: 'h264', label: 'H.264'),
+            RevericSegment(value: 'hevc', label: 'HEVC'),
+          ],
+          onChanged: (value) => codec.value = value,
+        ),
+      ),
+    );
+  }
+}
 
 /// 弹窗里的一行：图标、标题、说明，右侧放选择控件。
 class _ExportRow extends StatelessWidget {

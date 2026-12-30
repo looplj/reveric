@@ -18,15 +18,73 @@ import 'package:reveric/shared/services/ai/media/video.dart';
 import 'package:reveric/shared/services/compose/audio_mixer.dart';
 import 'package:reveric/shared/services/compose/canvas_renderer.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
+import 'package:reveric/shared/services/compose/frame_decoder.dart';
 import 'package:reveric/shared/services/compose/render_orchestrator.dart';
 import 'package:reveric/shared/services/compose/video_encoder.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/runtime.dart';
 
+class _PlanarCapture extends Fake implements ComposeVideoEncoder {
+  late Uint8List pixels;
+
+  @override
+  Future<void> addI420Frame(Uint8List bytes, int repeat) async {
+    pixels = bytes;
+  }
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
   tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
+
+  test(
+    'portable I420 handles unaligned chroma rows and the last partial pixel',
+    () async {
+      final renderer = ComposeCanvasRenderer(wrapGpuImages: false);
+      final decoder = ComposeFrameDecoder(
+        runner: FfmpegRunner(),
+        sources: const {},
+        tempDir: Directory.systemTemp,
+      );
+      addTearDown(decoder.dispose);
+      addTearDown(renderer.releaseTextures);
+      final capture = _PlanarCapture();
+      for (final (width, height) in [(160, 160), (854, 480), (162, 162)]) {
+        await renderer.encodeFrame(
+          ComposeFramePlan(
+            frame: 0,
+            ops: [
+              {'op': 'clear', 'color': '#ff0000'},
+              {
+                'op': 'drawRect',
+                'rect': [0, height - 2, width, 2],
+                'color': '#0000ff',
+              },
+            ],
+          ),
+          width: width,
+          height: height,
+          decoder: decoder,
+          encoder: capture,
+          repeat: 1,
+        );
+        final pixels = capture.pixels;
+        final y = width * height;
+        final uv = y ~/ 4;
+        expect(pixels.length, y + 2 * uv);
+        for (final (start, length, row, first, last) in [
+          (0, y, width, 63, 32),
+          (y, uv, width ~/ 2, 102, 240),
+          (y + uv, uv, width ~/ 2, 240, 118),
+        ]) {
+          expect(pixels[start], closeTo(first, 2));
+          expect(pixels[start + length - row], closeTo(last, 2));
+          expect(pixels[start + length - 1], closeTo(last, 2));
+        }
+      }
+    },
+  );
 
   testWidgets(
     'preview preserves CFR holds and absolute tap time across batches',
@@ -34,7 +92,11 @@ void main() {
       await tester.runAsync(() async {
         final dir = await Directory.systemTemp.createTemp('compose_preview_');
         final runner = FfmpegRunner();
-        final renderer = ComposeRenderOrchestrator(runner: runner);
+        final portable = ComposeCanvasRenderer(wrapGpuImages: false);
+        final renderer = ComposeRenderOrchestrator(
+          runner: runner,
+          renderer: portable,
+        );
         final rendered = <int>[];
         try {
           final result = await renderer.renderVideo(
@@ -62,6 +124,7 @@ void main() {
             outputFile: File('${dir.path}/preview.mp4'),
           );
           expect(result.frameCount, 24);
+          expect(portable.packedReadbacks, rendered.length);
           expect(rendered, [1, 4, 8, 16, 20, 24]);
           expect(result.hasAudio, isTrue);
           expect(result.durationSec, closeTo(1, 0.05));
@@ -227,15 +290,13 @@ void main() {
     timeout: const Timeout(Duration(minutes: 2)),
   );
 
-  test(
-    'a failed later batch aborts encoding without publishing',
-    () async {
-      final dir = await Directory.systemTemp.createTemp('compose_abort_');
-      addTearDown(() => dir.delete(recursive: true));
-      final output = File('${dir.path}/output.mp4');
-      await expectLater(
-        ComposeRenderOrchestrator().renderVideo(
-          source: r"""
+  test('a failed later batch aborts encoding without publishing', () async {
+    final dir = await Directory.systemTemp.createTemp('compose_abort_');
+    addTearDown(() => dir.delete(recursive: true));
+    final output = File('${dir.path}/output.mp4');
+    await expectLater(
+      ComposeRenderOrchestrator().renderVideo(
+        source: r"""
           compose({
             config:{width:160,height:160,fps:24,durationFrames:3},
             renderFrame(ctx, f) {
@@ -244,21 +305,19 @@ void main() {
             }
           });
         """,
-          chunkSize: 2,
-          resolveSources: (_) async => const {},
-          outputFile: output,
-        ),
-        throwsA(
-          isA<ComposeException>()
-              .having((e) => e.code, 'code', 'invalid_script')
-              .having((e) => e.details?['frame'], 'frame', 2),
-        ),
-      );
-      expect(await output.exists(), isFalse);
-      expect(await File('${output.path}.part.mp4').exists(), isFalse);
-    },
-    timeout: const Timeout(Duration(minutes: 1)),
-  );
+        chunkSize: 2,
+        resolveSources: (_) async => const {},
+        outputFile: output,
+      ),
+      throwsA(
+        isA<ComposeException>()
+            .having((e) => e.code, 'code', 'invalid_script')
+            .having((e) => e.details?['frame'], 'frame', 2),
+      ),
+    );
+    expect(await output.exists(), isFalse);
+    expect(await File('${output.path}.part.mp4').exists(), isFalse);
+  }, timeout: const Timeout(Duration(minutes: 1)));
 
   test(
     'native encoding recovers from a failed open and flushes the final silent hold',
@@ -333,5 +392,68 @@ void main() {
       }
     },
     timeout: const Timeout(Duration(minutes: 1)),
+  );
+  test(
+    'ultrawide HEVC keeps the codec and all repeated frame timestamps',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_hevc_');
+      addTearDown(() => dir.delete(recursive: true));
+      await initializeMediaRuntime();
+      const width = 5040, height = 2160;
+      final file = File('${dir.path}/ultrawide.mp4');
+      final token = MediaCancellation();
+      final encoder = await ComposeVideoEncoder.open(
+        file: file,
+        width: width,
+        height: height,
+        fps: 24,
+        crf: 18,
+        videoCodec: 'hevc',
+        cancellation: token,
+      );
+      try {
+        final bytes = Uint8List(width * height * 3 ~/ 2)
+          ..fillRange(width * height, width * height * 3 ~/ 2, 128);
+        for (final y in [16, 90, 235]) {
+          bytes.fillRange(0, width * height, y);
+          await encoder.addI420Frame(bytes, 2);
+        }
+        await encoder.finish();
+      } finally {
+        await encoder.dispose();
+      }
+      final output = await FfmpegRunner().execute(
+        [
+          '-v',
+          'error',
+          '-of',
+          'json',
+          '-select_streams',
+          'v:0',
+          '-show_entries',
+          'frame=pts_time:stream=codec_name,codec_tag_string,width,height,color_space,color_range',
+          file.path,
+        ],
+        probe: true,
+        cancellation: token,
+      );
+      final probe = jsonDecode(output) as Map<String, dynamic>;
+      final video = (probe['streams'] as List).single;
+      expect(video['codec_name'], 'hevc');
+      expect(video['codec_tag_string'], 'hvc1');
+      expect(video['color_space'], 'bt709');
+      expect(video['color_range'], 'tv');
+      expect(video['width'], width);
+      expect(video['height'], height);
+      final frames = probe['frames'] as List;
+      expect(frames, hasLength(6));
+      for (var i = 0; i < 6; i++) {
+        expect(
+          double.parse(frames[i]['pts_time'] as String),
+          closeTo(i / 24, 1e-6),
+        );
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 }

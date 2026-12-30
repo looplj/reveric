@@ -348,6 +348,26 @@ void main() {
     },
   );
 
+  test('only export accepts a supported video codec', () async {
+    final id = await save();
+    for (final (action, codec) in [
+      ('export', 'av1'),
+      ('export', 264),
+      ('preview', 'hevc'),
+    ]) {
+      final result = await run(action, {
+        'compose_id': id,
+        'video_codec': codec,
+      });
+      expect(
+        result['error_code'],
+        'invalid_argument',
+        reason: result.toString(),
+      );
+      expect(result, isNot(contains('run_id')));
+    }
+  });
+
   test(
     'invalid ranges and conflicting selectors fail before rendering',
     () async {

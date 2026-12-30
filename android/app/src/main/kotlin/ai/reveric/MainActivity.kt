@@ -24,6 +24,7 @@ import java.util.UUID
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.plugins.add(ComposeTextures())
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "reveric/backup_import")
             .setMethodCallHandler { call, result ->
                 if (call.method != "pickBackup") {

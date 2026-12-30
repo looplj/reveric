@@ -360,75 +360,73 @@ void main() {
     timeout: const Timeout(Duration(seconds: 20)),
   );
 
-  testWidgets(
-    'canvas dialog autoplays, scrubs and closes its live source',
-    (tester) async {
-      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
-      final app = AppDatabase.forTest(NativeDatabase.memory());
-      final projects = UiProjects(
-        db,
-        MediaLibraryService(
-          app,
-          MediaService(FfmpegRunner()),
-          Directory.systemTemp,
-        ),
-      );
-      final session = EditingSession(projects, 'preview', readOnly: true)
-        ..document = fixture();
-      final controller = EditingController(session);
-      final renderer = PreviewRenderer();
-      final player = _PreviewPlayback();
-      try {
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [playbackServiceProvider.overrideWithValue(player)],
-            child: EasyLocalization(
-              supportedLocales: const [Locale('en')],
-              path: 'assets/translations',
-              assetLoader: const TestMergingAssetLoader(),
-              startLocale: const Locale('en'),
-              saveLocale: false,
-              child: Builder(
-                builder: (context) => MaterialApp(
-                  localizationsDelegates: context.revericLocalizationDelegates,
-                  supportedLocales: context.supportedLocales,
-                  locale: context.locale,
-                  home: RevericTheme(
-                    data: RevericThemeData.reveric,
-                    child: EditingPreviewDialog(
-                      controller: controller,
-                      renderer: renderer,
-                      touch: false,
-                    ),
+  testWidgets('canvas dialog autoplays, scrubs and closes its live source', (
+    tester,
+  ) async {
+    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    final app = AppDatabase.forTest(NativeDatabase.memory());
+    final projects = UiProjects(
+      db,
+      MediaLibraryService(
+        app,
+        MediaService(FfmpegRunner()),
+        Directory.systemTemp,
+      ),
+    );
+    final session = EditingSession(projects, 'preview', readOnly: true)
+      ..document = fixture();
+    final controller = EditingController(session);
+    final renderer = PreviewRenderer();
+    final player = _PreviewPlayback();
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [playbackServiceProvider.overrideWithValue(player)],
+          child: EasyLocalization(
+            supportedLocales: const [Locale('en')],
+            path: 'assets/translations',
+            assetLoader: const TestMergingAssetLoader(),
+            startLocale: const Locale('en'),
+            saveLocale: false,
+            child: Builder(
+              builder: (context) => MaterialApp(
+                localizationsDelegates: context.revericLocalizationDelegates,
+                supportedLocales: context.supportedLocales,
+                locale: context.locale,
+                home: RevericTheme(
+                  data: RevericThemeData.reveric,
+                  child: EditingPreviewDialog(
+                    controller: controller,
+                    renderer: renderer,
+                    touch: false,
                   ),
                 ),
               ),
             ),
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(player.opens, 1);
-        expect(find.byTooltip('Pause'), findsOneWidget);
-        tester.widget<Slider>(find.byType(Slider)).onChanged!(24);
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.pumpAndSettle();
-        expect(renderer.outputs.last.start, 24);
-        await tester.tap(find.byTooltip('Pause'));
-        await tester.pumpAndSettle();
-        expect(find.byTooltip('Play'), findsOneWidget);
-      } finally {
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-        controller.dispose();
-        session.dispose();
-        await player.dispose();
-        await db.close();
-        await app.close();
-      }
-      expect(renderer.outputs.every((entry) => entry.releases == 1), isTrue);
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(player.opens, 1);
+      expect(find.byTooltip('Pause'), findsOneWidget);
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(24);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(renderer.outputs.last.start, 24);
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Play'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      controller.dispose();
+      session.dispose();
+      await player.dispose();
+      await db.close();
+      await app.close();
+    }
+    expect(renderer.outputs.every((entry) => entry.releases == 1), isTrue);
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   testWidgets(
     'chat uses the displayed frame at a cut and playback reopens after losing its player',
@@ -487,7 +485,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(playback.opens, 1);
         expect(controller.playhead.value, 0);
-        expect(renderer.outputs.single.rendered.length, lessThanOrEqualTo(6));
+        // 停在第 0 帧时只准备后续 750ms。时钟不前进，预取也不能继续增长。
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(renderer.outputs.single.rendered, List.generate(19, (i) => i));
         playback.player.value = playback.player.value.copyWith(
           position: const Duration(seconds: 4),
         );

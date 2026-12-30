@@ -27,12 +27,13 @@ extension _ComposeCommands on _AiToolManagerBase {
       },
       'frames' => {'compose_id', 'revision', 'frames', 'scale'},
       'preview' => {'compose_id', 'revision', 'scale', 'start_sec', 'end_sec'},
-      'export' => {'compose_id', 'revision', 'episode_id'},
+      'export' => {'compose_id', 'revision', 'episode_id', 'video_codec'},
       _ => throw _RunCommandException(
         'Unknown compose action. ${_bundledSkillCommandGuidance('compose', contentKind: contentKind)}',
       ),
     };
     _productionCommandKeys(options, allowed);
+    final videoCodec = parseExportVideoCodec(options);
 
     if (action == 'spec') {
       final topic = options['topic'];
@@ -388,6 +389,7 @@ extension _ComposeCommands on _AiToolManagerBase {
                   cancellation: token,
                   scale: scale,
                   crf: exporting ? 15 : 22,
+                  videoCodec: videoCodec,
                   startSec: startSec,
                   endSec: endSec,
                   onProgress: (stage, progress, done, total) {
@@ -423,6 +425,7 @@ extension _ComposeCommands on _AiToolManagerBase {
                 'width': result.width,
                 'height': result.height,
                 'fps': result.fps,
+                'video_codec': videoCodec,
                 'frame_count': result.frameCount,
                 'duration_seconds': result.durationSec,
                 'has_audio': result.hasAudio,
@@ -450,6 +453,7 @@ extension _ComposeCommands on _AiToolManagerBase {
               'width': result.width,
               'height': result.height,
               'fps': result.fps,
+              if (exporting) 'video_codec': videoCodec,
               'frame_count': result.frameCount,
               'duration_seconds': result.durationSec,
               'has_audio': result.hasAudio,

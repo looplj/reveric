@@ -36,6 +36,18 @@ import 'nodes.dart' show outputSummary, productionNodePath;
 
 final _log = AppLogger.forModule('EditingPreview');
 
+// 两条导出命令共用同一组编码选项，在创建后台任务前拒绝无效值。
+String parseExportVideoCodec(Map<String, dynamic> options) {
+  if (!options.containsKey('video_codec')) {
+    return 'h264';
+  }
+  return switch (options['video_codec']) {
+    'h264' => 'h264',
+    'hevc' => 'hevc',
+    _ => throw const FormatException('video_codec must be h264 or hevc.'),
+  };
+}
+
 class EditingToolHost {
   EditingToolHost(this.production);
   final ProductionToolHost production;
@@ -206,9 +218,15 @@ class EditingToolHost {
       },
       'frames' => {'editing_id', 'expected_revision', 'frames'},
       'apply' => {'editing_id', 'expected_revision', 'commands'},
-      'export' => {'editing_id', 'expected_revision', 'resolution'},
+      'export' => {
+        'editing_id',
+        'expected_revision',
+        'resolution',
+        'video_codec',
+      },
       _ => {'editing_id', 'expected_revision'},
     });
+    final videoCodec = parseExportVideoCodec(options);
     final id = text(options, 'editing_id');
     final current = await service.read(id);
     final sourceNode =
@@ -558,6 +576,7 @@ class EditingToolHost {
                 progress: {'stage': stage, 'progress': progress},
               ),
               resolution: resolution,
+              videoCodec: videoCodec,
               preview: !exporting,
             );
             try {
@@ -575,6 +594,7 @@ class EditingToolHost {
                   'ok': true,
                   'editing_id': id,
                   'revision': expected,
+                  'video_codec': videoCodec,
                   if (frozen.scripts.isNotEmpty)
                     'compose_bindings': [
                       for (final (ref, role) in frozen.scripts)

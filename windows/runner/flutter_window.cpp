@@ -13,6 +13,7 @@
 
 #include <flutter/method_result_functions.h>
 #include "flutter/generated_plugin_registrant.h"
+#include "compose_textures.h"
 #include "crash_handler.h"
 #include "utils.h"
 
@@ -200,6 +201,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  compose_textures_ =
+      std::make_unique<ComposeTextures>(flutter_controller_->engine());
   process_exit_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "reveric/process_exit",
@@ -465,6 +468,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  compose_textures_.reset();
   process_exit_channel_.reset();
   update_channel_.reset();
   director_storage_channel_.reset();

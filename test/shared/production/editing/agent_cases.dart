@@ -53,6 +53,7 @@ import '../../../helpers/novel_write_fixture.dart';
 
 class _PendingExport extends Fake implements EditingRenderer {
   final started = Completer<MediaCancellation>();
+  late String codec;
   final result = Completer<EncodedMedia>();
   int releases = 0;
 
@@ -62,10 +63,12 @@ class _PendingExport extends Fake implements EditingRenderer {
     required MediaCancellation cancellation,
     required EditingProgress progress,
     String resolution = '720p',
+    String videoCodec = 'h264',
     String subtitles = EditingSubtitles.burn,
     EditingWatermarkCorner? watermark,
     bool preview = false,
   }) {
+    codec = videoCodec;
     started.complete(cancellation);
     return result.future;
   }
@@ -370,9 +373,11 @@ void main() {
       final receipt = await run('export', {
         'editing_id': id,
         'expected_revision': 1,
+        'video_codec': 'hevc',
       });
       final renderer = editing.renderer;
       final token = await renderer.started.future;
+      expect(renderer.codec, 'hevc');
       expect(editing.target, (work: localWorkRef('work'), editingId: id));
       expect(renderer.releases, 0);
       final runId = receipt['run_id'] as String;
@@ -615,6 +620,16 @@ void main() {
         }),
         throwsFormatException,
       );
+      for (final (action, codec) in [('export', 'av1'), ('preview', 'hevc')]) {
+        await expectLater(
+          run(action, {
+            'editing_id': id,
+            'expected_revision': 0,
+            'video_codec': codec,
+          }),
+          throwsFormatException,
+        );
+      }
       await expectLater(
         run('preview', {'editing_id': id}),
         throwsFormatException,

@@ -270,6 +270,11 @@ class EditingPlayback extends ChangeNotifier {
       preparing = false;
       playing = true;
       notifyListeners();
+      // 用合成后的预览帧吸收解码耗时波动。最多预取 750ms，按 RGBA 估算 48 MiB，保留原有的五帧下限。
+      final limit = math.min(
+        (document.fps * 0.75).ceil(),
+        math.max(5, (48 * 1024 * 1024) ~/ (image.width * image.height * 4)),
+      );
       // 每个会话至多一个时钟查询和一个在途绘制。新会话不会等待旧解码任务返回。
       var polling = false, drawing = false;
       void fill() {
@@ -279,7 +284,7 @@ class EditingPlayback extends ChangeNotifier {
         drawing = true;
         unawaited(() async {
           try {
-            while (_valid(id) && playing && _queue.length < 5) {
+            while (_valid(id) && playing && _queue.length < limit) {
               final n = math.max(_due, _next);
               if (n >= document.totalFrames) {
                 break;

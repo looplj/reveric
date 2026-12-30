@@ -35,6 +35,12 @@ class _LivePreview implements EditingLivePreview {
   Uri get audio => _proxy.uri;
 
   final _audioToken = MediaCancellation();
+  final _primeToken = MediaCancellation();
+  late final _main = task.document.mainClips;
+  int _cut = 1;
+  Future<void>? _priming;
+  int _primedCut = -1;
+
   final _blocks = <int, Uint8List>{};
   final _plans = <int, ComposeFramePlan>{};
   Future<void> _audioTail = Future.value();
@@ -44,6 +50,71 @@ class _LivePreview implements EditingLivePreview {
       audioPreviewRate ~/ task.document.fps * audioPreviewFrameBytes;
   late final _samples = (task.document.totalFrames - start) * _stride;
   late final _header = audioPreviewHeader(_samples);
+
+  // 只在主轨硬切前准备下一镜头。跨切点分批，避免新镜头拖住上一镜头的尾帧。
+  Future<int> _prepareCut(int frame, int end) async {
+    if (_primeToken.cancelled || task.document.mainTrack.hidden) {
+      return end;
+    }
+    if (_priming != null) {
+      if (frame < _primedCut) {
+        return math.min(end, _primedCut);
+      }
+      await _priming;
+      _priming = null;
+      task._check();
+      await task._decoder.activatePrimedTexture();
+    }
+    while (_cut < _main.length && _main[_cut].startFrame <= frame) {
+      _cut++;
+    }
+    if (_cut >= _main.length) {
+      return end;
+    }
+    final next = _main[_cut];
+    final content = next.content;
+    if (next.startFrame - frame > 2 * task.document.fps ||
+        content is! EditingVideoContent ||
+        content.source.mediaType != 'video' ||
+        task.document.transitions.any((t) => t.toClipId == next.id)) {
+      return end;
+    }
+    final previous = _main[_cut - 1];
+    final from = previous.media;
+    if (from != null &&
+        from.source.assetId == content.source.assetId &&
+        (from.sourceUsAt(previous.durationFrames, task.document.fps) -
+                    content.sourceInUs)
+                .abs() <=
+            1) {
+      return end;
+    }
+    _primedCut = next.startFrame;
+    _priming = _prime(content);
+    return math.min(end, _primedCut);
+  }
+
+  Future<void> _prime(EditingVideoContent content) async {
+    try {
+      final key = content.source.assetId;
+      await task._source(key);
+      if (!_primeToken.cancelled) {
+        await task._decoder.primeTexture(
+          key,
+          content.sourceInUs / 1000000,
+          _primeToken,
+        );
+      }
+    } catch (error, stack) {
+      if (!_primeToken.cancelled) {
+        _log.error(
+          'Preview prefetch failed at frame $_primedCut',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+  }
 
   Future<void> serve() async {
     _proxy = await RemoteMediaProxy.serve(
@@ -149,15 +220,21 @@ class _LivePreview implements EditingLivePreview {
     _plans.removeWhere((n, _) => n < frame);
     if (!_plans.containsKey(frame)) {
       _plans.clear();
-      final end = math.min(frame + 6, task.document.totalFrames);
+      final end = await _prepareCut(
+        frame,
+        math.min(frame + 6, task.document.totalFrames),
+      );
       final plans = <ComposeFramePlan>[];
       for (var i = frame; i < end; i++) {
         task._check();
         plans.add(await task._plan(i, EditingSubtitles.burn));
+        if (i == frame && !task._decoder.needsPreviewBatch(plans.first)) {
+          break;
+        }
       }
       // 预载器会按纹理预算拆批。只消费当前批，避免后续批次挤掉正在显示的帧。
       final group = await task._decoder
-          .preparedBatches(plans, task.token)
+          .preparedBatches(plans, task.token, scale: resolution / 1080)
           .first;
       for (final plan in group) {
         _plans[plan.frame] = plan;
@@ -188,9 +265,10 @@ class _LivePreview implements EditingLivePreview {
         _proxy.close(),
         task.token.cancel(),
         _audioToken.cancel(),
+        _primeToken.cancel(),
       ]);
     } finally {
-      await Future.wait([_audioTail, ?_drawing]);
+      await Future.wait([_audioTail, ?_drawing, ?_priming]);
       _blocks.clear();
       _plans.clear();
       try {

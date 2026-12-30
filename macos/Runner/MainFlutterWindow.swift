@@ -70,6 +70,7 @@ class MainFlutterWindow: NSWindow {
     self.styleMask.insert(.fullSizeContentView)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    _ = ComposeVideoTextures(flutterViewController.registrar(forPlugin: "ComposeVideoTextures"))
     let processExitChannel = FlutterMethodChannel(
       name: "reveric/process_exit",
       binaryMessenger: flutterViewController.engine.binaryMessenger

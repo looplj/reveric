@@ -72,7 +72,9 @@ class CountingRunner extends FfmpegRunner {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
+  tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
   testWidgets(
     'packaged FFmpeg composes layered video and float audio across a 120-frame boundary',
     (tester) async {
@@ -371,6 +373,29 @@ renderFrame(c){c.drawInput('from');c.drawInput('to',{opacity:c.progress});}});
                 .map((c) => c.name),
             ['First', 'Second'],
           );
+          // 预热下一路时仍应显示蓝色尾帧，在硬切点准确切到红色，兼容不同帧率。
+          final seam = await renderer.openPreview(direct, 36);
+          try {
+            for (final index in [36, 47, 48, 49]) {
+              final image = await seam.frame(index);
+              try {
+                final center =
+                    (image.height ~/ 2 * image.width + image.width ~/ 2) * 4;
+                final rgba = (await image.toByteData())!;
+                expect(
+                  rgba.getUint8(center + (index < 48 ? 2 : 0)),
+                  greaterThan(220),
+                );
+              } finally {
+                image.dispose();
+              }
+            }
+          } finally {
+            await seam.dispose();
+          }
+          final interrupted = await renderer.openPreview(direct, 36);
+          (await interrupted.frame(36)).dispose();
+          await interrupted.dispose();
           final film = await renderer.render(
             direct,
             cancellation: MediaCancellation(),
@@ -699,14 +724,21 @@ renderFrame(c){c.drawInput('from');c.drawInput('to',{opacity:c.progress});}});
             EditingWatermarkCorner.bottom_left: '480:160:0:560',
             EditingWatermarkCorner.bottom_right: '480:160:800:560',
           };
+          final previousEncodes = runner.videoEncodes;
           for (final corner in [null, ...EditingWatermarkCorner.values]) {
+            final codec = corner == EditingWatermarkCorner.top_left
+                ? 'hevc'
+                : 'h264';
             final film = await renderer.render(
               logoTimeline,
               watermark: corner,
+              videoCodec: codec,
               cancellation: MediaCancellation(),
               progress: (_, _) {},
             );
             try {
+              expect(film.info.videoCodec, codec);
+              expect(runner.videoEncodes, previousEncodes);
               for (final region in cornerRegions.entries) {
                 for (final frame in [0, logoTimeline.totalFrames - 1]) {
                   expect(

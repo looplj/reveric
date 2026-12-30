@@ -288,7 +288,10 @@ class ComposeRenderOrchestrator {
           activeDecoder.sourceMetadata(key, token);
       final batches = session
           .frameBatches(validated)
-          .asyncExpand((plans) => activeDecoder.preparedBatches(plans, token));
+          .asyncExpand(
+            (plans) =>
+                activeDecoder.preparedBatches(plans, token, scale: scale),
+          );
 
       final captures = <Uint8List>[];
       final cells = <Map<String, dynamic>>[];
@@ -324,7 +327,7 @@ class ComposeRenderOrchestrator {
     }
   }
 
-  /// 分批规划和渲染，使用单个 H.264 会话连续编码，混音后执行全片校验。
+  /// 分批规划和渲染，使用单个编码会话连续编码，混音后执行全片校验。
   Future<ComposeVideoResult> renderVideo({
     required String source,
     required ComposeSourceResolver resolveSources,
@@ -334,9 +337,10 @@ class ComposeRenderOrchestrator {
     double scale = 1.0,
     int? chunkSize,
     int crf = 16,
+    String videoCodec = 'h264',
     double? startSec,
     double? endSec,
-  }) async {
+  }) => withVideoExportActivity(() async {
     final token = cancellation ?? MediaCancellation();
     final session = await ComposeJsSession.open(
       source,
@@ -403,6 +407,7 @@ class ComposeRenderOrchestrator {
         height: outH,
         fps: config.fps,
         crf: crf,
+        videoCodec: videoCodec,
         cancellation: token,
       );
       final frames = List.generate(totalFrames, (i) => range.start + i);
@@ -424,21 +429,23 @@ class ComposeRenderOrchestrator {
         await for (final batch in activeDecoder.preparedBatches(
           distinct,
           token,
+          scale: scale,
         )) {
           for (final plan in batch) {
             if (token.cancelled) {
               throw const MediaException(MediaFailure.cancelled);
             }
-            final rgba = await _renderer.renderFrame(
+            index++;
+            final next = index < distinct.length ? distinct[index].frame : end;
+            await _renderer.encodeFrame(
               plan,
               width: config.width,
               height: config.height,
               decoder: activeDecoder,
               scale: scale,
+              encoder: encoder,
+              repeat: next - plan.frame,
             );
-            index++;
-            final next = index < distinct.length ? distinct[index].frame : end;
-            await encoder.addFrame(rgba, next - plan.frame);
             final rendered = next - range.start;
             onProgress?.call(
               'render',
@@ -542,6 +549,7 @@ class ComposeRenderOrchestrator {
           jsonDecode(probeJson) as Map<String, dynamic>,
         );
         if (!info.hasVideo ||
+            info.videoCodec != videoCodec ||
             info.width != outW ||
             info.height != outH ||
             (info.frameCount != null && info.frameCount != totalFrames) ||
@@ -578,7 +586,7 @@ class ComposeRenderOrchestrator {
     } finally {
       await _closeRender(decoder, session, tempDir, encoder: encoder);
     }
-  }
+  });
 
   Future<void> _closeRender(
     ComposeFrameDecoder? decoder,

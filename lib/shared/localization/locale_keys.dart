@@ -2067,6 +2067,7 @@ abstract final class LocaleKeys {
   static const editingPreviousCut = 'screenplay.editing.previousCut';
   static const editingNextCut = 'screenplay.editing.nextCut';
   static const editingExportFile = 'screenplay.editing.exportFile';
+  static const editingExportCodec = 'screenplay.editing.exportCodec';
   static const editingExportPictureDetail =
       'screenplay.editing.exportPictureDetail';
   static const editingExportSubtitles = 'screenplay.editing.exportSubtitles';

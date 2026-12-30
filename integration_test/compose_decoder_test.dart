@@ -1,4 +1,4 @@
-// 职责: 验证 Apple 平台连续解码跨块取帧、普通编码并行、EOF 与取消收尾。
+// 职责: 验证纹理取帧、色彩和失败处理、Apple 连续解码、并行编码和取消收尾。
 // 关联文件:
 //   lib/shared/services/compose/frame_decoder.dart
 //   lib/shared/services/compose/continuous_decoder.dart
@@ -6,13 +6,17 @@
 //   lib/shared/services/compose/render_orchestrator.dart
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/compose/continuous_decoder.dart';
+import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/frame_decoder.dart';
 import 'package:reveric/shared/services/compose/render_orchestrator.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -21,24 +25,344 @@ import '../test/helpers/rotated_video.dart';
 
 class _Runner extends FfmpegRunner {
   int batchReads = 0;
+  Map<String, dynamic>? videoStream;
 
   @override
   Future<String> execute(
     List<String> arguments, {
     required bool probe,
     required MediaCancellation cancellation,
-  }) {
+  }) async {
     if (arguments.last.endsWith('.rgba')) {
       batchReads++;
     }
-    return super.execute(arguments, probe: probe, cancellation: cancellation);
+    final output = await super.execute(
+      arguments,
+      probe: probe,
+      cancellation: cancellation,
+    );
+    if (probe) {
+      videoStream =
+          (jsonDecode(output)['streams'] as List).first as Map<String, dynamic>;
+    }
+    return output;
+  }
+}
+
+// 只接受原生明确报告的能力限制，不能用零纹理帧推断设备不支持。
+Future<bool> _prime(ComposeFrameDecoder decoder) async {
+  try {
+    await decoder.primeTexture('ramp', 0, MediaCancellation());
+    await decoder.activatePrimedTexture();
+    expect(decoder.activeTextures, 1);
+    return true;
+  } on PlatformException catch (error) {
+    if (Platform.isMacOS || error.code != 'video_texture_unsupported') {
+      rethrow;
+    }
+    return false;
+  }
+}
+
+Future<void> _checkFailures(File source, _Runner runner) async {
+  const channel = MethodChannel('reveric/compose_textures');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  for (final code in [
+    'video_texture_unsupported',
+    'video_texture_busy',
+    'video_texture',
+  ]) {
+    final decoder = ComposeFrameDecoder(
+      runner: runner,
+      sources: {'ramp': source},
+      tempDir: source.parent,
+    );
+    var opens = 0;
+    var closes = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'open':
+          opens++;
+          if (code == 'video_texture_unsupported') {
+            throw PlatformException(code: code);
+          }
+          return 1;
+        case 'read':
+          throw PlatformException(code: code, message: 'read failed');
+        case 'close':
+          closes++;
+          return null;
+        default:
+          fail('Unexpected texture method ${call.method}');
+      }
+    });
+    try {
+      final reads = runner.batchReads;
+      for (final t in [0.0, 1 / 24]) {
+        final load = decoder.preload({
+          'ramp': [t],
+        }, MediaCancellation());
+        if (code == 'video_texture') {
+          await expectLater(
+            load,
+            throwsA(
+              isA<PlatformException>().having((e) => e.code, 'code', code),
+            ),
+          );
+          expect(decoder.getCached('ramp', t), isNull);
+        } else {
+          await load;
+          expect(decoder.getCached('ramp', t), isNotNull);
+        }
+        expect(decoder.activeTextures, 0);
+      }
+      expect(opens, code == 'video_texture_unsupported' ? 1 : 2);
+      expect(closes, code == 'video_texture_unsupported' ? 0 : 2);
+      expect(runner.batchReads - reads, code == 'video_texture' ? 0 : 2);
+    } finally {
+      messenger.setMockMethodCallHandler(channel, null);
+      await decoder.dispose();
+    }
+  }
+}
+
+Future<void> _checkVariableRate(
+  _Runner runner,
+  File raw, {
+  required bool tenBit,
+}) async {
+  final file = File('${raw.parent.path}/vfr_$tenBit.mp4');
+  final token = MediaCancellation();
+  // Presentation intervals are [0,1), [1,4), [4,5), [5,8), ... in units of 1/24 s.
+  await runner.execute(
+    [
+      '-y',
+      '-f',
+      'rawvideo',
+      '-s',
+      '192x128',
+      '-pix_fmt',
+      'rgba',
+      '-framerate',
+      '24',
+      '-i',
+      raw.path,
+      '-vf',
+      'setpts=N+2*floor(N/2)',
+      '-fps_mode',
+      'vfr',
+      '-c:v',
+      tenBit ? 'libx265' : 'libx264',
+      '-bf',
+      '0',
+      '-pix_fmt',
+      tenBit ? 'yuv420p10le' : 'yuv420p',
+      if (tenBit) ...['-tag:v', 'hvc1'],
+      '-crf',
+      '10',
+      file.path,
+    ],
+    probe: false,
+    cancellation: token,
+  );
+  final decoder = ComposeFrameDecoder(
+    runner: runner,
+    sources: {'ramp': file},
+    tempDir: raw.parent,
+  );
+  try {
+    if (!await _prime(decoder)) {
+      return;
+    }
+    expect(runner.videoStream!['pix_fmt'], tenBit ? 'yuv420p10le' : 'yuv420p');
+    for (final (ticks, expected) in [
+      (0, 0),
+      (1, 1),
+      (3, 1),
+      (4, 2),
+      (42, 21),
+      (7, 3),
+    ]) {
+      final time = ticks / 24;
+      final plan = ComposeFramePlan(
+        frame: ticks,
+        ops: [
+          {
+            'op': 'drawVideo',
+            'source': 'ramp',
+            'timeSec': time,
+            'srcRect': [0, 0, 192, 128],
+            'dstRect': [0, 0, 96, 64],
+          },
+        ],
+      );
+      await decoder.preparedBatches([plan], token, scale: 0.5).drain<void>();
+      final image = decoder.getCached('ramp', time)!;
+      expect((image.width, image.height), (48, 32));
+      expect(
+        decoder.sourceRect('ramp', const Rect.fromLTWH(32, 16, 32, 32), image),
+        const Rect.fromLTWH(8, 4, 8, 8),
+      );
+      final pixels = (await image.toByteData())!;
+      expect(
+        pixels.getUint8(0),
+        closeTo(expected * 10, 4),
+        reason: 'ticks=$ticks tenBit=$tenBit',
+      );
+      expect(pixels.getUint8((8 * 48 + 12) * 4), greaterThan(240));
+    }
+    expect(decoder.textureFrames, 6);
+    // Enlarging the same cached timestamp must fetch its source resolution again.
+    await decoder.preload({
+      'ramp': [7 / 24],
+    }, token);
+    expect(decoder.getCached('ramp', 7 / 24)!.width, 192);
+    expect(decoder.textureFrames, 7);
+  } finally {
+    await decoder.dispose();
+  }
+}
+
+Future<void> _checkSoftwareScaling(_Runner runner, File file) async {
+  for (final continuous in [
+    false,
+    if (Platform.isMacOS || Platform.isIOS) true,
+  ]) {
+    final decoder = ComposeFrameDecoder(
+      runner: runner,
+      sources: {'ramp': file},
+      tempDir: file.parent,
+      enableTextures: false,
+      enableIntraProxy: continuous,
+    );
+    try {
+      final initialReads = runner.batchReads;
+      for (final (start, count, zoom) in [(0, 4, 1), (4, 4, 2), (8, 1, 1)]) {
+        final plans = [
+          for (var frame = start; frame < start + count; frame++)
+            ComposeFramePlan(
+              frame: frame,
+              ops: [
+                {'op': 'save'},
+                {'op': 'scale', 'sx': zoom},
+                {
+                  'op': 'drawVideo',
+                  'source': 'ramp',
+                  'timeSec': frame / 24,
+                  'dstRect': [0, 0, 48, 32],
+                },
+                {'op': 'restore'},
+              ],
+            ),
+        ];
+        await decoder.preparedBatches(plans, MediaCancellation()).drain<void>();
+        for (final plan in plans) {
+          final image = decoder.getCached('ramp', plan.frame / 24)!;
+          expect((image.width, image.height), (48 * zoom, 32 * zoom));
+          final pixels = (await image.toByteData())!;
+          expect(pixels.getUint8(0), closeTo(plan.frame * 10, 4));
+        }
+      }
+      // Changing the FIFO dimensions must re-open it. Only the last single frame uses a file.
+      expect(runner.batchReads - initialReads, continuous ? 1 : 3);
+    } finally {
+      await decoder.dispose();
+    }
   }
 }
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   test(
-    'continuous input yields exact indices across an intervening encode and closes on cancel',
+    'HD color bars and grayscale match FFmpeg across matrix and range',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_color_');
+      addTearDown(() => dir.delete(recursive: true));
+      final runner = _Runner();
+      final token = MediaCancellation();
+      for (final full in [false, true]) {
+        final file = File('${dir.path}/bars_$full.mp4');
+        await runner.execute(
+          [
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            'smptebars=size=1280x720:rate=24',
+            '-frames:v',
+            '4',
+            '-c:v',
+            'libx264',
+            '-crf',
+            '10',
+            if (full) ...[
+              '-vf',
+              'scale=in_range=tv:out_range=pc:in_color_matrix=bt601:out_color_matrix=bt709',
+              '-colorspace',
+              'bt709',
+              '-color_range',
+              'pc',
+            ] else ...[
+              // smptebars 自带 bt470bg，必须清除才会触发无标签高清素材的默认矩阵。
+              '-vf',
+              'setparams=colorspace=unknown',
+            ],
+            '-pix_fmt',
+            full ? 'yuvj420p' : 'yuv420p',
+            file.path,
+          ],
+          probe: false,
+          cancellation: token,
+        );
+        Future<ByteData> pixels(bool hardware) async {
+          final decoder = ComposeFrameDecoder(
+            runner: runner,
+            sources: {'ramp': file},
+            tempDir: dir,
+            enableTextures: hardware,
+          );
+          try {
+            final native = hardware && await _prime(decoder);
+            await decoder.preload({
+              'ramp': [0],
+            }, token);
+            expect(decoder.textureFrames, native ? 1 : 0);
+            return (await decoder.getCached('ramp', 0)!.toByteData())!;
+          } finally {
+            await decoder.dispose();
+          }
+        }
+
+        final reference = await pixels(false);
+        final stream = runner.videoStream!;
+        if (full) {
+          expect(stream['color_space'], 'bt709');
+          expect(stream['color_range'], 'pc');
+        } else {
+          expect(stream['color_space'], anyOf(isNull, 'unknown'));
+          expect(stream['color_range'], isNot('pc'));
+        }
+        final actual = await pixels(true);
+        for (final (x, y) in [
+          for (var i = 0; i < 7; i++) ((i * 2 + 1) * 1280 ~/ 14, 120),
+          (320, 650),
+          (1100, 650),
+        ]) {
+          for (var c = 0; c < 3; c++) {
+            final offset = 4 * (1280 * y + x) + c;
+            expect(
+              actual.getUint8(offset),
+              closeTo(reference.getUint8(offset), 4),
+              reason: 'full=$full ($x,$y) channel=$c',
+            );
+          }
+        }
+      }
+    },
+  );
+  test(
+    'texture seeks select the right samples and continuous decoding closes on cancel',
     () async {
       final dir = await Directory.systemTemp.createTemp('compose_decoder_');
       addTearDown(() => dir.delete(recursive: true));
@@ -48,6 +372,11 @@ void main() {
       final bytes = Uint8List(frameBytes * 24);
       for (var i = 0; i < 24; i++) {
         bytes.fillRange(i * frameBytes, (i + 1) * frameBytes, 10 * i);
+        // A marker off the diagonal detects clockwise/counterclockwise mix-ups.
+        for (var y = 16; y < 48; y++) {
+          final row = i * frameBytes + y * 192 * 4;
+          bytes.fillRange(row + 32 * 4, row + 64 * 4, 255);
+        }
       }
       await raw.writeAsBytes(bytes);
       final runner = _Runner();
@@ -79,6 +408,10 @@ void main() {
       }
 
       await encode(source.path);
+      await _checkSoftwareScaling(runner, source);
+      if (!Platform.isLinux) {
+        await _checkFailures(source, runner);
+      }
       final rotated = File('${dir.path}/rotated.mp4');
       await rotateFixture(source.path, rotated.path);
       final rotatedDecoder = ComposeFrameDecoder(
@@ -98,13 +431,83 @@ void main() {
         for (var i = 1; i <= 4; i++) {
           final image = rotatedDecoder.getCached('v', i / 48)!;
           expect([image.width, image.height], [128, 192]);
-          expect(
-            (await image.toByteData())!.getUint8(0),
-            closeTo((i ~/ 2) * 10, 3),
-          );
+          final pixels = (await image.toByteData())!;
+          expect(pixels.getUint8(0), closeTo((i ~/ 2) * 10, 3));
+          expect(pixels.getUint8((48 * 128 + 96) * 4), greaterThan(240));
         }
       } finally {
         await rotatedDecoder.dispose();
+      }
+      if (Platform.isMacOS || Platform.isWindows) {
+        expect(rotatedDecoder.textureFrames, 3);
+      } else if (Platform.isLinux) {
+        expect(rotatedDecoder.textureFrames, 0);
+      }
+
+      if (!Platform.isLinux) {
+        await _checkVariableRate(runner, raw, tenBit: false);
+        if (Platform.isMacOS) {
+          await _checkVariableRate(runner, raw, tenBit: true);
+        }
+      }
+      final textures = ComposeFrameDecoder(
+        runner: runner,
+        tempDir: dir,
+        sources: {'ramp': source},
+        maxCachedImages: 4,
+      );
+      try {
+        final native = await _prime(textures);
+        for (final i in [0, 1, 2, 17, 18, 3, 4, 22, 23, 0]) {
+          final t = i / 24;
+          await textures.preload({
+            'ramp': [t, t + 1 / 96],
+          }, MediaCancellation());
+          for (final sample in [t, t + 1 / 96]) {
+            final image = textures.getCached('ramp', sample)!;
+            expect(
+              (await image.toByteData())!.getUint8(0),
+              closeTo(i * 10, 3),
+              reason: 'texture frame $i',
+            );
+          }
+        }
+        expect(textures.textureFrames, native ? 10 : 0);
+        expect(textures.activeTextures, native ? 1 : 0);
+        if (Platform.isMacOS || (Platform.isWindows && native)) {
+          // 一段源文件拆成两段。预热后还需继续播放当前镜头，切换时才采用新入点。
+          const entry = 17 / 24;
+          await textures.primeTexture('ramp', entry, MediaCancellation());
+          expect(textures.activeTextures, 2);
+          await textures.preload({
+            'ramp': [1 / 24],
+          }, MediaCancellation());
+          final outgoing = textures.getCached('ramp', 1 / 24)!;
+          expect((await outgoing.toByteData())!.getUint8(0), closeTo(10, 3));
+          await textures.activatePrimedTexture();
+          expect(textures.activeTextures, 1);
+          await textures.preload({
+            'ramp': [entry, 18 / 24],
+          }, MediaCancellation());
+          for (final frame in [17, 18]) {
+            final incoming = textures.getCached('ramp', frame / 24)!;
+            expect(
+              (await incoming.toByteData())!.getUint8(0),
+              closeTo(frame * 10, 3),
+            );
+          }
+          final cancelled = MediaCancellation();
+          await cancelled.cancel();
+          await textures.primeTexture('ramp', 0, cancelled);
+          expect(textures.activeTextures, 1);
+        }
+        await textures.preload({}, MediaCancellation());
+        expect(textures.activeTextures, 0);
+      } finally {
+        await textures.dispose();
+      }
+      if (!Platform.isIOS && !Platform.isMacOS) {
+        return;
       }
       runner.batchReads = 0;
       final decoder = ComposeFrameDecoder(
@@ -113,6 +516,7 @@ void main() {
         sources: {'ramp': source, 'other': File('${dir.path}/other.mp4')},
         enableIntraProxy: true,
         maxCachedImages: 6,
+        enableTextures: false,
       );
       final token = MediaCancellation();
       Future<void> check(List<double> frames, {String key = 'ramp'}) async {
@@ -214,7 +618,6 @@ void main() {
         await bad.close();
       }
     },
-    skip: !Platform.isMacOS && !Platform.isIOS,
     timeout: const Timeout(Duration(minutes: 1)),
   );
 }

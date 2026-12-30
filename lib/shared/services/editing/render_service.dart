@@ -97,6 +97,7 @@ abstract interface class EditingRenderer {
     required EditingProgress progress,
     String resolution = ProductionSettings.defaultResolution,
     String subtitles = EditingSubtitles.burn,
+    String videoCodec = 'h264',
     EditingWatermarkCorner? watermark,
     bool preview = false,
   });
@@ -148,8 +149,7 @@ typedef _OpenEncoder =
     );
 
 class EditingRenderService implements EditingRenderer {
-  EditingRenderService(this.projects, this.runner)
-    : _openEncoder = _nativeEncoder;
+  EditingRenderService(this.projects, this.runner) : _openEncoder = null;
   @visibleForTesting
   EditingRenderService.withEncoder(
     this.projects,
@@ -157,25 +157,7 @@ class EditingRenderService implements EditingRenderer {
     this._openEncoder,
   );
 
-  final _OpenEncoder _openEncoder;
-
-  static Future<ComposeVideoEncoder> _nativeEncoder(
-    File output,
-    (int, int) size,
-    int fps,
-    int crf,
-    MediaCancellation token,
-  ) async {
-    await initializeMediaRuntime();
-    return ComposeVideoEncoder.open(
-      file: output,
-      width: size.$1,
-      height: size.$2,
-      fps: fps,
-      crf: crf,
-      cancellation: token,
-    );
-  }
+  final _OpenEncoder? _openEncoder;
 
   final EditingService projects;
   final FfmpegRunner runner;
@@ -297,6 +279,7 @@ class EditingRenderService implements EditingRenderer {
     required EditingProgress progress,
     String resolution = ProductionSettings.defaultResolution,
     String subtitles = EditingSubtitles.burn,
+    String videoCodec = 'h264',
     EditingWatermarkCorner? watermark,
     bool preview = false,
   }) {
@@ -308,16 +291,19 @@ class EditingRenderService implements EditingRenderer {
     }
     final result = _tail.then((_) async {
       _check(cancellation);
-      return _render(
-        await projects.pinCompose(document),
-        (
-          resolution: resolution,
-          subtitles: subtitles,
-          watermark: preview ? null : watermark,
-          preview: preview,
+      return withVideoExportActivity(
+        () async => _render(
+          await projects.pinCompose(document),
+          (
+            resolution: resolution,
+            subtitles: subtitles,
+            videoCodec: preview ? 'h264' : videoCodec,
+            watermark: preview ? null : watermark,
+            preview: preview,
+          ),
+          cancellation,
+          progress,
         ),
-        cancellation,
-        progress,
       );
     });
     _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
@@ -833,7 +819,7 @@ class EditingRenderService implements EditingRenderer {
         .convert(
           utf8.encode(
             jsonEncode({
-              'renderer': 8,
+              'renderer': part == EditingRenderPart.audio ? 8 : 10,
               'fps': doc.fps,
               'transitions': joins,
               'dependencies': dependencies,
@@ -870,6 +856,7 @@ class EditingRenderService implements EditingRenderer {
     ({
       String resolution,
       String subtitles,
+      String videoCodec,
       EditingWatermarkCorner? watermark,
       bool preview,
     })
@@ -877,7 +864,11 @@ class EditingRenderService implements EditingRenderer {
     MediaCancellation token,
     EditingProgress progress,
   ) async {
-    final (:resolution, :subtitles, :watermark, :preview) = options;
+    final (:resolution, :subtitles, :watermark, :preview, :videoCodec) =
+        options;
+    if (!const {'h264', 'hevc'}.contains(videoCodec)) {
+      throw ArgumentError.value(videoCodec, 'videoCodec');
+    }
     doc.validate();
     if (doc.totalFrames == 0) {
       throw StateError('Empty timeline');
@@ -914,12 +905,32 @@ class EditingRenderService implements EditingRenderer {
       if (editingFreeBytes(temporary.path) < requiredBytes) {
         throw const EditingInsufficientSpace();
       }
-      final videos = <File>[];
+      final video = File('${temporary.path}/video.mp4');
+      var parts = 0;
       final audio = File('${temporary.path}/audio.f32');
-      final task = _RenderTask(doc, projects, runner, temporary, token);
+      final task = _RenderTask(
+        doc,
+        projects,
+        runner,
+        temporary,
+        token,
+        videoCodec: videoCodec,
+        watermark: watermark,
+      );
       await task.open(scripts: scripts);
       final sink = audio.openWrite();
+      ComposeVideoEncoder? encoder;
       try {
+        // Windows 真机创建 MF 会话有明显冷启动开销。正式导出全片共用一个编码会话，
+        // 音频、解码和绘制仍按块处理，只有需要缓存复用的文件预览才独立编码分块。
+        if (cache == null) {
+          encoder = await task.openEncoder(
+            _openEncoder,
+            video,
+            size,
+            preview: false,
+          );
+        }
         for (var start = 0; start < doc.totalFrames; start += chunkFrames) {
           _check(token);
           final count = math.min(chunkFrames, doc.totalFrames - start);
@@ -929,18 +940,26 @@ class EditingRenderService implements EditingRenderer {
             size: size,
             subtitles: subtitles,
           );
-          final video = File('${temporary.path}/part-${videos.length}.mp4');
           void report(String stage, double fraction) => progress(
             stage,
             (start + count * fraction) / doc.totalFrames * .85,
           );
           if (cache == null) {
             final block = await temporary.createTemp('block-');
-            await _block(task, range, block, token, report);
-            await File('${block.path}/video.mp4').rename(video.path);
+            await task.encode(
+              encoder!,
+              range,
+              (fraction) => report('render', fraction * .85),
+            );
+            await task.mix(
+              range,
+              block,
+              (fraction) => report('render', .85 + fraction * .15),
+            );
             await sink.addStream(File('${block.path}/audio.f32').openRead());
             await block.delete(recursive: true);
           } else {
+            final partVideo = File('${temporary.path}/part-${parts++}.mp4');
             final pcm = File('${temporary.path}/part.f32');
             for (final part in EditingRenderPart.values) {
               final key = cacheKey(
@@ -958,7 +977,7 @@ class EditingRenderService implements EditingRenderer {
                 cache,
                 key,
                 part,
-                part == EditingRenderPart.video ? video : pcm,
+                part == EditingRenderPart.video ? partVideo : pcm,
                 token,
                 (stage, fraction) => report(stage, (part.index + fraction) / 2),
               );
@@ -966,45 +985,27 @@ class EditingRenderService implements EditingRenderer {
             await sink.addStream(pcm.openRead());
             await pcm.delete();
           }
-          videos.add(video);
           progress('render', (start + count) / doc.totalFrames * .85);
         }
+        await encoder?.finish();
         await sink.flush();
       } finally {
-        await Future.wait([sink.close(), task.dispose()]);
+        await Future.wait([
+          sink.close(),
+          task.dispose(),
+          if (encoder != null) encoder.dispose(),
+        ]);
       }
       if (cache != null) {
         await _evict(cache);
       }
       _check(token);
       final list = File('${temporary.path}/concat.txt');
-      await list.writeAsString(
-        [
-          for (var i = 0; i < videos.length; i++) "file 'part-$i.mp4'",
-        ].join('\n'),
-      );
-      final edge = math.min(size.$1, size.$2);
-      final margin = (edge * .025).round();
-      final watermarkWidth = (edge * .30).round() * 2;
-      final right = 'W-w-$margin';
-      final bottom = 'H-h-$margin';
-      final position = switch (watermark) {
-        null => null,
-        EditingWatermarkCorner.top_left => '$margin:$margin',
-        EditingWatermarkCorner.top_right => '$right:$margin',
-        EditingWatermarkCorner.bottom_left => '$margin:$bottom',
-        EditingWatermarkCorner.bottom_right => '$right:$bottom',
-      };
-      final watermarkPath = p.join(temporary.path, 'watermark.png');
-      if (position != null) {
-        final asset = await rootBundle.load(
-          'assets/logo/reveric_production_watermark.png',
-        );
-        await File(watermarkPath).writeAsBytes(
-          asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes),
+      if (preview) {
+        await list.writeAsString(
+          [for (var i = 0; i < parts; i++) "file 'part-$i.mp4'"].join('\n'),
         );
       }
-      _check(token);
       final output = File('${temporary.path}/result.mp4');
       token.onProgress = (d) => progress(
         'assemble',
@@ -1017,12 +1018,9 @@ class EditingRenderService implements EditingRenderer {
       await runner.execute(
         [
           '-y',
-          '-f',
-          'concat',
-          '-safe',
-          '1',
+          if (preview) ...['-f', 'concat', '-safe', '1'],
           '-i',
-          list.path,
+          preview ? list.path : video.path,
           '-f',
           'f32le',
           '-ar',
@@ -1031,22 +1029,13 @@ class EditingRenderService implements EditingRenderer {
           '2',
           '-i',
           audio.path,
-          if (position != null) ...[
-            '-i',
-            watermarkPath,
-            '-filter_complex',
-            '[2:v]scale=$watermarkWidth:-2,format=rgba[credit];'
-                '[0:v][credit]overlay=$position:eof_action=repeat[marked]',
-          ],
           '-map',
-          position == null ? '0:v:0' : '[marked]',
+          '0:v:0',
           '-map',
           '1:a:0',
-          if (position == null) ...[
-            '-c:v',
-            'copy',
-          ] else
-            ..._videoEncoding(doc.fps),
+          '-c:v',
+          'copy',
+          if (videoCodec == 'hevc') ...['-tag:v', 'hvc1'],
           '-af',
           _masterLimiter,
           '-c:a',
@@ -1065,7 +1054,14 @@ class EditingRenderService implements EditingRenderer {
         output.path,
         cancellation: token,
       );
-      _validate(info, size, doc.totalFrames, doc.fps, audio: true);
+      _validate(
+        info,
+        size,
+        doc.totalFrames,
+        doc.fps,
+        videoCodec: videoCodec,
+        audio: true,
+      );
       // 预览马上就会被播放器读到，不再额外整片解码一遍。
       if (!preview) {
         await runner.execute(
@@ -1113,69 +1109,49 @@ class EditingRenderService implements EditingRenderer {
     }
     final block = await cache.createTemp('.block-');
     try {
-      await _block(
-        task,
-        range,
-        block,
-        token,
-        progress,
-        part: part,
-        preview: true,
-      );
+      if (part == EditingRenderPart.video) {
+        final output = File('${block.path}/video.mp4');
+        final encoder = await task.openEncoder(
+          _openEncoder,
+          output,
+          range.size,
+          preview: true,
+        );
+        try {
+          await task.encode(
+            encoder,
+            range,
+            (fraction) => progress('render', fraction),
+          );
+          await encoder.finish();
+        } finally {
+          await encoder.dispose();
+        }
+        final info = await projects.library.media.probe(
+          output.path,
+          cancellation: token,
+        );
+        _validate(
+          info,
+          range.size,
+          range.count,
+          task.document.fps,
+          videoCodec: task.videoCodec,
+          audio: false,
+        );
+      } else {
+        await task.mix(
+          range,
+          block,
+          (fraction) => progress('render', fraction),
+        );
+      }
       await File('${block.path}/${part.filename}').copy(destination.path);
       await _store(block, cached);
     } finally {
       if (await block.exists()) {
         await block.delete(recursive: true);
       }
-    }
-  }
-
-  static List<String> _videoEncoding(int fps) => [
-    '-c:v',
-    'libx264',
-    '-preset',
-    'veryfast',
-    '-crf',
-    '20',
-    '-pix_fmt',
-    'yuv420p',
-    '-video_track_timescale',
-    '${fps * 1000}',
-  ];
-
-  Future<void> _block(
-    _RenderTask task,
-    _BlockRange range,
-    Directory dir,
-    MediaCancellation token,
-    EditingProgress progress, {
-    EditingRenderPart? part,
-    bool preview = false,
-  }) async {
-    if (part != EditingRenderPart.audio) {
-      final output = File('${dir.path}/video.mp4');
-      await task.encode(
-        _openEncoder,
-        range,
-        output,
-        preview,
-        (fraction) =>
-            progress('render', part == null ? fraction * .85 : fraction),
-      );
-      final info = await projects.library.media.probe(
-        output.path,
-        cancellation: token,
-      );
-      _validate(info, range.size, range.count, task.document.fps, audio: false);
-    }
-    if (part != EditingRenderPart.video) {
-      await task.mix(
-        range,
-        dir,
-        (fraction) =>
-            progress('render', part == null ? .85 + fraction * .15 : fraction),
-      );
     }
   }
 
@@ -1203,11 +1179,12 @@ class EditingRenderService implements EditingRenderer {
     int frames,
     int fps, {
     required bool audio,
+    required String videoCodec,
   }) {
     if (info.width != size.$1 ||
         info.height != size.$2 ||
         info.frameRate != fps ||
-        info.videoCodec != 'h264' ||
+        info.videoCodec != videoCodec ||
         info.pixelFormat != 'yuv420p' ||
         info.frameCount != frames ||
         info.timeBase != '1/${fps * 1000}' ||

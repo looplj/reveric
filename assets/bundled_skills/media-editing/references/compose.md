@@ -14,7 +14,7 @@
 | `validate` | 传未保存的 `source` 或已保存的 `compose_id`（可选 `revision`）。默认检查首尾帧，可传非空 `frames` 数组检查指定帧，或传 `all_frames: true` 检查全片。校验脚本、绘制指令和音频计划，编译自定义着色器，不发布、不渲染画面 |
 | `frames` | 必填 `compose_id`、`frames`（1–16 个帧号整数），可选 `revision`、`scale`（0.25–1.0）。秒级渲染指定帧拼图并直接返回图片供视觉验收与微调 |
 | `preview` | 必填 `compose_id`，可选 `revision`、`scale`（0.25–1.0，默认 0.5）、`start_sec`（默认 0）、`end_sec`（默认片尾）。后台渲染原时间线中与 `[start_sec, end_sec)` 相交的完整帧和对应音频。局部预览结果包含对齐到帧的起止秒数 |
-| `export` | 必填 `compose_id`，可选 `revision`、`episode_id`。后台渲染全分辨率 MP4 并导出为作品视频资产与画布节点 |
+| `export` | 必填 `compose_id`，可选 `revision`、`episode_id`、`video_codec`（默认 `h264`，也可选 `hevc`）。后台渲染全分辨率 MP4 并导出为作品视频资产与画布节点 |
 
 ## 为剪辑时间线编写脚本
 

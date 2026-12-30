@@ -51,6 +51,7 @@ class _Renderer implements EditingRenderer {
   _Renderer(this.output);
   final EncodedMedia output;
   final resolutions = <String>[];
+  final codecs = <String>[];
   final watermarks = <EditingWatermarkCorner?>[];
   @override
   Future<EncodedMedia> render(
@@ -58,11 +59,13 @@ class _Renderer implements EditingRenderer {
     required MediaCancellation cancellation,
     required EditingProgress progress,
     String resolution = '720p',
+    String videoCodec = 'h264',
     String subtitles = EditingSubtitles.burn,
     EditingWatermarkCorner? watermark,
     bool preview = false,
   }) async {
     resolutions.add(resolution);
+    codecs.add(videoCodec);
     watermarks.add(watermark);
     return output;
   }
@@ -170,7 +173,7 @@ void main() {
             zh ? '导出' : 'Export',
           );
           for (final width in [1200.0, 650.0, 440.0]) {
-            tester.view.physicalSize = Size(width, 1000);
+            tester.view.physicalSize = Size(width, width == 440 ? 420 : 1000);
             await tester.pumpAndSettle();
             expect(
               tester.getRect(close).right,
@@ -218,6 +221,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Save SRT'), findsNothing);
       expect(find.textContaining('1280×720'), findsWidgets);
+      await tester.tap(find.text('HEVC'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('H.264'), findsOneWidget);
       await tester.tap(find.text('4K'));
       await tester.pumpAndSettle();
       expect(find.textContaining('3840×2160'), findsWidgets);
@@ -264,6 +270,7 @@ void main() {
       expect(attempts, 2);
       expect(renderer.watermarks, [EditingWatermarkCorner.bottom_right]);
       expect(renderer.resolutions, ['2160p']);
+      expect(renderer.codecs, ['hevc']);
       expect(find.widgetWithText(RevericButton, 'Retry'), findsNothing);
       expect(panel.suggestedName, isNull);
       expect(tester.takeException(), isNull);
@@ -304,6 +311,7 @@ void main() {
       await _until(tester, find.widgetWithText(RevericButton, 'Save'));
       expect(renderer.watermarks, [null]);
       expect(renderer.resolutions, ['1440p']);
+      expect(renderer.codecs, ['h264']);
 
       // A cancelled system panel must not write either file.
       await tester.tap(find.widgetWithText(RevericButton, 'Save'));

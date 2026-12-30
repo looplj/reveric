@@ -23,7 +23,7 @@ class _GpuRenderer {
   // Flutter #195989: Texture.fromImage 在 UI 线程构造临时 AiksContext，
   // GLES 后端（Windows ANGLE / Linux OpenGL / Android GLES）永久卡死提交水位线导致逐帧泄漏，
   // Vulkan 后端每次调用触发两次 vkDeviceWaitIdle 阻塞 UI 线程。
-  // 仅 Metal 后端（macOS / iOS）走 Texture.fromImage 与宽色域 GPU 回读；其他后端改用 overwrite 上传。
+  // 仅 Metal 使用 Texture.fromImage。其他后端用 Canvas 处理连续特效和 I420，仅自定义程序和图集需要上传。
   // 见 https://github.com/flutter/flutter/issues/195989 与 .agents/rules/flutter-workarounds.md。
   static bool shouldWrapImages({bool? isApple}) =>
       isApple ?? (Platform.isMacOS || Platform.isIOS);
@@ -63,11 +63,22 @@ class _GpuRenderer {
     _library['BlitV']!,
     _library['BlitF']!,
   );
+  late final _i420 = _context.createRenderPipeline(
+    _library['BlitV']!,
+    _library['I420F']!,
+  );
+  int packedReadbacks = 0;
+  bool canPack(ui.Image image) =>
+      _wrapsImages &&
+      image.width % 8 == 0 &&
+      image.height % 4 == 0 &&
+      image.height * 3 ~/ 2 <= _context.maxRenderTargetHeight;
+
   final _effectPipelines = <String, gpu.RenderPipeline>{};
   late final _triangle = _buffer([-1, -1, 3, -1, -1, 3]);
   final _commands = <Future<bool>>[];
   gpu.Texture? _readTarget;
-  gpu.Texture? _effectSource;
+  ({int width, int height, gpu.BufferView buffer})? _i420Params;
   final _effectTargets = List<gpu.Texture?>.filled(2, null);
   final _uploadedImages = LinkedHashMap<ui.Image, gpu.Texture>.identity();
   _GpuPrograms? programs;
@@ -101,7 +112,7 @@ class _GpuRenderer {
   void releaseTextures() {
     programs = null;
     _readTarget = null;
-    _effectSource = null;
+    _i420Params = null;
     _effectTargets.fillRange(0, _effectTargets.length, null);
     _uploadedImages.clear();
   }
@@ -157,13 +168,6 @@ class _GpuRenderer {
       throw StateError('Failed to read image pixels for Flutter GPU upload.');
     }
     return bytes;
-  }
-
-  Future<gpu.Texture> _resolveEffectSource(ui.Image image) async {
-    if (_wrapsImages) {
-      return gpu.Texture.fromImage(_context, image);
-    }
-    return _effectSource = await _uploadImage(image, _effectSource);
   }
 
   Future<gpu.Texture> _uploadImage(
@@ -311,7 +315,10 @@ class _GpuRenderer {
     int limit,
   ) async {
     // 返回的图像仍由本帧 Picture 引用。本帧完成回读前不复用这对纹理。
-    if (_usedEffects ||
+    // 非 Metal 使用 Canvas 的连续 FragmentShader，不为进入 Flutter GPU
+    // 额外回读再上传源图。自定义 GPU 程序与粒子图集仍走独立的上传路径。
+    if (!_wrapsImages ||
+        _usedEffects ||
         limit - start < 2 ||
         width > composeMaxDimension ||
         height > composeMaxDimension ||
@@ -330,7 +337,7 @@ class _GpuRenderer {
     }
 
     try {
-      var texture = await _resolveEffectSource(image);
+      var texture = gpu.Texture.fromImage(_context, image);
       final command = _context.createCommandBuffer();
       for (var i = start; i < end; i++) {
         final slot = (i - start) % 2;
@@ -371,35 +378,69 @@ class _GpuRenderer {
     }
   }
 
-  Future<ByteData> read(ui.Image image) async {
+  Future<ByteData> read(
+    ui.Image image, {
+    bool planar = false,
+    Stopwatch? conversion,
+  }) async {
     ui.Image? rgba;
     try {
       final ByteData? data;
       if (_wrapsImages) {
+        conversion?.start();
         final source = gpu.Texture.fromImage(_context, image);
         final target = _readTarget = _target(
           _readTarget,
-          image.width,
-          image.height,
+          planar ? image.width ~/ 4 : image.width,
+          planar ? image.height * 3 ~/ 2 : image.height,
         );
         final command = _context.createCommandBuffer();
-        _fullScreen(command, target, _blit)
-          ..bindTexture(_library['BlitF']!.getUniformSlot('uImage'), source)
+        final shader = _library[planar ? 'I420F' : 'BlitF']!;
+        final pass = _fullScreen(command, target, planar ? _i420 : _blit)
+          ..bindTexture(shader.getUniformSlot('uImage'), source);
+        if (planar) {
+          final width = image.width;
+          final height = image.height;
+          var params = _i420Params;
+          if (params == null ||
+              params.width != width ||
+              params.height != height) {
+            params = _i420Params = (
+              width: width,
+              height: height,
+              buffer: _buffer([
+                width.toDouble(),
+                height.toDouble(),
+                1 / width,
+                1 / height,
+              ]),
+            );
+          }
+          pass.bindUniform(shader.getUniformSlot('Params'), params.buffer);
+        }
+        pass
           ..draw(3)
           ..end();
         _submit(command);
         rgba = target.asImage();
+        conversion?.stop();
         data = await rgba.toByteData(format: ui.ImageByteFormat.rawRgba);
       } else {
         data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       }
       if (data == null ||
-          data.lengthInBytes != image.width * image.height * 4 ||
+          data.lengthInBytes !=
+              (planar
+                  ? image.width * image.height * 3 ~/ 2
+                  : image.width * image.height * 4) ||
           (await Future.wait(_commands)).contains(false)) {
         throw StateError('Flutter GPU frame submission or readback failed.');
       }
       if (_wrapsImages) {
         readbacks++;
+        if (planar) {
+          packedReadbacks++;
+        }
       }
       return data;
     } catch (error) {

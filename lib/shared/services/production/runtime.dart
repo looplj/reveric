@@ -94,8 +94,8 @@ Future<void> _initialize() async {
   );
 }
 
-/// Linux 播放用 FVP 自带的 MDK 和 libffmpeg.so.9。编码和探测用旁边的
-/// FFmpegKit 共享库，不启动独立的 ffmpeg 进程。
+/// Linux 播放用 FVP 的 MDK，探测和软编用随包 FFmpegKit。
+/// 可选的 NVENC / VAAPI 由 linux/ffmpeg/hardware_encoder.c 隔离在系统 FFmpeg 进程。
 Future<void> _initializeLinux() async {
   final directory = p.dirname(Platform.resolvedExecutable);
   final runtime = <String>['libmdk.so.0', 'libffmpeg.so.9', 'libc++.so.1'];

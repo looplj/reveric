@@ -1,6 +1,7 @@
 {
   "BlitV": {"type": "vertex", "file": "shaders/compose/gpu_blit.vert"},
   "BlitF": {"type": "fragment", "file": "shaders/compose/gpu_blit.frag"},
+  "I420F": {"type": "fragment", "file": "shaders/compose/gpu_i420.frag"},
   "GradeF": {"type": "fragment", "file": "shaders/compose/gpu_grade.frag"},
   "MotionF": {"type": "fragment", "file": "shaders/compose/gpu_motion.frag"},
   "RadialF": {"type": "fragment", "file": "shaders/compose/gpu_radial.frag"},

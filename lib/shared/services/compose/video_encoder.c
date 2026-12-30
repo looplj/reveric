@@ -1,4 +1,4 @@
-// 职责: 为单次合成导出保持一个 H.264 编码会话，将 RGBA 帧写成无声 MP4。
+// 职责: 为单次合成导出保持一个 H.264 / HEVC 编码会话，将 RGBA 或 I420 帧写成无声 MP4。
 // 关联文件:
 //   lib/shared/services/compose/video_encoder.dart
 //   lib/shared/services/production/runtime.dart
@@ -11,12 +11,17 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/opt.h>
+#include <libavutil/time.h>
+#ifdef _WIN32
+#include "windows_encoder.h"
+#endif
 #include <libswscale/swscale.h>
 #ifdef __clang__
 #pragma clang diagnostic pop
 #endif
 
 #include <stdlib.h>
+#include <string.h>
 
 #if LIBAVCODEC_VERSION_MAJOR != 62 || LIBAVFORMAT_VERSION_MAJOR != 62 || \
     LIBAVUTIL_VERSION_MAJOR != 60 || LIBSWSCALE_VERSION_MAJOR != 9
@@ -38,6 +43,20 @@
     }                                         \
   } while (0)
 
+// 与 Dart 的候选顺序独立，值是进程内 ABI。硬件能力以实际分辨率建会话为准。
+enum { SOFTWARE, VT, NVENC, VAAPI, MF, MEDIACODEC };
+#ifdef __linux__
+// Android 与 Linux 共用 I420 平面接口；Linux 的 FFmpegKit 禁用了 NVENC / VAAPI。
+#ifdef __ANDROID__
+int reveric_hw_open(void **, const char *, int, int, int, int, int);
+#else
+int reveric_linux_open(void **, const char *, int, int, int, int, int, int);
+#endif
+int reveric_hw_push(void *, const uint8_t *, const uint8_t *, const uint8_t *, int);
+int reveric_hw_finish(void *);
+void reveric_hw_dispose(void *);
+#endif
+
 typedef struct {
   AVFormatContext *format;
   AVCodecContext *codec;
@@ -46,6 +65,12 @@ typedef struct {
   AVFrame *frame;
   AVPacket *packet;
   int64_t next_pts;
+  int64_t convert_us;
+  void *hardware;
+  AVFrame *input;
+#ifdef _WIN32
+  AVBSFContext *metadata;
+#endif
 } VideoEncoder;
 
 VIDEO_API int reveric_video_error(int code, char *buffer, int size) {
@@ -60,6 +85,13 @@ VIDEO_API void reveric_video_dispose(VideoEncoder *video) {
   if (!video) {
     return;
   }
+#ifdef __linux__
+  if (video->hardware) reveric_hw_dispose(video->hardware);
+#endif
+#ifdef _WIN32
+  av_bsf_free(&video->metadata);
+#endif
+  av_frame_free(&video->input);
   av_packet_free(&video->packet);
   av_frame_free(&video->frame);
   sws_freeContext(video->scale);
@@ -71,21 +103,60 @@ VIDEO_API void reveric_video_dispose(VideoEncoder *video) {
   free(video);
 }
 
+static int setup_pixels(VideoEncoder *video, int width, int height,
+                        enum AVPixelFormat format) {
+  video->scale = sws_getContext(width, height, AV_PIX_FMT_RGBA, width, height,
+                                format, SWS_BICUBIC, NULL, NULL, NULL);
+  if (!video->scale) {
+    return AVERROR(ENOMEM);
+  }
+  // 全范围 RGBA 转为有限范围 YUV，确保实际像素和流中的 BT.709 标记一致。
+  const int *matrix = sws_getCoefficients(SWS_CS_ITU709);
+  CHECK(sws_setColorspaceDetails(video->scale, matrix, 1, matrix, 0, 0,
+                                 1 << 16, 1 << 16));
+  AVFrame *frame = video->frame = av_frame_alloc();
+  video->input = av_frame_alloc();
+  if (!frame || !video->input) return AVERROR(ENOMEM);
+  frame->width = width;
+  frame->height = height;
+  frame->format = format;
+  frame->colorspace = AVCOL_SPC_BT709;
+  frame->color_primaries = AVCOL_PRI_BT709;
+  frame->color_trc = AVCOL_TRC_BT709;
+  frame->color_range = AVCOL_RANGE_MPEG;
+  CHECK(av_frame_get_buffer(frame, video->hardware ? 1 : 32));
+
+  return 0;
+}
+
 static int setup_video(VideoEncoder *video, const char *path, int width,
-                       int height, int fps, int crf, int vt_quality,
-                       int vt_bitrate) {
-  const int use_vt = vt_quality || vt_bitrate;
-  const AVCodec *encoder = avcodec_find_encoder_by_name(
-      use_vt ? "h264_videotoolbox" : "libx264");
+                       int height, int fps, int crf, int hevc, int bitrate, int mode) {
+#ifdef __ANDROID__
+  if (mode == MEDIACODEC) {
+    CHECK(reveric_hw_open(&video->hardware, path, width, height, fps, bitrate, hevc));
+    return setup_pixels(video, width, height, AV_PIX_FMT_YUV420P);
+  }
+#elif defined(__linux__)
+  if (mode == NVENC || mode == VAAPI) {
+    CHECK(reveric_linux_open(&video->hardware, path, width, height, fps, bitrate, hevc, mode));
+    return setup_pixels(video, width, height, AV_PIX_FMT_YUV420P);
+  }
+#endif
+  static const char *const names[][2] = {
+    [SOFTWARE] = {"libx264", "libx265"},
+    [VT] = {"h264_videotoolbox", "hevc_videotoolbox"},
+    [MF] = {"h264_mf", "hevc_mf"},
+  };
+  if (mode < SOFTWARE || mode > MF || !names[mode][hevc]) return AVERROR(EINVAL);
+  const AVCodec *encoder = avcodec_find_encoder_by_name(names[mode][hevc]);
   if (!encoder) {
     return AVERROR_ENCODER_NOT_FOUND;
   }
   CHECK(avformat_alloc_output_context2(&video->format, NULL, "mp4", path));
   video->codec = avcodec_alloc_context3(encoder);
   video->stream = avformat_new_stream(video->format, NULL);
-  video->frame = av_frame_alloc();
   video->packet = av_packet_alloc();
-  if (!video->codec || !video->stream || !video->frame || !video->packet) {
+  if (!video->codec || !video->stream || !video->packet) {
     return AVERROR(ENOMEM);
   }
 
@@ -94,25 +165,25 @@ static int setup_video(VideoEncoder *video, const char *path, int width,
   codec->height = height;
   codec->time_base = av_make_q(1, fps);
   codec->framerate = av_make_q(fps, 1);
-  codec->pix_fmt = AV_PIX_FMT_YUV420P;
+  codec->pix_fmt = mode == MF ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+  if (hevc) codec->codec_tag = MKTAG('h','v','c','1');
   codec->colorspace = AVCOL_SPC_BT709;
   codec->color_primaries = AVCOL_PRI_BT709;
   codec->color_trc = AVCOL_TRC_BT709;
   codec->color_range = AVCOL_RANGE_MPEG;
   codec->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
-  codec->gop_size = fps;
-  if (use_vt) {
-    // iOS 不支持 FFmpeg 的 VideoToolbox qscale，以目标码率控制质量。
-    if (vt_bitrate) {
-      codec->bit_rate = vt_bitrate;
-    } else {
-      codec->flags |= AV_CODEC_FLAG_QSCALE;
-      codec->global_quality = vt_quality * FF_QP2LAMBDA;
-    }
-    codec->max_b_frames = 0;
-    CHECK(av_opt_set_int(codec->priv_data, "allow_sw", 1, 0));
+  // 低分辨率输出按像素吞吐量控制码率，避免固定质量硬编放大噪声和文件体积。
+  codec->gop_size = fps * 3;
+  codec->max_b_frames = 0;
+  if (mode != SOFTWARE) codec->bit_rate = bitrate;
+  if (mode == VT) {
+    CHECK(av_opt_set_int(codec->priv_data, "allow_sw", 0, 0));
     CHECK(av_opt_set_int(codec->priv_data, "realtime", 0, 0));
-  } else {
+#ifdef _WIN32
+  } else if (mode == MF) {
+    CHECK(configure_mf(codec, bitrate));
+#endif
+  } else if (mode == SOFTWARE) {
     CHECK(av_opt_set(codec->priv_data, "preset", "veryfast", 0));
     CHECK(av_opt_set_double(codec->priv_data, "crf", crf, 0));
   }
@@ -120,39 +191,26 @@ static int setup_video(VideoEncoder *video, const char *path, int width,
   int status = avcodec_open2(codec, encoder, NULL);
   if (status < 0) {
     av_log(codec, AV_LOG_ERROR, "Cannot open %s (%d)\n", encoder->name, status);
-    return AVERROR_ENCODER_NOT_FOUND;
+    return status == AVERROR(ENOMEM) ? status : AVERROR_ENCODER_NOT_FOUND;
   }
   CHECK(avcodec_parameters_from_context(video->stream->codecpar, codec));
   video->stream->time_base = av_make_q(1, fps * 1000);
   video->stream->avg_frame_rate = codec->framerate;
-
-  video->scale = sws_getContext(width, height, AV_PIX_FMT_RGBA, width, height,
-                                codec->pix_fmt, SWS_BICUBIC, NULL, NULL, NULL);
-  if (!video->scale) {
-    return AVERROR(ENOMEM);
+#ifdef _WIN32
+  if (mode == MF && hevc) {
+    CHECK(configure_mf_metadata(&video->metadata, video->stream));
   }
-  // 全范围 RGBA 转为有限范围 YUV，确保实际像素和流中的 BT.709 标记一致。
-  const int *matrix = sws_getCoefficients(SWS_CS_ITU709);
-  CHECK(sws_setColorspaceDetails(video->scale, matrix, 1, matrix, 0, 0,
-                                 1 << 16, 1 << 16));
-  AVFrame *frame = video->frame;
-  frame->width = width;
-  frame->height = height;
-  frame->format = codec->pix_fmt;
-  frame->colorspace = codec->colorspace;
-  frame->color_primaries = codec->color_primaries;
-  frame->color_trc = codec->color_trc;
-  frame->color_range = codec->color_range;
-  CHECK(av_frame_get_buffer(frame, 32));
+#endif
 
+  CHECK(setup_pixels(video, width, height, codec->pix_fmt));
   CHECK(avio_open(&video->format->pb, path, AVIO_FLAG_WRITE));
   CHECK(avformat_write_header(video->format, NULL));
   return video->format->pb->error;
 }
 
 VIDEO_API int reveric_video_open(VideoEncoder **out, const char *path, int width,
-                                 int height, int fps, int crf, int vt_quality,
-                                 int vt_bitrate) {
+                                 int height, int fps, int crf, int hevc,
+                                 int bitrate, int mode) {
   if (!out) {
     return AVERROR(EINVAL);
   }
@@ -175,16 +233,15 @@ VIDEO_API int reveric_video_open(VideoEncoder **out, const char *path, int width
     return AVERROR(EINVAL);
   }
 #endif
-  if (crf < 0 || crf > 51 || vt_bitrate < 0 || (vt_bitrate && vt_quality) ||
-      (vt_quality && (vt_quality < 45 || vt_quality > 88))) {
+  if (crf < 0 || crf > 51 || bitrate <= 0 || (hevc != 0 && hevc != 1)) {
     return AVERROR(EINVAL);
   }
   VideoEncoder *video = calloc(1, sizeof(*video));
   if (!video) {
     return AVERROR(ENOMEM);
   }
-  int status = setup_video(video, path, width, height, fps, crf, vt_quality,
-                           vt_bitrate);
+  int status = setup_video(video, path, width, height, fps, crf, hevc,
+                           bitrate, mode);
   if (status < 0) {
     reveric_video_dispose(video);
     return status;
@@ -206,28 +263,22 @@ static int encode_frame(VideoEncoder *video, AVFrame *frame) {
     packet->stream_index = video->stream->index;
     packet->duration = 1;
     av_packet_rescale_ts(packet, video->codec->time_base, video->stream->time_base);
+#ifdef _WIN32
+    if (video->metadata) {
+      // hevc_metadata 逐包原位修改已编码的参数集，不缓冲或重排帧。
+      CHECK(av_bsf_send_packet(video->metadata, packet));
+      CHECK(av_bsf_receive_packet(video->metadata, packet));
+    }
+#endif
     CHECK(av_interleaved_write_frame(video->format, packet));
     CHECK(video->format->pb->error);
   }
 }
 
-// 调用方保证输入为 width * height * 4 字节连续 RGBA，末尾保留 SIMD 填充。
-// sws_scale 同步消费输入，返回后立即可复用缓冲区。
-VIDEO_API int reveric_video_push(VideoEncoder *video, const uint8_t *rgba,
-                                 int repetitions) {
-  if (!video || !video->format->pb || !rgba || repetitions < 1 ||
-      repetitions > 3600) {
-    return AVERROR(EINVAL);
-  }
-  AVFrame *frame = video->frame;
-  CHECK(av_frame_make_writable(frame));
-  const uint8_t *planes[4] = {rgba};
-  int strides[4] = {frame->width * 4};
-  int lines = sws_scale(video->scale, planes, strides, 0, frame->height,
-                        frame->data, frame->linesize);
-  if (lines != frame->height) {
-    return lines < 0 ? lines : AVERROR(EIO);
-  }
+static int push_frames(VideoEncoder *video, AVFrame *frame, int repetitions) {
+#ifdef __linux__
+  if (video->hardware) return reveric_hw_push(video->hardware, frame->data[0], frame->data[1], frame->data[2], repetitions);
+#endif
   // 重复画面只转换一次，逐帧写入独立时间戳，维持恒定帧率。
   for (int i = 0; i < repetitions; ++i) {
     frame->pts = video->next_pts++;
@@ -237,7 +288,97 @@ VIDEO_API int reveric_video_push(VideoEncoder *video, const uint8_t *rgba,
   return 0;
 }
 
+// 两个槽由发送端持有。编码器可能异步保留输入引用，复用前检查可写性，
+// 避免 Dart -> FFI 后再逐行复制一遍 I420，也不覆盖编码器仍持有的帧。
+VIDEO_API uint8_t *reveric_video_buffer(AVBufferRef **slot, int size) {
+  if (!slot || size <= 0) return NULL;
+  if (*slot && (!av_buffer_is_writable(*slot) || (*slot)->size < (size_t)size + AV_INPUT_BUFFER_PADDING_SIZE)) {
+    av_buffer_unref(slot);
+  }
+  if (!*slot) *slot = av_buffer_allocz((size_t)size + AV_INPUT_BUFFER_PADDING_SIZE);
+  return *slot ? (*slot)->data : NULL;
+}
+
+VIDEO_API void reveric_video_release(AVBufferRef **slot) {
+  av_buffer_unref(slot);
+}
+
+VIDEO_API int64_t reveric_video_conversion_us(VideoEncoder *video) {
+  return video->convert_us;
+}
+
+VIDEO_API int reveric_video_push(VideoEncoder *video, AVBufferRef **slot,
+                                 int repetitions) {
+  if (!video || !slot || !*slot || repetitions < 1 || repetitions > 3600)
+    return AVERROR(EINVAL);
+  if ((*slot)->size < (size_t)video->frame->width * video->frame->height * 4 +
+                      AV_INPUT_BUFFER_PADDING_SIZE) return AVERROR(EINVAL);
+  const uint8_t *rgba = (*slot)->data;
+  int64_t start = av_gettime_relative();
+  AVFrame *frame = video->frame;
+  CHECK(av_frame_make_writable(frame));
+  const uint8_t *planes[4] = {rgba};
+  int strides[4] = {frame->width * 4};
+  int lines = sws_scale(video->scale, planes, strides, 0, frame->height,
+                        frame->data, frame->linesize);
+  if (lines != frame->height) {
+    return lines < 0 ? lines : AVERROR(EIO);
+  }
+  video->convert_us += av_gettime_relative() - start;
+  return push_frames(video, frame, repetitions);
+}
+
+VIDEO_API int reveric_video_push_i420(VideoEncoder *video, AVBufferRef **slot,
+                                      int repetitions) {
+  if (!video || !slot || !*slot || repetitions < 1 || repetitions > 3600)
+    return AVERROR(EINVAL);
+  AVFrame *frame = video->frame;
+  int width = frame->width, height = frame->height;
+  int area = width * height;
+  if ((*slot)->size < (size_t)area * 3 / 2 + AV_INPUT_BUFFER_PADDING_SIZE)
+    return AVERROR(EINVAL);
+  uint8_t *bytes = (*slot)->data;
+#ifdef __linux__
+  if (video->hardware) return reveric_hw_push(video->hardware, bytes, bytes + area, bytes + area + area / 4, repetitions);
+#endif
+  if (frame->format == AV_PIX_FMT_YUV420P) {
+    AVFrame *input = video->input;
+    av_frame_unref(input);
+    input->format = frame->format;
+    input->width = width;
+    input->height = height;
+    CHECK(av_frame_copy_props(input, frame));
+    input->buf[0] = av_buffer_ref(*slot);
+    if (!input->buf[0]) return AVERROR(ENOMEM);
+    input->data[0] = bytes;
+    input->data[1] = bytes + area;
+    input->data[2] = bytes + area + area / 4;
+    input->linesize[0] = width;
+    input->linesize[1] = input->linesize[2] = width / 2;
+    int status = push_frames(video, input, repetitions);
+    av_frame_unref(input);
+    return status;
+  }
+  int64_t start = av_gettime_relative();
+  CHECK(av_frame_make_writable(frame));
+  for (int y = 0; y < height; y++)
+    memcpy(frame->data[0] + y * frame->linesize[0], bytes + y * width, width);
+  const uint8_t *u = bytes + area, *v = u + area / 4;
+  for (int y = 0; y < height / 2; y++) {
+    uint8_t *uv = frame->data[1] + y * frame->linesize[1];
+    for (int x = 0; x < width; x += 2) {
+      uv[x] = *u++;
+      uv[x + 1] = *v++;
+    }
+  }
+  video->convert_us += av_gettime_relative() - start;
+  return push_frames(video, frame, repetitions);
+}
+
 VIDEO_API int reveric_video_finish(VideoEncoder *video) {
+#ifdef __linux__
+  if (video && video->hardware) return reveric_hw_finish(video->hardware);
+#endif
   if (!video || !video->format->pb || !video->next_pts) {
     return AVERROR(EINVAL);
   }

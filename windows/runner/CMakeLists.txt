@@ -7,6 +7,7 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "compose_textures.cpp"
   "crash_handler.cpp"
   "flutter_window.cpp"
   "main.cpp"
@@ -35,6 +36,8 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
+# Compose 的 DXGI 共享纹理。Media Foundation 入口按需加载，兼容未安装媒体组件的 Windows N。
+target_link_libraries(${BINARY_NAME} PRIVATE "d3d11.lib" "mfuuid.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # MiniDumpWriteDump（crash_handler.cpp）。
 target_link_libraries(${BINARY_NAME} PRIVATE "dbghelp.lib")

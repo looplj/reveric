@@ -88,9 +88,13 @@ set_target_properties(${BINARY_NAME}
 include(flutter/generated_plugins.cmake)
 
 # Resolve the encoder against FFmpegKit, independently of the MDK playback libraries.
-add_library(reveric_video SHARED "../lib/shared/services/compose/video_encoder.c")
+add_library(reveric_video SHARED
+  "../lib/shared/services/compose/video_encoder.c"
+  "ffmpeg/hardware_encoder.c")
 target_include_directories(reveric_video PRIVATE "${FFMPEG_KIT_BUNDLE}/include")
-set_target_properties(reveric_video PROPERTIES INSTALL_RPATH "$ORIGIN")
+set_target_properties(reveric_video PROPERTIES
+  C_VISIBILITY_PRESET hidden
+  INSTALL_RPATH "$ORIGIN")
 foreach(lib avformat avcodec avutil swscale)
   target_link_libraries(reveric_video PRIVATE "${FFMPEG_KIT_BUNDLE}/lib/lib${lib}.so")
 endforeach()
