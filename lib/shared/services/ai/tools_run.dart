@@ -530,7 +530,6 @@ mixin _AiToolManagerRunMixin
         'write': _RunCodemodeAccess.write(),
         'patch': _RunCodemodeAccess.write(),
         'validate': _RunCodemodeAccess.read(),
-        'inspect': _RunCodemodeAccess.read(),
         'preview': _RunCodemodeAccess.write(),
         'export': _RunCodemodeAccess.write(),
         'frames': _RunCodemodeAccess.denied(
@@ -545,7 +544,6 @@ mixin _AiToolManagerRunMixin
         'write': RunPermission.none(),
         'patch': RunPermission.none(),
         'validate': RunPermission.none(),
-        'inspect': RunPermission.none(),
         'frames': RunPermission.none(),
         'preview': RunPermission.none(),
         'export': RunPermission.none(),
@@ -838,9 +836,13 @@ mixin _AiToolManagerRunMixin
       throw ToolOperationException(
         'unsupported',
         'This model does not accept images.',
-        hint: chart
-            ? 'Use $inspect for numeric levels or select a vision model.'
-            : 'Use $command inspect for data or select a vision model.',
+        hint: switch (command) {
+          'compose' =>
+            'Use compose validate to check script execution. Select a vision model to review frames.',
+          _ when chart =>
+            'Use $inspect for numeric levels or select a vision model.',
+          _ => 'Use $command inspect for data or select a vision model.',
+        },
       );
     }
   }

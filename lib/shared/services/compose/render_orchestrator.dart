@@ -14,7 +14,6 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:collection/collection.dart';
 import 'package:path/path.dart' as p;
 
 import '../../logger/app_logger.dart';
@@ -27,7 +26,6 @@ import 'beat.dart';
 import 'canvas_renderer.dart';
 import 'draw_list.dart';
 import 'frame_decoder.dart';
-import 'inspection.dart';
 import 'js_runtime.dart';
 import 'video_encoder.dart';
 
@@ -232,90 +230,6 @@ class ComposeRenderOrchestrator {
     }
   }
 
-  /// 默认均匀检查最多 16 帧，显式全片检查逐帧统计，始终只保留上一张缩略图。
-  Future<Map<String, dynamic>> inspect(
-    String source, {
-    required ComposeSourceResolver resolveSources,
-    List<int>? frames,
-    bool allFrames = false,
-    MediaCancellation? cancellation,
-  }) async {
-    final token = cancellation ?? MediaCancellation();
-    final session = await ComposeJsSession.open(source);
-    final dir = await Directory.systemTemp.createTemp('reveric_inspect_');
-    ComposeFrameDecoder? decoder;
-    try {
-      final config = session.config;
-      final n = config.durationFrames;
-      if (frames != null && allFrames) {
-        throw const ComposeException(
-          'invalid_argument',
-          'Choose frames or all_frames.',
-        );
-      }
-      final count = allFrames ? n : math.min(n, 16);
-      final indices = frames == null
-          ? List.generate(
-              count,
-              (i) => count == 1 ? 0 : (i * (n - 1) / (count - 1)).round(),
-            )
-          : (contactSheetPositions(frames, 'frames', end: n).toSet().toList()
-              ..sort());
-      final files = await resolveSources(config.sources);
-      final active = ComposeFrameDecoder(
-        runner: _runner,
-        sources: files,
-        tempDir: dir,
-      );
-      decoder = active;
-      session.sourceMetadataLoader = (key) => active.sourceMetadata(key, token);
-      session.beatLoader = (key) =>
-          loadComposeBeat(files[key]!, _runner, token, config.durationSeconds);
-      final check = ComposeInspection();
-      final scale = math.min(1.0, 384 / math.max(config.width, config.height));
-      await for (final plans in session.frameBatches(indices, maxFrames: 16)) {
-        await for (final batch in active.preparedBatches(plans, token)) {
-          for (final plan in batch) {
-            if (token.cancelled) {
-              throw const MediaException(MediaFailure.cancelled);
-            }
-            check.begin(plan);
-            check.pixels(
-              await _renderer.renderFrame(
-                plan,
-                width: config.width,
-                height: config.height,
-                decoder: active,
-                scale: scale,
-                inspection: check,
-              ),
-            );
-          }
-        }
-      }
-      _renderer.releaseTextures();
-      await active.dispose();
-      decoder = null;
-      final audio = await session.evaluateAudio();
-      if (!audio.isEmpty) {
-        final mixer = ComposeAudioMixer(
-          runner: _runner,
-          sources: files,
-          tempDir: dir,
-        );
-        await mixer.render(
-          audio,
-          durationSec: config.durationSeconds,
-          cancellation: token,
-          onSamples: check.audio,
-        );
-      }
-      return check.result(indices, n);
-    } finally {
-      await _closeRender(decoder, session, dir);
-    }
-  }
-
   /// 秒级渲染指定帧号（1–16 帧）并拼成带帧号/时间标签的 JPEG 检查图。
   Future<ContactSheet> renderFrames({
     required String source,
@@ -474,12 +388,7 @@ class ComposeRenderOrchestrator {
         // 仅比较相邻帧的整份指令，含采样时间、变换和特效参数。不要根据源帧号猜测。
         final distinct = <ComposeFramePlan>[
           for (var i = 0; i < plans.length; i++)
-            if (i == 0 ||
-                !const DeepCollectionEquality().equals(
-                  plans[i - 1].ops,
-                  plans[i].ops,
-                ))
-              plans[i],
+            if (i == 0 || !plans[i - 1].hasSameDrawingAs(plans[i])) plans[i],
         ];
         // 相同画面只传一次。用下一幅画面的绝对帧号或批次末尾计算持续帧数。
         var index = 0;

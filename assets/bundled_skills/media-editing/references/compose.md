@@ -12,17 +12,29 @@
 | `write` | 必填 `name`（1–60 字符）、完整 `source`（JS 代码）。修订已有脚本时同时传 `compose_id` 和当前 `expected_revision`。保存前自动校验配置、首尾帧 DrawList 与音频计划 |
 | `patch` | 必填 `compose_id`、`expected_revision` 和 `edits: [{old_text, new_text}, ...]`。对基准版本做 1–128 处精确替换。每段原文非空、只出现一次且互不重叠。替换后按 `write` 的规则校验，全部成功才生成一个新版本，保留名称 |
 | `validate` | 传未保存的 `source` 或已保存的 `compose_id`（可选 `revision`）。默认检查首尾帧，可传非空 `frames` 数组检查指定帧，或传 `all_frames: true` 检查全片。只校验脚本、绘制指令和音频计划，不发布、不渲染画面 |
-| `inspect` | 与 `validate` 使用相同的脚本选择方式。默认均匀抽查最多 16 帧，可传 1–16 个 `frames` 或 `all_frames: true`。渲染缩略图并检查全片混音，返回 `checked_frames`（超过 16 帧时用首尾均包含的 `checked_range`）、`transition_frames`、`review_frames`、`issues` 和 `issue_count`。转场帧和画面提示各列前 64 项。全片检查逐帧渲染，耗时随片长增加 |
 | `frames` | 必填 `compose_id`、`frames`（1–16 个帧号整数），可选 `revision`、`scale`（0.25–1.0）。秒级渲染指定帧拼图并直接返回图片供视觉验收与微调 |
 | `preview` | 必填 `compose_id`，可选 `revision`、`scale`（0.25–1.0，默认 0.5）、`start_sec`（默认 0）、`end_sec`（默认片尾）。后台渲染原时间线中与 `[start_sec, end_sec)` 相交的完整帧和对应音频。局部预览结果包含对齐到帧的起止秒数 |
 | `export` | 必填 `compose_id`，可选 `revision`、`episode_id`。后台渲染全分辨率 MP4 并导出为作品视频资产与画布节点 |
 
+## 密集网格与粒子动效的写法
+
+写逐顶点或逐粒子循环时，先按数据的变化频率安排计算。
+
+- 在 `renderFrame` 外预计算固定的网格索引、基础坐标和只依赖初始位置的三角函数值。每帧共用的旋转角正弦、余弦算一次，逐行共用的量放在内层循环外。循环内复用中间结果，避免为每个点创建临时数组。
+- 两种效果线性混合时，权重为 0 或 1 就只算可见的一侧。过渡期间才计算两侧的位置和颜色，先插值再量化。
+- `ctx.drawVertices`、`ctx.drawParticles` 和 `ctx.drawAtlas` 会在调用时复制传入的数值型 TypedArray。可在帧回调外分配工作缓冲区，按索引直接填充。例如粒子数量变化时，用 `items.subarray(0, count * stride)` 只提交有效记录。每次根据当前帧或时间写全动态值，确保跳帧、倒序和重试都能复现同一画面。
+
+优化已有脚本时，先保持分辨率、帧率、网格密度和粒子数量不变，抽查过渡前后及中间帧。比较导出速度时使用相同素材和输出设置，单独报告整片耗时。
+
 ## 推荐工作流
 
-1. 用 `Run videos metadata/frames` 查看素材构图与时间点，用 `Run audios inspect` 读取 `beat_peaks_ms` 重拍位置。
+1. 使用外部素材时，按需用 `videos metadata` 和 `videos frames` 查看构图与时间点，用 `audios inspect` 读取 `beat_peaks_ms` 起音位置。纯脚本动画可直接从合成规范开始。
 2. 按需用 `Run compose spec` 核对参数和单位。让同一动作的画面、文字与声音共用关键点。需要保留界面细节时，先从原素材裁出局部，再叠加动画。
    多属性关键帧、沿路径运动、形状变形与阵列、粒子发射和透视相机查 `motion`。曲线、轮廓和发射器放在帧回调外创建，按帧号或秒数采样。用 `std.camera3D` 做分层视差时，把平面放在同一次 `cam.draw` 中按深度排序。
+   卡片分栏与角标定位查 `stdlib` 的 `std.flex`、`std.align`。做云雾、胞状纹理或流动扭曲时，先查 `shaders` 的 `noise`、`fbm`、`voronoi` 和 `flowDisplacement`，避免在 JS 中逐点模拟。
    文字动效和场景转场查 `stdlib` 的 `std.animatedText`、`std.transition`。用 `ctx.beat` 读素材起音和分频能量时按 `audio` 传入源时间。固定背景与装饰可用 `drawing` 的 `ctx.staticLayer`，变换放在外层。
 3. 用 `write` 保存自包含脚本，检查 `diagnostics`。中间场景用 `validate` 指定从 0 开始的帧号。失败时按 `details` 中的帧号、字段或 `edit_index` 定位。
-4. 用 `inspect` 定位文字截断、越界、拉伸、黑帧、重复画面、高绘制成本、静音或削波提示。只对报告已检查的画面下结论，抽样重复不代表中间一直静止。对照创作意图排除有意的留黑、静帧或入场动画。按 `frame` 和 `op_index` 定位绘制指令，用 `review_frames` 补看检测到的转场起点、中点、终点及相邻帧。用 `frames` 核对构图，运动节奏和音画衔接用局部 `preview` 检查。微调优先用 `patch`，如 `edits: [{old_text: "const delay = 8;", new_text: "const delay = 5;"}]`。遇到版本冲突先 `read` 最新源码，再按当前内容调整。
-5. 确认效果后，对已验收的 `revision` 执行 `export`。后台任务按「后台任务」附件核对终态和实际文件。
+4. 按需验收当前 `revision`，优先复用已有预览。只看构图、文字或已知转场时，直接用 `compose frames` 指定帧号。检查连续动作或音画同步时，缺少对应版本的预览才用 `compose preview` 渲染需要的区间，按「后台任务」核对完成状态、版本与 `result.files` 中已交付的 `file_path`。
+5. 按「媒体检查」用该 `file_path` 作为 `path`。拼图和原声需要在 Codemode 外直接调用 `Run`。看整体内容用 `videos visualize`，检查快速转场、闪帧用 `videos watch`，定点复查用 `videos frames`，查音量与起音用 `audios inspect`。只对实际看过的画面和检查过的区间下结论。
+   局部预览从文件的第 0 毫秒开始计时。原片时间减去返回的 `start_sec` 再换算为毫秒。例如预览从原片第 4 秒开始，查看原片第 5 到第 6 秒时传 `start_ms:1000, end_ms:2000`。概览每次最多 60 秒，逐帧和音频检查每次最多 10 秒，按实际文件时长分段。
+6. 微调优先用 `patch`，如 `edits: [{old_text: "const delay = 8;", new_text: "const delay = 5;"}]`。版本冲突先 `read` 最新源码。修改后重新核对受影响的区间，只对已验收的 `revision` 执行 `export` 并核对最终产物。

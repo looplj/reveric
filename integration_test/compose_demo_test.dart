@@ -413,7 +413,7 @@ function renderTitleSlash(ctx, t) {
     splitOffset: cut * 240,
     sheenProgress: (t - 287) / 19,
     sheenStrength: 0.55 * v,
-    shadowStrength: v,
+    shadeStrength: v,
   });
 
   if (t >= 294) {
@@ -426,7 +426,7 @@ function renderTitleSlash(ctx, t) {
       strength: strength,
       cut: cut,
       seed: 197,
-      sparkTime: t - 295,
+      sparkFrame: t - 295,
       sparkCount: 140,
     });
   }
@@ -752,7 +752,7 @@ void main() {
               });
               std.energySlash(ctx, {
                 glintX: t, slope: 0.244, centerY: 0.5,
-                strength: 1.0, cut: clamp((frame - 12) / 12), sparkTime: frame,
+                strength: 1.0, cut: clamp((frame - 12) / 12), sparkFrame: frame,
               });
             },
             renderAudio(audio) {

@@ -115,7 +115,7 @@ void main() {
                 { type: "radialBlur", center: [0.5, 0.5], strength: 0.08 },
               ],
             });
-            ctx.sequence(5, 20, function (lf, _lt, progress) {
+            ctx.sequence(5, 20, function (ctx, lf, _lt, progress) {
               const s = spring({ frame: lf, fps: 48, from: 0.5, to: 1.0 });
               ctx.scale(s, s, 540, 960);
               std.splitTitle(ctx, "姿势要帅", {
@@ -126,7 +126,7 @@ void main() {
                 sheenProgress: progress,
                 sheenStrength: 0.5,
               });
-              std.energySlash(ctx, { glintX: t, strength: 1.0, cut: 0.5, sparkTime: lf + 1 });
+              std.energySlash(ctx, { glintX: t, strength: 1.0, cut: 0.5, sparkFrame: lf + 1 });
               std.progressRing(ctx, 200, 200, 80, progress, { label: "50%" });
               std.cardFlip3D(ctx, 540, 500, progress,
                 function () { ctx.fillRRect([400, 400, 280, 200], 16, "#2244FF"); },
@@ -288,7 +288,7 @@ void main() {
               c.drawText('AB',{x:box.caretAt(1)[0],y:box.boundsOf(0,2)[3]});
             });
             c.timeline([{durationInFrames:6, draw:()=>c.clear('#000')},
-              {durationInFrames:7,draw:(i,local,p)=>c.translate(i,p)}]);
+              {durationInFrames:7,draw:(c,i,local,p)=>c.translate(i,p)}]);
             c.stagger(12,[{durationInFrames:5,draw:()=>c.scale(2)},
               {durationInFrames:2,draw:()=>c.scale(3)}]);
           },
@@ -579,7 +579,7 @@ void main() {
         final session = await ComposeJsSession.open(r"""
         compose({config:{width:320,height:320,fps:48,durationFrames:900},
           renderFrame(c,f){
-            if(f===880){std.splitTitle(c,'Title',{shadowStrength:'#04060b'});}
+            if(f===880){std.splitTitle(c,'Title',{shadeStrength:'#04060b'});}
             if(f===881){c.drawParticles({items:new Float32Array([NaN,0,1]),stride:3});}
             if(f===882){c.drawText('Title',{gradient:{colors:['#fff','rgba(NaN,2,3,1)']}});}
             if(f===884){c.fillRRect([0,0,1/0,10],4,'#fff');}
@@ -588,12 +588,12 @@ void main() {
             if(f===886){c.drawParticles({items:new Float32Array(3),stride:0});}
             if(f===887){c.drawParticles({items:new Float32Array(4097*3),stride:3});}
             if(f===888){c.drawVertices({positions:[0,0,2,0,0,2],colors:new Uint32Array(2)});}
-            std.splitTitle(c,'Title',{shadowStrength:.75,shadowColor:'#04060b'});
+            std.splitTitle(c,'Title',{shadeStrength:.75,shadeColor:'#04060b'});
           }});
       """);
         addTearDown(session.close);
         for (final (frame, field) in [
-          (880, 'std.splitTitle.shadowStrength'),
+          (880, 'splitTitle.shadeStrength'),
           (881, 'items[0]'),
           (882, 'gradient.colors[1]'),
           (883, 'transforms'),
@@ -722,7 +722,7 @@ void main() {
       final session = await ComposeJsSession.open(r"""
       compose({config:{width:640,height:320,fps:24,durationFrames:60},renderFrame(c,f) {
         const result=std.animatedText(c,[{text:'中'},{text:'👩‍💻',color:'#FF0000'}],{
-          fontSize:40,keywords:['中'],timestamps:[0,0.5],enter:{rotation:[1,0],scale:[0.8,1]}});
+          fontSize:40,keywords:['中'],timestampsSec:[0,0.5],enter:{rotation:[1,0],scale:[0.8,1]}});
         if(result.count!==2) throw Error('grapheme split '+result.count);
         if(f===24) {
           std.animatedText(c,'one two',{split:'word',stagger:0});
@@ -774,7 +774,7 @@ void main() {
           c.staticLayer('title',()=>c.drawText('Title'));
           c.drawRect([0,0,10,10],{opacity:hit.pulse,high:hit.high});
           for(const type of ['fade','wipe','mask','push','whipPan','zoom','matchZoom','glitch','lightLeak','defocus']){
-            std.transition(c,{type,mask:'M0 0 L80 0 L80 80 Z',progress:f/20,
+            std.transition(c,{type,params:type==='mask'?{mask:'M0 0 L80 0 L80 80 Z'}:{},progress:f/20,
               from:a=>a.clear('#FF0000'),to:b=>b.clear('#0000FF')});
           }
         }});

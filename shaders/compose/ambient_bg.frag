@@ -3,11 +3,11 @@ precision highp float;
 
 uniform vec2 uSize;
 uniform vec3 uBaseColor;
-uniform vec4 uGlow1; // x, y, radius, strength
+uniform vec4 uGlow1; // x, y, falloff, strength
 uniform vec3 uGlow1Color;
-uniform vec4 uGlow2; // x, y, radius, strength
+uniform vec4 uGlow2; // x, y, falloff, strength
 uniform vec3 uGlow2Color;
-uniform vec4 uGlow3; // x, y, radius, strength
+uniform vec4 uGlow3; // x, y, falloff, strength
 uniform vec3 uGlow3Color;
 uniform float uGrain;
 uniform float uSeed;
@@ -22,17 +22,18 @@ float hash12(vec2 p) {
 
 void main() {
   vec2 frag = FlutterFragCoord().xy;
-  // Normalize x to [0, 1] and y proportionally to aspect (matches mgrid / width)
-  vec2 uv = frag / uSize.x;
+  // Normalize each axis independently, then measure circular falloff in widths.
+  vec2 uv = frag / uSize;
+  vec2 aspect = uSize / uSize.x;
   vec3 col = uBaseColor;
 
-  vec2 d1 = uv - uGlow1.xy;
+  vec2 d1 = (uv - uGlow1.xy) * aspect;
   col += exp(-dot(d1, d1) * uGlow1.z) * uGlow1Color * uGlow1.w;
 
-  vec2 d2 = uv - uGlow2.xy;
+  vec2 d2 = (uv - uGlow2.xy) * aspect;
   col += exp(-dot(d2, d2) * uGlow2.z) * uGlow2Color * uGlow2.w;
 
-  vec2 d3 = uv - uGlow3.xy;
+  vec2 d3 = (uv - uGlow3.xy) * aspect;
   col += exp(-dot(d3, d3) * uGlow3.z) * uGlow3Color * uGlow3.w;
 
   if (uGrain > 0.0) {

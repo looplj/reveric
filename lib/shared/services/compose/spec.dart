@@ -47,7 +47,7 @@ compose({
   },
   renderFrame(ctx, frame, t) {
     // ctx.frame, ctx.fps, ctx.t, ctx.width, ctx.height, ctx.durationFrames are available.
-    // Use ctx.sequence(from, durationInFrames, (localFrame, localT, progress) => { ... }) for scenes.
+    // Use ctx.sequence(from, durationInFrames, (c, localFrame, localT, progress) => { ... }) for scenes.
   },
   renderAudio(audio) {
     // Optional: schedule source audio clips, speed ramps, synth SFX and limiter.
@@ -57,8 +57,8 @@ compose({
 
 Frame callbacks must be synchronous and deterministic. Use frame/t or seeded rng, never mutable counters. Uncached source metadata or text layout can restart the current frame. Plan static curves outside renderFrame.
 - For multi-track animation, path following, shape morphs, repeaters, particles or a perspective camera, read `Run compose spec` with topic `motion`.
-- Use `Run compose inspect` with source or compose_id to check rendered thumbnails and mixed audio. Defaults to up to 16 evenly spaced frames. Specify frames or all_frames:true for exact coverage. Warnings are heuristic. Use review_frames with Run compose frames to check transition boundaries visually before patching.
-- Use `Run compose validate` with `frames` or `all_frames:true` to check a draft before saving. Validation checks frame plans and audio, not rendered pixels.
+- `ctx.frame` and `ctx.t` (seconds) start at zero in each sequence and staggered copy. `ctx.absoluteFrame` and `ctx.absoluteT` always refer to the full composition. `ctx.fps` and `ctx.durationFrames` describe the full output. Drawing callbacks receive the current context first. Use `stdlib` for rectangle layout, sequences, animated text and transitions. See `shaders` for noise, fbm, voronoi and flowDisplacement.
+- `Run compose validate` checks frame plans and audio. Supply source or compose_id, optionally frames or all_frames:true. For saved scripts use `compose frames` with 1–16 exact frame indices to see pixels. To review motion use `compose preview` and pass the completed MP4 file_path to `videos visualize` as path. See the media skill for interval and audio checks.
 - `patch` applies unique, non-overlapping `edits:[{old_text,new_text}]` against `compose_id` + `expected_revision`. `preview` accepts `start_sec` and `end_sec` on the original timeline.
 
 Limits:
@@ -68,7 +68,7 @@ Limits:
 ''',
   'drawing': '''# Layer 1 Drawing Primitives (`ctx`)
 
-All coordinates are in logical output canvas pixels (origin top-left).
+Use logical canvas pixels from the top left (+x right, +y down). Normalized image or shader coordinates use x/width and y/height, so [0.5,0.5] is the center for any aspect ratio. Angles use radians unless labeled Deg.
 `rect` is `[x, y, width, height]`. Color is `#RGB`, `#RRGGBB`, `#AARRGGBB`, `rgb(r,g,b)`, or `rgba(r,g,b,a)`.
 
 ## State & 2D/2.5D Transform Stack
@@ -90,7 +90,7 @@ All coordinates are in logical output canvas pixels (origin top-left).
 
 ## Unified Paint Options (shared by shapes & paths)
 `{ style: 'fill'|'stroke', color, gradient, opacity, blendMode, blur, blurStyle, shadow: { color, blur, dx, dy }, colorMatrix, strokeWidth, strokeCap, strokeJoin }`
-- `gradient`:
+- `gradient` takes at least two colors. Omit stops for even spacing or give one nondecreasing number in 0..1 per color. Coordinates default to userSpace pixels. In bounds units use fractions of the local bounds, with radial radius relative to the larger side.
   - `{ type: 'linear', from: [x0,y0], to: [x1,y1], colors: [...], stops?: [...], units?: 'userSpace'|'bounds' }`
   - `{ type: 'radial', center: [cx,cy], radius: r, colors: [...], stops?: [...], units?: 'userSpace'|'bounds' }`
   - `{ type: 'sweep', center: [cx,cy], startAngle, endAngle, colors: [...], stops?: [...], units?: 'userSpace'|'bounds' }`
@@ -134,24 +134,33 @@ All coordinates are in logical output canvas pixels (origin top-left).
 
 Built on Layer 1 primitives. See `motion` for `std.motion`, `std.motionPath`, `std.shape`, `std.morph`, `std.drawShape`, `std.repeat`, `std.emitter` and `std.camera3D`.
 
-- `Sequence(ctx, { from, durationInFrames }, (localFrame, localT, progress) => ...)` / `ctx.sequence(from, durationInFrames, fn)`
+## Rectangle layout
+Both helpers take [x,y,width,height] in logical pixels and draw nothing. Compute static layouts outside renderFrame. Measure dynamic labels with ctx.layoutText first.
+- `std.flex(rect,{direction:'row',gap:0,align:'start',items})` returns one rect per item in order. A row item specifies width OR a positive flex weight. For 'column' use height OR flex. Fixed sizes and gaps are nonnegative and never shrink. Flex items share the remaining length proportionally (zero on overflow). Omitted cross sizes fill the parent. align places smaller items on the cross axis using 'start', 'center' or 'end'.
+  - For main-axis alignment, use `{flex:1}` as a spacer and skip drawing its rect. Put one before fixed items to push them to the end, one on each side to center them, or one between two items to push them to opposite ends.
+- `std.align(rect,{width,height,alignment:'center',inset:0})` returns one rect. A uniform nonnegative inset shrinks the available area before alignment. Omitted sizes fill it. Choose topLeft, topCenter, topRight, centerLeft, center, centerRight, bottomLeft, bottomCenter or bottomRight. Draw in stacking order.
+  - Oversized children keep their requested size and overflow according to the anchor. For example, center splits overflow equally on both sides and topRight keeps the top and right edges fixed. Use `ctx.clipRect(parentRect)` if drawing must stay inside the parent.
+- `const [avatar,info]=std.flex([80,1200,920,160],{gap:24,align:'center',items:[{width:120,height:120},{flex:1}]}); const badge=std.align(info,{width:160,height:56,alignment:'topRight',inset:12});`
+
+## Scenes and motion
+- `Sequence(ctx,{from,durationInFrames},draw)` / `ctx.sequence(from,durationInFrames,draw)`. Each calls `draw(c,localFrame,localT,progress)` only within [from,from+durationInFrames). The duration is a positive integer. The last frame has progress 1, including a one-frame sequence. Nested offsets are relative to the parent. State and clock are restored on return.
+  - `ctx.sequence(96,48,(c,f,t,p)=>std.animatedText(c,'Hello',{stagger:2}))` starts at absolute frame 96 in the root context. Do not add 96 again. Pass `frame:c.absoluteFrame` to animatedText, repeat or cameraShake for an explicit absolute time sample.
 - `std.animatedText(ctx, textOrSpans, options)` lays out rich text as one paragraph. Returns {count, width, height, fontSize, truncated}. Coordinates x/y, anchors, maxWidth, align, font, stroke, shadow and color follow drawText. Use safeMargin (px), maxHeight, maxLines, autoFit:true and minFontSize to constrain the paragraph. With a margin, x/y default to the margin.
-  - split: 'grapheme' (default), 'word' or 'line'. Spaces do not consume cues. from, stagger (default 2) and durationInFrames (default 12) are frames. timestamps overrides start times by unit in absolute seconds. keywords is a string array, highlightColor sets the tint. Animate sheenProgress from 0 to 1.
-  - enter uses [start,end] pairs for x/y offsets, opacity, rotation (radians), scale and blur. easing is 'linear', 'spring' (optional config) or cubic ease-out by default.
-  - `std.animatedText(ctx, 'First light', {split:'word',timestamps:[0.2,0.6],safeMargin:50,autoFit:true,enter:{y:[36,0],scale:[0.8,1],blur:[8,0],easing:'spring'}})`
-- `std.transition(ctx,{from:drawA,to:drawB,progress:p,type:'whipPan',direction:'left',motionBlur:0.8})` isolates scene callbacks (ctx,easedProgress). Use Sequence progress. At 0 only from runs, at 1 only to runs. Draw complete scenes, including their backgrounds. A hidden scene can be skipped.
-  - Basics: fade (default), push, whipPan, wipe, mask (supply mask SVG path or (progress,ctx)=>path), zoom, matchZoom, glitch, lightLeak (color), defocus (blur).
-  - Cuts and camera: flashWhite, flashBlack, dipColor (required hex color), zoomIn, zoomOut, spin, radialBlur, impact, lumaDissolve (bright incoming areas first), rgbSplit.
-  - Optical and geometric: tunnel, swirl, ripple, stretch, cube, flip, split, iris, filmBurn, shutter. Textures: inkSpread, paperTear, brushReveal, particleDissolve.
-  - direction left/right/up/down controls travel or rotation sense. For split and stretch it selects the axis. focus:[x,y] is in canvas pixels, default center. Use zoom for the scale factor and toFocus for the incoming zoom pivot.
-  - easing accepts linear (default), smooth, easeInOutExpo, hold, spring, [x1,y1,x2,y2] or a function. Eased progress clamps to 0..1. Combine any preset with effects:{motionBlur,radialBlur,rgbSplit,flash,shake}. Each intensity is 0..1, peaks at the cut and vanishes at both endpoints. For impact, radialBlur and rgbSplit, explicit values override the corresponding built-in accents. Schedule sound once in renderAudio.
+  - split: 'grapheme' (default), 'word' or 'line'. Spaces do not consume cues. frame defaults to ctx.frame. from (0), stagger (2, nonnegative) and durationInFrames (12, positive integer) are frames. timestampsSec[i] overrides the start of unit i in seconds on the current clock. keywords is a string array, highlightColor sets the tint. Animate sheenProgress from 0 to 1.
+  - enter uses [start,end] pairs for x/y offsets, opacity, rotation (radians), scale and blur. easing is 'linear', 'spring' (optional config) or 'easeOutCubic' (default). Scale and blur must be nonnegative, opacity must be in 0..1.
+  - `std.animatedText(ctx, 'First light', {split:'word',timestampsSec:[0.2,0.6],safeMargin:50,autoFit:true,enter:{y:[36,0],scale:[0.8,1],blur:[8,0],easing:'spring'}})`
+- `std.transition(ctx,{type:'whipPan',progress:p,from:drawA,to:drawB,direction:'left',effects:{motionBlur:0.8}})`. Render complete scenes via `(c,easedProgress)=>{...}`. At 0 only from runs, at 1 only to runs. A hidden scene can be skipped. Use Sequence progress. easing accepts linear (default), smooth, easeInOutExpo, hold, spring, [x1,y1,x2,y2] or a function. Progress clamps to 0..1.
+  - Choose one type. Basic presets are fade (default), push, whipPan, wipe, mask, zoom, matchZoom, glitch, lightLeak, defocus. Cuts and camera include flashWhite, flashBlack, dipColor, zoomIn, zoomOut, spin, radialBlur, impact, lumaDissolve (bright incoming areas first), rgbSplit. Optical, geometric and texture presets include tunnel, swirl, ripple, stretch, cube, flip, split, iris, filmBurn, shutter, inkSpread, paperTear, brushReveal, particleDissolve.
+  - Only use `params` for the chosen preset. mask requires `params:{mask:(c,p)=>path}` or a fixed path. dipColor requires `params:{color:'#20304A'}`, lightLeak accepts color (default #FF9D52). defocus accepts blur in pixels (default 16, 0 disables). zoom and matchZoom accept zoom (positive factor, default 1.35), zoomIn and zoomOut default to 2.4. Except for zoomIn, zoom presets accept toFocus:[x,y] in pixels for the incoming pivot. Other presets take no params.
+  - `direction` (left/right/up/down, default left) sets travel, axis or spin for push, whipPan, wipe, spin, tunnel, swirl, stretch, cube, flip, split, shutter, filmBurn, paperTear, brushReveal, particleDissolve or a motionBlur effect. `focus:[x,y]` in canvas pixels (default center) applies to zoom presets, radialBlur, spin, tunnel, swirl, ripple, stretch, shutter, iris, inkSpread or a radialBlur effect.
+  - Combine any preset with `effects:{motionBlur,radialBlur,rgbSplit,flash,shake}`. Each intensity is 0..1, peaks at the midpoint and vanishes at the endpoints. Defaults are zero except whipPan motionBlur 0.8, impact shake 0.85 and flash 0.32, radialBlur or rgbSplit intensity 1 for their namesake presets. Values override these defaults, including 0. Schedule sound once in renderAudio.
 
 ```js
 compose({
   config:{width:1080,height:1920,fps:24,durationFrames:25},
   renderFrame(ctx,f){
     std.transition(ctx,{
-      type:'zoomIn', progress:f/24, easing:'easeInOutExpo', focus:[540,860],
+      type:'zoomIn', progress:f/24, easing:'easeInOutExpo', focus:[540,860], params:{zoom:2.4},
       effects:{motionBlur:0.8,radialBlur:0.5,rgbSplit:0.15,flash:0.3,shake:0.2},
       from:c=>{ c.clear('#151b29'); c.fillOval(540,860,140,140,'#fa6'); },
       to:c=>{ c.clear('#fa6'); c.fillRect([420,740,240,240],'#151b29'); }
@@ -164,24 +173,24 @@ compose({
 });
 ```
 - `const hit=ctx.beat('song')` analyzes a declared audio source once per session. Use hit.pulse for zoom or particles, hit.index for cuts. See audio for timing.
-- `std.ambientBg(ctx, { base, glows: [{ x, y, falloff, strength, color }], grain, seed })`
+- `std.ambientBg(ctx,{base:'#08090C',glows:[{x:0.5,y:0.5,falloff:5,strength:0.3,color:'#30AACC'}],grain:0.004,seed:3})` draws proceduralBg. x and y are fractions of width and height. Offscreen lights are allowed. Supply up to 3 lights with all five fields. Omit glows for studio lighting or use [] for none. Larger nonnegative falloff narrows the glow. Strength is nonnegative, grain is 0..1. Use hex colors.
 - `std.glow(ctx, cx, cy, w, h, { radius, blur, color, opacity, blendMode })`
 - `std.rimLight(ctx, rect, radius, { centerX, spread, color, width, opacity })`
 - `std.tapRipple(ctx, cx, cy, progress, { minRadius, maxRadius, fillColor, strokeColor, strokeWidth })`
-- `std.splitTitle(ctx, text, { cx, cy, fontSize, fontFamily, weight, color, strokeWidth, slope, splitOffset, sheenProgress, sheenStrength, shadowStrength, shadowColor, opacity })`
-  - shadowStrength is a number in 0..1. shadowColor is #RRGGBB.
-- `std.energySlash(ctx, { glintX, slope, centerY, strength, cut, haloColor, coreColor, flashColor, seed, sparkTime, sparkCount, sparkColor })`
+- `std.splitTitle(ctx, text, { cx, cy, fontSize, fontFamily, weight, color, strokeWidth, slope, splitOffset, sheenProgress, sheenStrength, shadeStrength, shadeColor, opacity })`
+  - shadeColor sets the bottom of the metallic text gradient. Use #RRGGBB for color and shadeColor. shadeStrength is the blend in 0..1, default 1 with shadeColor, otherwise 0. splitOffset is in pixels. sheenStrength and opacity are 0..1.
+- `std.energySlash(ctx, { glintX, slope, centerY, strength, cut, haloColor, coreColor, flashColor, seed, sparkFrame, sparkCount, sparkColor })`. glintX and centerY are width/height fractions (defaults 0.5 and 0.492). Positive slope rises to the right in canvas pixels, matching splitTitle. strength and cut are 0..1. sparkFrame is elapsed frames, optional, sparkCount is an integer 0..300 (140). Use hex colors.
 - `std.typewriter(ctx, lines, charCount, { x, y, fontSize, lineStep, weight, color, colors, showCursor, cursorColor, cursorGap })`
-- `std.cameraShake(ctx, frame, { intensity, decay, rotation, seed }, fn)`
+- `std.cameraShake(ctx,{frame:ctx.frame,intensity:12,strength:1,rotation:0.012,seed:77},c=>{...})` uses deterministic offsets up to intensity pixels and rotation radians. strength is the current amplitude multiplier in 0..1. For decay use `strength:Math.exp(-6*ctx.t)` inside a sequence.
 - `std.progressRing(ctx, cx, cy, radius, progress, { strokeWidth, color, gradient, trackColor, label, fontSize })`
-- `std.cardFlip3D(ctx, cx, cy, progress, renderFront, renderBack, { perspective })`
+- `std.cardFlip3D(ctx, cx, cy, progress, renderFront, renderBack, { perspective })` calls the visible face as `(c,progress)=>{...}`.
 - `std.karaokeText(ctx, text, progress, { x, y, fontSize, baseColor, activeColor, weight, anchorX, anchorY })`
 - `std.barChart(ctx, rect, [{ label, value, color }], progress, { gap, radius, stagger, maxValue })`
 - `std.calloutZoom(ctx, sourceKey, timeSec, { srcRect, dstRect, radius, border, shadow, effects })`
 ''',
   'motion': '''# Animation, motion graphics, particles and cameras
 
-Compile tracks, paths, morphs and emitters once outside renderFrame. Sample by frame or seconds, even for a single still. Coordinates are canvas pixels. Angles are radians except vertical camera fov (degrees).
+Compile tracks, paths, morphs and emitters once outside renderFrame. Sample by frame or seconds, even for a single still. Coordinates are canvas pixels. Angles are radians except vertical camera fovDeg (degrees).
 
 ## Multi-track animation
 - `const sample = std.motion(tracks, {durationInFrames, from:0, iterations:1, alternate:false, easing:'linear'})`. Call `sample(frame)` for a named object of interpolated values. Each cycle includes both endpoints over durationInFrames (integer >= 2). Clamp before and after playback. Alternate reverses every other cycle.
@@ -192,16 +201,16 @@ Compile tracks, paths, morphs and emitters once outside renderFrame. Sample by f
 - `std.shape(type,{center:[0,0],radius:50,...})` returns XY points. polygon and star accept sides and rotation, star also innerRadius. ellipse uses radius and ry. wave uses radius as amplitude, plus width, cycles, phase and samples.
 - `const outline=std.morph(pointsA,pointsB,{samples:96,closed:true})` resamples two point lists by length. Use the same winding and starting landmark. `outline(progress)` returns interpolated points. Up to 1024 samples.
 - `std.drawShape(ctx,points,{closed:true,...paint})` supports drawPath paint and trimStart/trimEnd. Use closed:false for waves and open outlines.
-- `std.repeat(ctx,{count,origin,step,columns,from,stagger,radius,angle,sweep,orient}, (c,index,localFrame,localT)=>{})`. Linear copies use step:[dx,dy], grids add columns. For a ring set radius and optional sweep (default 2π), orient:true rotates each copy outward. from and stagger are in frames. Each copy saves and restores transforms. Count 1..256, subject to the 1024 ops/frame total.
+- `std.repeat(ctx,{frame,count,origin,step,columns,from,stagger,radius,angle,sweep,orient}, (c,index,localFrame,localT)=>{})`. Linear copies use step:[dx,dy], grids add columns. For a ring set radius and optional sweep (default 2π), orient:true rotates each copy outward. frame defaults to ctx.frame. Each copy starts at from + index × stagger (both default 0 frames), receives its own local clock and restores time and transforms on return. Count 1..256, subject to the 1024 ops/frame total.
 
 ## Particle emitter
-- `const sparks=std.emitter(options)`. Call `sparks(ctx,seconds=ctx.t)` to draw one packed batch and return its live count. Use localT for sequence-relative timing. Birth positions and forces are deterministic on seeks.
-- burst particles appear at startSec. rate particles/second start there too and stop before durationSec elapses. Default rate 60, or 0 with a burst. life (seconds) and speed (pixels/s) accept a number or [min,max]. Limit burst + ceil(rate × min(durationSec, maximum life)) to 4096.
+- `const sparks=std.emitter(options)`. Call `sparks(ctx,seconds=ctx.t)` to draw one packed batch and return its live count. The default follows sequence time. Pass ctx.absoluteT for a full-film emitter. Birth positions and forces are deterministic on seeks.
+- burst particles appear at startSec. rate particles/second start there too and stop before durationSec elapses. Default rate 60, or 0 with a burst. lifeSec (default 1, minimum 0.0001 seconds) and speed (default {min:60,max:160} pixels/s) accept a number or a random range `{min,max}` with min <= max. Limit burst + ceil(rate × min(durationSec, maximum life)) to 4096.
 - origin is [x,y] (default canvas center) or a function of birth seconds. area:[width,height] scatters around origin. angle is launch direction, spread is the full cone angle, acceleration:[ax,ay] is in pixels/s², drag is linear damping per second. Use a fixed unsigned 32-bit seed.
-- kind: circle, rect or line. size:[start,end] animates radius or half-side, alpha:[start,end] controls opacity. color and endColor are hex. Lines use trailSec and strokeWidth. blur and blendMode are optional.
+- kind: circle, rect or line. size (radius or half-side in pixels, default [4,0]) and alpha (opacity in 0..1, default [1,0]) take a fixed number or a [start,end] ramp over the lifetime. color and endColor are hex. Lines use trailSec and strokeWidth. blur and blendMode are optional.
 
 ## Perspective camera
-- In renderFrame call `const cam=std.camera3D(ctx,{position,target,up,roll,fov,near,far})`. Default camera looks at the canvas center, +x right, +y down, +z toward the camera. Default z=0 preserves canvas coordinates. Vertical fov defaults to 50 degrees, near/far to 1/1000000 pixels. `orbit:[yaw,pitch,distance]` replaces position and revolves around target. Avoid an up vector parallel to the sightline.
+- In renderFrame call `const cam=std.camera3D(ctx,{position,target,up,roll,fovDeg,near,far})`. Default camera looks at the canvas center, +x right, +y down, +z toward the camera. Default z=0 preserves canvas coordinates. Vertical fovDeg defaults to 50 (1..175), near/far to 1/1000000 pixels. `orbit:[yaw,pitch,distance]` replaces position and revolves around target. Avoid an up vector parallel to the sightline.
 - `cam.project([x,y,z])` returns {x,y,depth,scale} or null outside near/far. `cam.draw([{size:[w,h],position:[x,y,z],anchor:[ax,ay],rotation:[rx,ry,rz],scale,billboard,draw(c,index){...}},...])` clips planes to their local rectangles and depth range, then draws far to near by center depth. Each callback uses local 2D pixels. Anchor defaults to plane center, billboard:true faces the camera. Up to 256 planes within the op budget. Intersecting planes have no per-pixel depth test.
 
 ```js
@@ -209,7 +218,7 @@ const keys=std.motion({p:[[0,0],[1,1]], yaw:[[0,-0.4],[1,0.4]]},
   {durationInFrames:72,easing:[0.42,0,0.58,1]});
 const path=std.motionPath([[50,180],[180,40],[460,320],[590,180]],{cubic:true});
 const outline=std.morph(std.shape('polygon',{sides:6}),std.shape('star',{sides:6}));
-const sparks=std.emitter({rate:60,life:0.6,seed:7,speed:[12,45],color:'#FFD277',
+const sparks=std.emitter({rate:60,lifeSec:0.6,seed:7,speed:{min:12,max:45},color:'#FFD277',
   origin:t=>path.at(keys(t*24).p).position});
 compose({
   config:{width:640,height:360,fps:24,durationFrames:72},
@@ -233,7 +242,7 @@ Built-in globals (no imports needed):
 - `interpolate(value, inputRange, outputRange, { extrapolateLeft, extrapolateRight, extrapolate, easing })`
 - `spring({ frame, fps=48, from=0, to=1, delay=0, config: { mass=1, stiffness=180, damping=18, overshootClamping=false } })`
 - `const zoom = keyframes([[0,1],[0.5,1.4],[1,1]], {easing:'smooth'})` compiles once; call zoom(t) or ctx.keyframes(zoom). Inline `ctx.keyframes(points, {unit:'frames', easing:'pchip'})` uses frame numbers. Default seconds. Increasing times; clamped endpoints. Easing accepts linear, smooth, spring (config as above), pchip, spline or a function.
-- `ctx.timeline([{durationInFrames:48,draw:(frame,t,p)=>{...}}, ...])` sequences entries. Explicit from overrides start. `ctx.parallel(entries)` starts together; `ctx.stagger(delayFrames, entries)` offsets successive starts. Times passed to draw are local.
+- `ctx.timeline([{durationInFrames:48,draw:(c,frame,t,p)=>{...}}, ...])` sequences entries. Explicit from overrides start. `ctx.parallel(entries)` starts together; `ctx.stagger(delayFrames, entries)` offsets successive starts. Times passed to draw are local.
 - `const ramp = timeMap([[0,0],[1,0.7],[2,2]], {interpolation:'pchip'})` compiles one shared mapping. Use ramp.at(t-startSec) in drawVideo and timeMap:ramp, atSec:startSec in addClip; out-of-range times clamp to endpoints.
 - `interp(x, xs, ys)` — piecewise linear interpolation
 - `pchip(points)` — Fritsch-Carlson monotone cubic PCHIP interpolator over `[[x, y], ...]`
@@ -248,11 +257,14 @@ Built-in globals (no imports needed):
 All shaders run cross-platform on Flutter Impeller/Skia with zero external dependencies.
 
 ## Procedural Shaders (via `ctx.drawShader(name, { rect?, opacity?, blendMode?, params })`)
-1. `proceduralBg` — multi-glow dark studio backdrop + deterministic film grain (`base`, `glows`, `grain`, `seed`).
+1. `proceduralBg` uses the same parameters as `std.ambientBg`. Up to three lights, x/y in fractions of width/height. Higher falloff narrows the light.
 2. `beamGlint` — directional light beam / blade glint + trailing halo + flash bloom (`glintX`, `slope`, `centerY`, `strength`, `cut`, `haloColor`, `coreColor`, `flashColor`).
+3. `noise` (smooth value noise), `fbm` (four octaves for clouds) and `voronoi` (distance to the nearest moving site) take `params:{scale:6,seed:0,time:0,colors:['#000','#fff']}`. Two hex colors map low to high, including alpha (#AARRGGBB). The pattern starts at the rect's top left.
+
+For these textures and flowDisplacement, scale is a positive number of base cells across the shorter side, seed is an integer 0..65535 and time is in seconds. All are optional. Pass time:ctx.t for motion or omit it for a still pattern. Keep seed fixed to avoid flicker.
 
 ## Composable Post-Process Effects (via `effects: [{ type, ... }, ...]` on `drawVideo`, `drawImage`, or `saveLayer`)
-Multiple effects in `effects` automatically chain in order via offscreen GPU passes!
+Apply effects in array order. Shader centers use normalized fractions of the target width and height. Directional blur angle is in radians.
 1. `colorGrade` — `{ sCurve, sharpen, brightness, contrast, vignette }`
 2. `directionalBlur` — `{ amount, mix, angle, flashAlpha, flashBeta, streakStrength, streakOffset, streakColor }`
 3. `radialBlur` — `{ center: [x,y], strength, mode: 'zoom'|'spin', flash }`
@@ -261,6 +273,23 @@ Multiple effects in `effects` automatically chain in order via offscreen GPU pas
 6. `lumaKey` — `{ gain, lift: [r,g,b], mode: 'max'|'luma' }`
 7. `chromaKey` — `{ keyColor, similarity, smoothness, spill }`
 8. `chromaticGlitch` — `{ shift, glitch, time }`
+9. `flowDisplacement` — `{ scale:6, seed:0, time:0, strength:0.04 }` warps the source with a two-axis noise field. Strength (0..1) is the maximum offset per axis as a fraction of the shorter side. Zero disables the effect.
+
+```js
+const panels = std.flex([0,0,480,240], {gap:6, items:[{flex:1},{flex:1},{flex:1}]})
+  .map(rect => std.align(rect, {inset:6}));
+const textures = ['noise','fbm','voronoi'];
+compose({
+  config:{width:480,height:240,fps:24,durationFrames:72},
+  renderFrame(ctx) {
+    ctx.clear('#081527');
+    const params = {scale:4, seed:17, time:ctx.t, colors:['#142457','#65F8D4']};
+    panels.forEach((rect,i) => ctx.drawShader(textures[i], {rect, params}));
+    ctx.layer({effects:[{type:'flowDisplacement',time:ctx.t,strength:0.035}]},
+      c => c.fillRect([0,118,480,4], '#fff'));
+  }
+});
+```
 ''',
   'audio': '''# Audio Orchestration (`renderAudio(audio)`)
 
@@ -274,7 +303,7 @@ All audio mixes into 48 kHz stereo float32 with optional soft limiter.
 - `audio.addSweep(atSec, durationSec, { gain, lowHz, highHz, reverse, pan, seed })` — whoosh / air sweep
 - `audio.addSubImpact(atSec, { gain, freqHz, dropHz, decaySec })` — cinematic low-end boom hit. `decaySec` is the time in seconds to reach 1% amplitude (default 0.46, range 0 < decaySec <= 300).
 - `audio.addSparkle(atSec, durationSec, { gain, lowHz, highHz, pan, seed })` — metallic shimmer / sparks
-- `audio.addPcm(atSec, samples, { gain, pan, channels })` — custom Float32 samples
+- `audio.addPcm(atSec, samples, { gain, pan, channels })` — 48 kHz Float32Array or Float64Array samples. Use channels:1 for mono or channels:2 for interleaved stereo.
 - `audio.setCrossfadeCut({ skipSec, fxStartSec, fxEndSec, musicStartSec, musicEndSec })` — optional post-mix shortening cut
 - `audio.setLimiter({ drive, ceiling })` — soft `tanh(x * drive) * ceiling` mastering (default drive=1.0, ceiling=0.96)
 ''',
@@ -300,7 +329,7 @@ compose({
         { type: "radialBlur", center: [0.5, 0.5], strength: smoothstep(frame, 88, 96) * 0.14 },
       ],
     });
-    ctx.sequence(96, 48, (lf, _lt, progress) => {
+    ctx.sequence(96, 48, (ctx, lf, _lt, progress) => {
       const pop = spring({ frame: lf, fps: 48, from: 0.85, to: 1.0 });
       ctx.scale(pop, pop, 540, 945);
       const cut = Math.pow(clamp((lf - 14) / 14), 2);
@@ -313,7 +342,7 @@ compose({
         glintX: -0.06 + 1.15 * smoothstep(lf, 6, 22),
         slope: 0.244, centerY: 0.492,
         strength: clamp((lf - 6) / 8), cut,
-        sparkTime: lf - 6,
+        sparkFrame: lf - 6,
       });
     });
   },

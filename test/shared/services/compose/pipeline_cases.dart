@@ -77,6 +77,40 @@ class _VideoRunner extends FfmpegRunner {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'frame holds compare nested values and every particle, ignoring key order',
+    () {
+      ComposeFramePlan plan(
+        int frame,
+        Map<String, dynamic> params,
+        double radius,
+      ) {
+        final items = Float32List(4096 * 3)..last = radius;
+        return ComposeFramePlan.fromJson(frame, [
+          {'op': 'drawShader', 'shader': 'proceduralBg', 'params': params},
+          {'op': 'drawParticles', 'stride': 3, 'items': items},
+        ]);
+      }
+
+      Map<String, dynamic> background(double x) => {
+        'seed': 42,
+        'glows': [
+          {'x': x, 'y': 1},
+        ],
+      };
+      final first = plan(0, background(0.5), 1);
+      final held = plan(1, {
+        'glows': [
+          {'y': 1, 'x': 0.5},
+        ],
+        'seed': 42,
+      }, 1);
+      expect(first.hasSameDrawingAs(held), isTrue);
+      expect(first.hasSameDrawingAs(plan(2, background(0.5), 2)), isFalse);
+      expect(first.hasSameDrawingAs(plan(3, background(0.51), 1)), isFalse);
+    },
+  );
+
+  test(
     'preview includes exactly the frames intersecting the requested range',
     () {
       expect(
@@ -286,14 +320,12 @@ void main() {
           {'kind': 'tap', 'atSec': 4.95},
         ],
       );
-      final sizes = <int>[];
       final full = await local.render(
         plan,
         durationSec: 6,
         cancellation: MediaCancellation(),
-        onSamples: (samples) => sizes.add(samples.length ~/ 2),
       );
-      expect(sizes, [240000, 48000]);
+      expect(await full!.length(), 6 * composeAudioSampleRate * 8);
       expect(runner.ranges, [(0, 336000)]);
       runner.ranges.clear();
       final partial = await local.render(
@@ -306,7 +338,7 @@ void main() {
       expect(runner.ranges, [(283200, 336000)]);
       expect(
         await partial!.readAsBytes(),
-        (await full!.readAsBytes()).sublist(235200 * 8, 268800 * 8),
+        (await full.readAsBytes()).sublist(235200 * 8, 268800 * 8),
       );
     },
   );

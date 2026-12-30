@@ -264,12 +264,12 @@ void main() {
         const path = std.motionPath([[30,30],[70,30]]);
         const shape = std.morph(std.shape('polygon',{radius:13}),
           std.shape('star',{radius:14}));
-        const emit = std.emitter({burst:1,life:2,origin:[270,30],speed:20,
+        const emit = std.emitter({burst:1,lifeSec:2,origin:[270,30],speed:20,
           spread:0,angle:0,size:[10,10],color:'#0f0',alpha:[1,1]});
         compose({config:{width:320,height:240,fps:24,durationFrames:25},
           renderFrame(ctx,f){
             const {p}=anim(f);
-            const cam=std.camera3D(ctx,{fov:90,position:[160,120,120]});
+            const cam=std.camera3D(ctx,{fovDeg:90,position:[160,120,120]});
             cam.draw([
               {position:[170,120,60],size:[30,30],rotation:[0,Math.PI/6,0],
                 draw:c=>c.fillRect([0,0,30,30],'#f00')},
@@ -322,6 +322,44 @@ void main() {
             channel(plan.frame == 12 ? 280 : 270, 30, 1),
             greaterThan(230),
           );
+        }
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'ambient lights use per-axis coordinates in landscape and portrait',
+    () async {
+      final renderer = ComposeCanvasRenderer();
+      addTearDown(renderer.releaseTextures);
+      final decoder = ComposeFrameDecoder(
+        runner: FfmpegRunner(),
+        sources: const {},
+        tempDir: Directory.systemTemp,
+      );
+      addTearDown(decoder.dispose);
+      for (final (w, h) in [(320, 180), (180, 320)]) {
+        final session = await ComposeJsSession.open("""
+        compose({config:{width:$w,height:$h,fps:24,durationFrames:2},
+          renderFrame(c,f){
+            std.ambientBg(c,{base:'#000000',grain:0,glows:f===0 ?
+              [{x:.5,y:.5,falloff:160,strength:1,color:'#ff0000'}]:[]});
+          }});
+      """);
+        addTearDown(session.close);
+        final plans = await session.evaluateFrames([0, 1]);
+        for (final plan in plans) {
+          final data = await renderer.renderFrame(
+            plan,
+            width: w,
+            height: h,
+            decoder: decoder,
+          );
+          final offset = 4 * ((h ~/ 2) * w + w ~/ 2);
+          expect(data[offset], plan.frame == 0 ? greaterThan(235) : equals(0));
+          expect(data[offset + 1], 0);
+          expect(data[offset + 2], 0);
         }
       }
     },
@@ -383,8 +421,9 @@ void main() {
           renderFrame(c,f){
             const type=presets[Math.floor(f/9)];
             std.transition(c,{type:type || 'zoomIn', progress:(f%9)/8, from,to,
-              mask:p=>'M0 0 L'+(640*p)+' 0 L0 '+(480*p)+' Z',
-              color:'#0f0', effects:type ? {} :
+              params:type==='mask' ? {mask:(_,p)=>'M0 0 L'+(640*p)+' 0 L0 '+(480*p)+' Z'} :
+                type==='dipColor'||type==='lightLeak' ? {color:'#0f0'} : {},
+              effects:type ? {} :
                 {motionBlur:.8,radialBlur:.5,rgbSplit:.15,flash:.3,shake:.2}});
           }});
       """);

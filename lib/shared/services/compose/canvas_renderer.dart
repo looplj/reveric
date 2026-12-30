@@ -15,12 +15,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_gpu/gpu.dart' as gpu;
-import 'package:vector_math/vector_math_64.dart' show Matrix4;
 
 import '../../logger/app_logger.dart';
 import 'draw_list.dart';
 import 'frame_decoder.dart';
-import 'inspection.dart';
 import 'svg_path_parser.dart';
 import 'text_layout.dart';
 
@@ -83,6 +81,8 @@ class ComposeCanvasRenderer {
   ui.FragmentProgram? _chromaKey;
   ui.FragmentProgram? _chromaticGlitch;
   ui.FragmentProgram? _sceneTransition;
+  ui.FragmentProgram? _texture;
+  ui.FragmentProgram? _flowDisplacement;
   bool _shadersLoaded = false;
 
   Future<void> _ensureShaders() async {
@@ -101,6 +101,8 @@ class ComposeCanvasRenderer {
       ui.FragmentProgram.fromAsset('shaders/compose/chroma_key.frag'),
       ui.FragmentProgram.fromAsset('shaders/compose/chromatic_glitch.frag'),
       ui.FragmentProgram.fromAsset('shaders/compose/transition.frag'),
+      ui.FragmentProgram.fromAsset('shaders/compose/texture.frag'),
+      ui.FragmentProgram.fromAsset('shaders/compose/flow_displacement.frag'),
     ]);
     _proceduralBg = programs[0];
     _beamGlint = programs[1];
@@ -113,6 +115,8 @@ class ComposeCanvasRenderer {
     _chromaKey = programs[8];
     _chromaticGlitch = programs[9];
     _sceneTransition = programs[10];
+    _texture = programs[11];
+    _flowDisplacement = programs[12];
     if (enableGpu) {
       _gpu = await _GpuRenderer.load(wrapsImages: wrapGpuImages);
     }
@@ -127,7 +131,6 @@ class ComposeCanvasRenderer {
     required ComposeFrameDecoder decoder,
     double scale = 1.0,
     bool asPng = false,
-    ComposeInspection? inspection,
   }) async {
     await _ensureShaders();
     final outW = math.max(2, ((width * scale) / 2).round() * 2);
@@ -138,7 +141,6 @@ class ComposeCanvasRenderer {
       height: height,
       decoder: decoder,
       asPng: asPng,
-      inspection: inspection,
       outW: outW,
       outH: outH,
       gpuRenderer: gpuRenderer,
@@ -170,7 +172,6 @@ class ComposeCanvasRenderer {
     required int height,
     required ComposeFrameDecoder decoder,
     required bool asPng,
-    required ComposeInspection? inspection,
     required int outW,
     required int outH,
     required _GpuRenderer? gpuRenderer,
@@ -237,32 +238,6 @@ class ComposeCanvasRenderer {
               opIndex = layer.end - 1;
               continue;
             }
-          }
-        }
-        if (inspection != null) {
-          final rect = _readRect(op['dstRect'] ?? op['rect']);
-          if (rect != null &&
-              (kind.startsWith('draw') || kind == 'saveLayer')) {
-            double? aspect;
-            if (kind == 'drawVideo' || kind == 'drawImage') {
-              final image = decoder.getCached(
-                op['source'] as String,
-                _num(op['timeSec'], 0),
-              );
-              final crop = _readRect(op['srcRect']);
-              aspect =
-                  crop?.size.aspectRatio ??
-                  (image == null ? null : image.width / image.height);
-            }
-            inspection.bounds(
-              opIndex,
-              canvas,
-              rect,
-              outW,
-              outH,
-              parent: target.parentTransform,
-              sourceAspect: aspect,
-            );
           }
         }
         switch (kind) {
@@ -388,13 +363,6 @@ class ComposeCanvasRenderer {
                   recorder: subRec,
                   isOffscreenLayer: true,
                   cacheKey: cacheKey,
-                  parentTransform: inspection?.layerTransform(
-                    canvas,
-                    target.parentTransform,
-                    bounds,
-                    outW,
-                    outH,
-                  ),
                   offscreenRect: bounds,
                   offscreenEffects: effects,
                   offscreenOpacity: opacity,
@@ -436,22 +404,7 @@ class ComposeCanvasRenderer {
           case 'drawPath':
             _drawPath(canvas, op);
           case 'drawText':
-            _drawText(
-              canvas,
-              op,
-              inspection == null
-                  ? null
-                  : (rect, truncated) => inspection.bounds(
-                      opIndex,
-                      canvas,
-                      rect,
-                      outW,
-                      outH,
-                      parent: target.parentTransform,
-                      text: true,
-                      truncated: truncated,
-                    ),
-            );
+            _drawText(canvas, op);
           case 'drawVideo':
           case 'drawImage':
             await _drawMedia(
@@ -606,6 +559,39 @@ class ComposeCanvasRenderer {
     final explicitRect = _readRect(op['rect']);
     final dst = explicitRect ?? logicalBounds;
 
+    final mode = switch (shaderName) {
+      'noise' => 0.0,
+      'fbm' => 1.0,
+      'voronoi' => 2.0,
+      _ => null,
+    };
+    if (mode != null) {
+      if (dst.isEmpty) {
+        return;
+      }
+      final shader = _texture!.fragmentShader();
+      try {
+        final colors = params['colors'] as List?;
+        _setFieldUniforms(shader, params);
+        shader
+            .getUniformVec4('uDstRect')
+            .set(dst.left, dst.top, dst.width, dst.height);
+        shader.getUniformFloat('uMode').set(mode);
+        shader.getUniformFloat('uOpacity').set(opacity);
+        _setTextureColor(shader, 'uLow', _parseColor(colors?[0], 0xFF000000));
+        _setTextureColor(shader, 'uHigh', _parseColor(colors?[1], 0xFFFFFFFF));
+        target.canvas.drawRect(
+          dst,
+          ui.Paint()
+            ..shader = shader
+            ..blendMode = blendMode,
+        );
+      } finally {
+        shader.dispose();
+      }
+      return;
+    }
+
     final canDirectDraw =
         explicitRect == null && !target.hasLocalTransform && opacity >= 0.999;
 
@@ -646,6 +632,20 @@ class ComposeCanvasRenderer {
     );
   }
 
+  static void _setFieldUniforms(ui.FragmentShader shader, Map params) {
+    shader.getUniformFloat('uScale').set(_num(params['scale'], 6));
+    shader.getUniformFloat('uTime').set(_num(params['time'], 0));
+    shader.getUniformFloat('uSeed').set(_num(params['seed'], 0));
+  }
+
+  static void _setTextureColor(
+    ui.FragmentShader shader,
+    String name,
+    ui.Color c,
+  ) {
+    shader.getUniformVec4(name).set(c.r * c.a, c.g * c.a, c.b * c.a, c.a);
+  }
+
   void _paintProceduralShader(
     ui.Canvas canvas,
     String shaderName,
@@ -666,7 +666,7 @@ class ComposeCanvasRenderer {
             : const [];
         List<double> glowParams(int index, List<double> fallback) {
           if (index >= rawGlows.length || rawGlows[index] is! Map) {
-            return fallback;
+            return params.containsKey('glows') ? const [0, 0, 0, 0] : fallback;
           }
           final g = rawGlows[index] as Map;
           return [
@@ -1057,6 +1057,25 @@ class ComposeCanvasRenderer {
           opacity: opacity,
           blendMode: blendMode,
         );
+      case 'flowDisplacement':
+        final shader = _flowDisplacement!.fragmentShader();
+        try {
+          _setCommonRectUniforms(shader, image, src, drawRect);
+          _setFieldUniforms(shader, effect);
+          shader
+              .getUniformFloat('uStrength')
+              .set(_num(effect['strength'], 0.04));
+          shader.getUniformFloat('uOpacity').set(opacity);
+          shader.setImageSampler(0, image);
+          canvas.drawRect(
+            drawRect,
+            ui.Paint()
+              ..shader = shader
+              ..blendMode = blendMode,
+          );
+        } finally {
+          shader.dispose();
+        }
       case 'displacement':
         _drawDisplacementShader(
           canvas,
@@ -1776,11 +1795,7 @@ class ComposeCanvasRenderer {
     }
   }
 
-  void _drawText(
-    ui.Canvas canvas,
-    Map<String, dynamic> op,
-    void Function(ui.Rect, bool)? inspect,
-  ) {
+  void _drawText(ui.Canvas canvas, Map<String, dynamic> op) {
     final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
     if (opacity <= 0.001) {
       return;
@@ -1816,10 +1831,6 @@ class ComposeCanvasRenderer {
       final originY = _num(op['y'], 0) - measuredH * anchorY;
       final localTextBounds = ui.Rect.fromLTWH(0, 0, measuredW, measuredH);
 
-      inspect?.call(
-        localTextBounds.shift(ui.Offset(originX, originY)),
-        probe.didExceedMaxLines,
-      );
       final needsCustomFillPaint =
           op['gradient'] is Map ||
           blendMode != ui.BlendMode.srcOver ||
@@ -2204,7 +2215,9 @@ class ComposeCanvasRenderer {
     }
     return [
       for (final item in raw)
-        if (item is Map) Map<String, dynamic>.from(item),
+        if (item is Map &&
+            !(item['type'] == 'flowDisplacement' && item['strength'] == 0))
+          Map<String, dynamic>.from(item),
     ];
   }
 
@@ -2396,7 +2409,6 @@ class _CanvasTarget {
     this.gpuRenderer,
     this.isOffscreenLayer = false,
     this.cacheKey,
-    this.parentTransform,
     this.offscreenRect,
     this.offscreenEffects = const [],
     this.offscreenOpacity = 1.0,
@@ -2412,7 +2424,6 @@ class _CanvasTarget {
   bool hasLocalTransform = false;
   final bool isOffscreenLayer;
   final String? cacheKey;
-  final Matrix4? parentTransform;
   final ui.Rect? offscreenRect;
   final List<Map<String, dynamic>> offscreenEffects;
   final double offscreenOpacity;

@@ -199,6 +199,8 @@ flutter:
     - shaders/compose/chroma_key.frag
     - shaders/compose/bloom_glow.frag
     - shaders/compose/transition.frag
+    - shaders/compose/texture.frag
+    - shaders/compose/flow_displacement.frag
   config:
     enable-windowing: true
 

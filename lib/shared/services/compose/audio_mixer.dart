@@ -40,7 +40,6 @@ class ComposeAudioMixer {
     required MediaCancellation cancellation,
     double startSec = 0,
     double? endSec,
-    void Function(Float32List)? onSamples,
   }) async {
     if (plan.isEmpty) {
       return null;
@@ -91,7 +90,6 @@ class ComposeAudioMixer {
           final raw = before.fx[i] + before.music[i];
           pcm[i] = _tanh(raw * plan.limiterDrive) * plan.limiterCeiling;
         }
-        onSamples?.call(pcm);
         await output.writeFrom(pcm.buffer.asUint8List());
       }
       return outFile;

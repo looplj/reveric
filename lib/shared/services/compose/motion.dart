@@ -8,41 +8,6 @@ const composeMotion = r'''
 (function (std) {
   const tau = 2 * Math.PI;
 
-  function number(field, v, min = -Infinity, max = Infinity) {
-    if (!Number.isFinite(v) || v < min || v > max) {
-      invalid(field, 'expected a finite number in [' + min + ', ' + max + ']');
-    }
-    return v;
-  }
-
-  function integer(field, v, min, max) {
-    if (!Number.isInteger(v)) {
-      invalid(field, 'expected an integer');
-    }
-    return number(field, v, min, max);
-  }
-
-  function vector(field, v, n) {
-    if (!Array.isArray(v) || v.length !== n) {
-      invalid(field, 'expected ' + n + ' coordinates');
-    }
-    return Array.from(v, x => number(field, x));
-  }
-
-  function rgba(field, value) {
-    if (typeof value !== 'string' || !/^#(?:[a-f\d]{3}|[a-f\d]{6}|[a-f\d]{8})$/i.test(value)) {
-      invalid(field, 'expected #RGB, #RRGGBB or #AARRGGBB');
-    }
-    let hex = value.slice(1);
-    if (hex.length === 3) {
-      hex = hex.replace(/./g, c => c + c);
-    }
-    if (hex.length === 6) {
-      hex = 'ff' + hex;
-    }
-    return [2, 4, 6, 0].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
-  }
-
   function colorString(channels) {
     return (
       '#' +
@@ -142,7 +107,10 @@ const composeMotion = r'''
     };
   }
 
+  const motionFields = new Set(['from','durationInFrames','iterations','alternate','easing']);
   std.motion = function (tracks, opts = {}) {
+    options('motion', opts, motionFields);
+    flag('motion.alternate', opts.alternate);
     const from = number('motion.from', opts.from ?? 0);
     const duration = integer('motion.durationInFrames', opts.durationInFrames, 2, Number.MAX_SAFE_INTEGER);
     const cycles = integer('motion.iterations', opts.iterations ?? 1, 1, Number.MAX_SAFE_INTEGER);
@@ -167,8 +135,12 @@ const composeMotion = r'''
     };
   };
 
+  const pathFields = new Set(['cubic','closed']);
   // Sample a polyline or connected cubic segments by distance, including tangent.
   std.motionPath = function (points, opts = {}) {
+    options('motionPath', opts, pathFields);
+    flag('motionPath.cubic', opts.cubic);
+    flag('motionPath.closed', opts.closed);
     if (!Array.isArray(points) || points.length < 2 || points.length > 1024) {
       invalid('motionPath.points', 'expected 2..1024 points');
     }
@@ -238,7 +210,13 @@ const composeMotion = r'''
     });
   };
 
+  const polygonFields = new Set(['center','radius','rotation','sides']);
+  const starFields = new Set([...polygonFields,'innerRadius']);
+  const ellipseFields = new Set([...polygonFields,'ry']);
+  const waveFields = new Set(['center','radius','samples','cycles','phase','width']);
   std.shape = function (type, o = {}) {
+    options('shape', o, type === 'wave' ? waveFields : type === 'star' ? starFields
+      : type === 'ellipse' ? ellipseFields : polygonFields);
     const [cx, cy] = vector('shape.center', o.center ?? [0, 0], 2);
     const r = number('shape.radius', o.radius ?? 50, 0);
     const angle = number('shape.rotation', o.rotation ?? -Math.PI / 2);
@@ -269,7 +247,10 @@ const composeMotion = r'''
     return pts;
   };
 
+  const morphFields = new Set(['samples','closed']);
   std.morph = function (from, to, opts = {}) {
+    options('morph', opts, morphFields);
+    flag('morph.closed', opts.closed);
     const closed = opts.closed !== false;
     const a = std.motionPath(from, { closed }),
       b = std.motionPath(to, { closed });
@@ -288,7 +269,11 @@ const composeMotion = r'''
     if (!Array.isArray(points) || points.length < 2 || points.length > 1024) {
       invalid('drawShape.points', 'expected 2..1024 points');
     }
-    const path = points.map((p, i) => [i === 0 ? 'M' : 'L', ...vector('drawShape.points', p, 2)]);
+    const path = points.map((p, i) => {
+      if (!Array.isArray(p) || p.length !== 2) { invalid('drawShape.points', 'expected 2 coordinates'); }
+      return [i === 0 ? 'M' : 'L', number('drawShape.points', p[0]), number('drawShape.points', p[1])];
+    });
+    flag('drawShape.closed', paint.closed);
     const { closed = true, ...style } = paint;
     if (closed) {
       path.push(['Z']);
@@ -296,7 +281,11 @@ const composeMotion = r'''
     ctx.drawPath(path, style);
   };
 
+  const repeatFields = new Set(['count','origin','step','columns','angle','sweep','radius','stagger','from','orient','frame']);
   std.repeat = function (ctx, o, draw) {
+    options('repeat', o, repeatFields);
+    flag('repeat.orient', o.orient);
+    const frame = number('repeat.frame', o.frame ?? ctx.frame);
     const count = integer('repeat.count', o.count, 1, 256);
     const origin = vector('repeat.origin', o.origin ?? [0, 0], 2);
     const step = vector('repeat.step', o.step ?? [0, 0], 2);
@@ -306,11 +295,9 @@ const composeMotion = r'''
     const radius = number('repeat.radius', o.radius ?? 0, 0);
     const stagger = number('repeat.stagger', o.stagger ?? 0, 0);
     const from = number('repeat.from', o.from ?? 0);
-    if (typeof draw !== 'function') {
-      invalid('repeat.draw', 'expected a callback');
-    }
+    callback('repeat.draw', draw);
     for (let i = 0; i < count; i++) {
-      const f = ctx.frame - from - i * stagger;
+      const f = frame - from - i * stagger;
       if (f < 0) {
         continue;
       }
@@ -318,19 +305,31 @@ const composeMotion = r'''
       const x = origin[0] + step[0] * (i % columns) + radius * Math.cos(a);
       const row = o.columns === undefined ? i : Math.floor(i / columns);
       const y = origin[1] + step[1] * row + radius * Math.sin(a);
-      ctx.layer({ position: [x, y], rotation: o.orient ? a : 0 }, c => draw(c, i, f, f / ctx.fps));
+      ctx.layer({ position: [x, y], rotation: o.orient ? a : 0 }, c => withFrame(c, f, local => draw(local, i, f, local.t)));
     }
   };
 
+  const rangeFields = new Set(['min','max']);
   function range(field, value, min) {
-    const pair = Array.isArray(value) ? vector(field, value, 2) : [value, value];
-    number(field, pair[0], min);
-    number(field, pair[1], pair[0]);
-    return pair;
+    if (typeof value === 'number') {
+      number(field, value, min);
+      return [value, value];
+    }
+    options(field, value, rangeFields);
+    const low = number(field + '.min', value.min, min);
+    return [low, number(field + '.max', value.max, low)];
   }
 
+  function ramp(field, value, max) {
+    const pair = Array.isArray(value) ? vector(field, value, 2) : [value, value];
+    return pair.map((v, i) => number(field, v, 0, max, i));
+  }
+
+  const emitterFields = new Set(['kind','seed','burst','rate','startSec','durationSec','lifeSec','origin','area',
+    'speed','angle','spread','acceleration','drag','size','alpha','trailSec','strokeWidth','blur','blendMode','color','endColor']);
   // Particle identity depends on birth index. A seek only visits potentially live particles.
   std.emitter = function (o = {}) {
+    options('emitter', o, emitterFields);
     const kind = o.kind ?? 'circle';
     if (!['circle', 'rect', 'line'].includes(kind)) {
       invalid('emitter.kind', 'expected circle, rect or line');
@@ -340,7 +339,7 @@ const composeMotion = r'''
     const rate = number('emitter.rate', o.rate ?? (burst ? 0 : 60), 0, 1000000);
     const start = number('emitter.startSec', o.startSec ?? 0);
     const duration = o.durationSec === undefined ? Infinity : number('emitter.durationSec', o.durationSec, 0);
-    const life = range('emitter.life', o.life ?? 1, 0.0001);
+    const life = range('emitter.lifeSec', o.lifeSec ?? 1, 0.0001);
     if (burst + Math.ceil(rate * Math.min(duration, life[1])) > 4096) {
       invalid('emitter.rate', 'at most 4096 potentially live particles');
     }
@@ -351,13 +350,13 @@ const composeMotion = r'''
           ? null
           : vector('emitter.origin', o.origin, 2);
     const [w, h] = vector('emitter.area', o.area ?? [0, 0], 2);
-    const speed = range('emitter.speed', o.speed ?? [60, 160], 0);
+    const speed = range('emitter.speed', o.speed ?? {min:60, max:160}, 0);
     const angle = number('emitter.angle', o.angle ?? -Math.PI / 2);
     const spread = number('emitter.spread', o.spread ?? tau, 0, tau);
     const [ax, ay] = vector('emitter.acceleration', o.acceleration ?? [0, 0], 2);
     const drag = number('emitter.drag', o.drag ?? 0, 0);
-    const size = vector('emitter.size', o.size ?? [4, 0], 2);
-    const alpha = vector('emitter.alpha', o.alpha ?? [1, 0], 2);
+    const size = ramp('emitter.size', o.size ?? [4, 0], Infinity);
+    const alpha = ramp('emitter.alpha', o.alpha ?? [1, 0], 1);
     const trail = number('emitter.trailSec', o.trailSec ?? 0.05, 0);
     const strokeWidth = number('emitter.strokeWidth', o.strokeWidth ?? 2, 0);
     const blur = number('emitter.blur', o.blur ?? 0, 0);
@@ -475,10 +474,13 @@ const composeMotion = r'''
     return result;
   }
 
+  const cameraFields = new Set(['position','target','up','roll','fovDeg','near','far','orbit']);
+  const planeFields = new Set(['draw','size','anchor','position','rotation','scale','billboard']);
   std.camera3D = function (ctx, o = {}) {
     const cx = ctx.width / 2,
       cy = ctx.height / 2;
-    const fov = number('camera3D.fov', o.fov ?? 50, 1, 175);
+    options('camera3D', o, cameraFields);
+    const fov = number('camera3D.fovDeg', o.fovDeg ?? 50, 1, 175);
     const focal = cy / Math.tan((fov * Math.PI) / 360);
     const near = number('camera3D.near', o.near ?? 1, 0.001);
     const far = number('camera3D.far', o.far ?? 1000000, near);
@@ -548,18 +550,19 @@ const composeMotion = r'''
       }
       const visible = [];
       planes.forEach((plane, index) => {
-        if (!plane || typeof plane.draw !== 'function') {
-          invalid('camera3D.draw', 'expected a plane drawing callback');
-        }
-        const size = vector('camera3D.size', plane.size ?? [ctx.width, ctx.height], 2);
+        const field = 'camera3D.planes[' + index + ']';
+        options(field, plane, planeFields);
+        callback(field+'.draw', plane.draw);
+        flag(field+'.billboard', plane.billboard);
+        const size = vector(field+'.size', plane.size ?? [ctx.width, ctx.height], 2);
         const [w, h] = size;
         if (!(w > 0 && h > 0)) {
-          invalid('camera3D.size', 'expected positive dimensions');
+          invalid(field+'.size', 'expected positive dimensions');
         }
-        const anchor = vector('camera3D.anchor', plane.anchor ?? [w / 2, h / 2], 2);
-        const pos = vector('camera3D.position', plane.position ?? [cx, cy, 0], 3);
-        const [rx, ry, rz] = vector('camera3D.rotation', plane.rotation ?? [0, 0, 0], 3);
-        const scale = number('camera3D.scale', plane.scale ?? 1, 0);
+        const anchor = vector(field+'.anchor', plane.anchor ?? [w / 2, h / 2], 2);
+        const pos = vector(field+'.position', plane.position ?? [cx, cy, 0], 3);
+        const [rx, ry, rz] = vector(field+'.rotation', plane.rotation ?? [0, 0, 0], 3);
+        const scale = number(field+'.scale', plane.scale ?? 1, 0);
         if (scale === 0) {
           return;
         }
@@ -624,35 +627,57 @@ const composeMotion = r'''
     'dipColor', 'zoomIn', 'zoomOut', 'radialBlur', 'impact', 'rgbSplit'
   ]);
 
+  const transitionFields = new Set(['type','from','to','progress','easing','direction','focus','params','effects']);
+  const effectFields = new Set(['motionBlur','radialBlur','rgbSplit','flash','shake']);
+  const noFields = new Set();
+  const colorFields = new Set(['color']);
+  const zoomFields = new Set(['zoom','toFocus']);
+  const presetFields = {
+    mask: new Set(['mask']), lightLeak: colorFields, dipColor: colorFields, defocus: new Set(['blur']),
+    zoom: zoomFields, matchZoom: zoomFields, zoomIn: new Set(['zoom']), zoomOut: zoomFields
+  };
+  const directional = new Set(['push','whipPan','wipe','spin','tunnel','swirl','stretch',
+    'cube','flip','split','shutter','filmBurn','paperTear','brushReveal','particleDissolve']);
+  const focused = new Set(['zoom','matchZoom','zoomIn','zoomOut','radialBlur','spin','tunnel',
+    'swirl','ripple','stretch','shutter','iris','inkSpread']);
+
   std.transition = function (ctx, o) {
-    if (!o || typeof o.from !== 'function' || typeof o.to !== 'function') {
-      invalid('transition', 'expected two scene callbacks');
-    }
+    options('transition', o, transitionFields);
+    callback('transition.from', o.from);
+    callback('transition.to', o.to);
     const kind = o.type ?? 'fade', d = o.direction ?? 'left';
     if (!transitions.has(kind)) { invalid('transition.type', 'unknown transition'); }
-    if (kind === 'mask' && !o.mask) { invalid('transition.mask', 'expected a path or callback'); }
-    if (kind === 'dipColor') { rgba('transition.color', o.color); }
+    const params = options('transition.params', o.params ?? {}, presetFields[kind] ?? noFields);
+    const fx = options('transition.effects', o.effects === undefined ? {} : o.effects, effectFields);
+    for (const key in fx) {
+      if (Object.hasOwn(fx, key)) { number('transition.effects.' + key, fx[key], 0, 1); }
+    }
+    if (o.direction !== undefined && !directional.has(kind) && fx.motionBlur === undefined) {
+      invalid('transition.direction', 'expected a directional preset or motionBlur');
+    }
+    if (o.focus !== undefined && !focused.has(kind) && fx.radialBlur === undefined) {
+      invalid('transition.focus', 'expected a focused preset or radialBlur');
+    }
     const w = ctx.width, h = ctx.height, rect = [0, 0, w, h];
     const dx = d === 'left' ? -1 : d === 'right' ? 1 : 0;
     const dy = d === 'up' ? -1 : d === 'down' ? 1 : 0;
     if (!dx && !dy) { invalid('transition.direction', 'expected left, right, up or down'); }
     const focus = vector('transition.focus', o.focus ?? [w/2, h/2], 2);
     const center = [focus[0]/w, focus[1]/h];
-    const zoom = number('transition.zoom', o.zoom ?? (kind === 'zoomIn' || kind === 'zoomOut' ? 2.4 : 1.35), 0.001);
-    const fx = o.effects === undefined ? {} : o.effects;
-    if (!fx || typeof fx !== 'object' || Array.isArray(fx)) {
-      invalid('transition.effects', 'expected an object');
-    }
-    for (const key of Object.keys(fx)) {
-      if (!['motionBlur','radialBlur','rgbSplit','flash','shake'].includes(key)) {
-        invalid('transition.effects.' + key, 'unknown effect');
+    const toFocus = params.toFocus === undefined ? focus : vector('transition.params.toFocus', params.toFocus, 2);
+    const zoom = number('transition.params.zoom', params.zoom ?? (kind === 'zoomIn' || kind === 'zoomOut' ? 2.4 : 1.35), 0.001);
+    const blur = number('transition.params.blur', params.blur ?? 16, 0);
+    if (kind === 'dipColor' || params.color !== undefined) { validateColor('transition.params.color', params.color); }
+    function maskPath(path) {
+      if (!(typeof path === 'string' && path.trim()) && !(Array.isArray(path) && path.length)) {
+        invalid('transition.params.mask', 'expected a nonempty path or callback');
       }
-      number('transition.effects.' + key, fx[key], 0, 1);
+      return path;
     }
+    if (kind === 'mask' && typeof params.mask !== 'function') { maskPath(params.mask); }
     const raw = clamp(number('transition.progress', o.progress));
     const ease = easing(o.easing ?? 'linear', 'transition.easing');
     const p = raw === 0 || raw === 1 ? raw : clamp(number('transition.easing', ease(raw)));
-    ctx._ops.push({op:'transition', type:kind, progress:p});
     function scene(fn, options) {
       ctx.layer({opacity:1, rect, ...options}, c => {
         c.clipRect(rect);
@@ -671,8 +696,9 @@ const composeMotion = r'''
     const rgb = (fx.rgbSplit ?? (kind === 'rgbSplit' ? 1 : 0)) * peak;
     const flash = (fx.flash ?? (kind === 'impact' ? 0.32 : 0)) * Math.pow(peak, 6);
     const filters = [];
-    if (fx.motionBlur) {
-      filters.push({type:'directionalBlur', amount:0.22*fx.motionBlur*peak, mix:peak, angle:dx ? 0 : Math.PI/2});
+    const motionBlur = fx.motionBlur ?? (kind === 'whipPan' ? 0.8 : 0);
+    if (motionBlur) {
+      filters.push({type:'directionalBlur', amount:0.22*motionBlur*peak, mix:peak, angle:dx ? 0 : Math.PI/2});
     }
     if (radial) { filters.push({type:'radialBlur', center, strength:0.28*radial}); }
     if (rgb) { filters.push({type:'chromaticGlitch', shift:0.035*rgb, glitch:0}); }
@@ -683,17 +709,17 @@ const composeMotion = r'''
       if (flash) { ctx.fillRect(rect, '#fff', {opacity:flash}); }
     }
     if (!shake && !filters.length) { composite(); return; }
-    const options = {rect};
-    if (filters.length) { options.effects = filters; }
+    const layerOptions = {rect};
+    if (filters.length) { layerOptions.effects = filters; }
     if (shake) {
-      options.anchor = [w/2,h/2];
-      options.position = [w*(0.5+0.04*shake*Math.sin(53*p)), h*(0.5+0.04*shake*Math.cos(37*p))];
-      options.scale = 1 + 0.12*shake;
+      layerOptions.anchor = [w/2,h/2];
+      layerOptions.position = [w*(0.5+0.04*shake*Math.sin(53*p)), h*(0.5+0.04*shake*Math.cos(37*p))];
+      layerOptions.scale = 1 + 0.12*shake;
     }
     ctx.save();
     try {
       ctx.clipRect(rect);
-      ctx.layer(options, composite);
+      ctx.layer(layerOptions, composite);
     } finally { ctx.restore(); }
 
     function drawTransition() {
@@ -721,19 +747,17 @@ const composeMotion = r'''
       }
       if (kind === 'flashWhite' || kind === 'flashBlack' || kind === 'dipColor') {
         scene(p < 0.5 ? o.from : o.to);
-        const color = kind === 'dipColor' ? o.color : kind === 'flashWhite' ? '#fff' : '#000';
+        const color = kind === 'dipColor' ? params.color : kind === 'flashWhite' ? '#fff' : '#000';
         ctx.fillRect(rect, color, {opacity:1-Math.abs(2*p-1)});
       } else if (kind === 'push' || kind === 'whipPan') {
         const u = kind === 'push' ? p : smoothstep(p,0,1);
-        const effects = kind === 'whipPan' ? [{type:'directionalBlur',amount:peak*(o.motionBlur ?? 0.8),
-          mix:peak,angle:dx ? 0 : Math.PI/2}] : undefined;
-        scene(o.from,{position:[dx*w*u,dy*h*u],effects});
-        scene(o.to,{position:[dx*w*(u-1),dy*h*(u-1)],effects});
+        scene(o.from,{position:[dx*w*u,dy*h*u]});
+        scene(o.to,{position:[dx*w*(u-1),dy*h*(u-1)]});
       } else if (kind === 'wipe' || kind === 'mask') {
         scene(o.from);
         ctx.save();
         try {
-          if (kind === 'mask') { ctx.clipPath(typeof o.mask === 'function' ? o.mask(p,ctx) : o.mask); }
+          if (kind === 'mask') { ctx.clipPath(typeof params.mask === 'function' ? maskPath(params.mask(ctx,p)) : params.mask); }
           else { ctx.clipRect([dx<0?w*(1-p):0,dy<0?h*(1-p):0,dx?w*p:w,dy?h*p:h]); }
           scene(o.to);
         } finally { ctx.restore(); }
@@ -741,13 +765,13 @@ const composeMotion = r'''
         const a = {}, b = {opacity:p};
         if (kind === 'zoom' || kind === 'matchZoom' || kind === 'zoomIn' || kind === 'zoomOut') {
           a.position = a.anchor = focus;
-          b.position = b.anchor = o.toFocus ?? focus;
+          b.position = b.anchor = toFocus;
           a.scale = kind === 'zoomOut' ? 1 : mix(1,zoom,p);
           b.scale = kind === 'zoomIn' ? 1 : mix(kind === 'matchZoom' ? 1/zoom : zoom,1,p);
         } else if (kind === 'glitch') {
           a.effects = b.effects = [{type:'chromaticGlitch',shift:0.03*peak,glitch:peak,time:ctx.t}];
         } else if (kind === 'defocus') {
-          a.blur = b.blur = (o.blur || 16)*peak;
+          a.blur = b.blur = blur*peak;
         } else if (kind === 'impact') {
           b.opacity = smoothstep(p,0.42,0.58);
         }
@@ -755,7 +779,7 @@ const composeMotion = r'''
         scene(o.to,b);
         if (kind === 'lightLeak') {
           ctx.drawRect(rect,{gradient:{type:'radial',center:[p*w,h/2],radius:Math.max(w,h),
-            colors:['#FFFFFF',o.color || '#FF9D52','#00FF8222']},opacity:peak,blendMode:'screen'});
+            colors:['#FFFFFF',params.color ?? '#FF9D52','#00FF8222']},opacity:peak,blendMode:'screen'});
         }
       }
     }

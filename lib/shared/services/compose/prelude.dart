@@ -426,6 +426,9 @@ const String composeJsPrelude =
     var s = hex.trim();
     if (s.charAt(0) === '#') {
       var h = s.slice(1);
+      if (h.length === 3) {
+        h = h.replace(/./g, c => c + c);
+      }
       if (h.length === 6) {
         return [
           parseInt(h.slice(0, 2), 16),
@@ -458,20 +461,122 @@ const String composeJsPrelude =
     return r.slice();
   }
 
-  // Timeline Sequence helper (Remotion-style local time container)
+  function number(field, v, min = -Infinity, max = Infinity, index) {
+    if (!Number.isFinite(v) || v < min || v > max) {
+      if (index !== undefined) { field += '[' + index + ']'; }
+      invalid(field, 'expected a finite number in [' + min + ', ' + max + ']');
+    }
+    return v;
+  }
+
+  function integer(field, v, min, max) {
+    if (!Number.isInteger(v)) {
+      invalid(field, 'expected an integer');
+    }
+    return number(field, v, min, max);
+  }
+
+  function vector(field, v, n) {
+    if (!Array.isArray(v) || v.length !== n) {
+      invalid(field, 'expected ' + n + ' coordinates');
+    }
+    return Array.from(v, x => number(field, x));
+  }
+
+  const hexColor = /^#(?:[a-f\d]{3}|[a-f\d]{6}|[a-f\d]{8})$/i;
+  function validateColor(field, value) {
+    if (typeof value !== 'string' || !hexColor.test(value)) {
+      invalid(field, 'expected #RGB, #RRGGBB or #AARRGGBB');
+    }
+  }
+
+  function rgba(field, value) {
+    validateColor(field, value);
+    const color = parseInt(value.slice(1), 16);
+    if (value.length === 4) {
+      return [(color >> 8) / 15, ((color >> 4) & 15) / 15, (color & 15) / 15, 1];
+    }
+    return [((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255,
+      value.length === 9 ? (color >>> 24) / 255 : 1];
+  }
+
+  function options(field, value, allowed) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      invalid(field, 'expected an options object');
+    }
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) { continue; }
+      if (!allowed.has(key)) { invalid(field + '.' + key, 'unknown option'); }
+      if (value[key] === null) { invalid(field + '.' + key, 'omit unused options instead of passing null'); }
+    }
+    return value;
+  }
+
+  const textureFields = new Set(['scale','time','seed','colors']);
+  const flowFields = new Set(['type','scale','time','seed','strength']);
+
+  function checkFieldParams(field, p, flow) {
+    options(field, p, flow ? flowFields : textureFields);
+    if (p.scale !== undefined && number(field + '.scale', p.scale) <= 0) {
+      invalid(field + '.scale', 'expected a positive scale');
+    }
+    if (p.time !== undefined) { number(field + '.time', p.time); }
+    if (p.seed !== undefined) { integer(field + '.seed', p.seed, 0, 65535); }
+    if (flow) {
+      if (p.strength !== undefined) { number(field + '.strength', p.strength, 0, 1); }
+    } else if (p.colors !== undefined) {
+      if (!Array.isArray(p.colors) || p.colors.length !== 2) {
+        invalid(field + '.colors', 'expected two hex colors');
+      }
+      validateColor(field + '.colors[0]', p.colors[0]);
+      validateColor(field + '.colors[1]', p.colors[1]);
+    }
+  }
+
+  function checkFlowEffects(effects) {
+    if (!Array.isArray(effects)) { return; }
+    for (let i = 0; i < effects.length; i++) {
+      if (effects[i]?.type === 'flowDisplacement') {
+        checkFieldParams('effects[' + i + ']', effects[i], true);
+      }
+    }
+  }
+
+  function flag(field, value) {
+    if (value !== undefined && typeof value !== 'boolean') {
+      invalid(field, 'expected a boolean');
+    }
+  }
+
+  function callback(field, fn) {
+    if (typeof fn !== 'function') { invalid(field, 'expected a drawing callback'); }
+  }
+
+  function withFrame(ctx, frame, draw) {
+    const previous = ctx.frame;
+    ctx.frame = frame;
+    ctx.t = frame / ctx.fps;
+    try {
+      draw(ctx);
+    } finally {
+      ctx.frame = previous;
+      ctx.t = previous / ctx.fps;
+    }
+  }
+
+  const sequenceFields = new Set(['from','durationInFrames']);
+  const sceneFields = new Set([...sequenceFields,'draw']);
   function Sequence(ctx, opts, fn) {
-    var o = opts || {};
-    var from = o.from || 0;
-    var dur = o.durationInFrames;
-    var f = ctx.frame;
-    if (f < from) return false;
-    if (dur !== undefined && dur !== null && f >= from + dur) return false;
-    var localFrame = f - from;
-    var localT = localFrame / ctx.fps;
-    var progress = (dur && dur > 1) ? clamp(localFrame / (dur - 1), 0, 1) : 1;
+    const o = options('sequence', opts, sequenceFields);
+    callback('sequence.draw', fn);
+    const from = number('sequence.from', o.from ?? 0);
+    const duration = integer('sequence.durationInFrames', o.durationInFrames, 1, Number.MAX_SAFE_INTEGER);
+    const local = ctx.frame - from;
+    if (local < 0 || local >= duration) { return false; }
+    const progress = duration === 1 ? 1 : clamp(local / (duration - 1));
     ctx.save();
     try {
-      fn(localFrame, localT, progress);
+      withFrame(ctx, local, c => fn(c, c.frame, c.t, progress));
     } finally {
       ctx.restore();
     }
@@ -641,6 +746,7 @@ const String composeJsPrelude =
   }
 
   function layer(ctx, opts, fn) {
+    callback('layer.draw', fn);
     var o = opts || {};
     ctx.save();
     try {
@@ -669,10 +775,18 @@ const String composeJsPrelude =
     }
   }
 
-  function schedule(ctx, entries, delay) {
-    entries.forEach(function (entry, i) {
-      Sequence(ctx, { from: (entry.from || 0) + i * delay,
-        durationInFrames: entry.durationInFrames }, entry.draw);
+  function schedule(ctx, entries, kind, delay = 0) {
+    if (!Array.isArray(entries)) { invalid(kind, 'expected a list of scenes'); }
+    number(kind + '.delayFrames', delay, 0);
+    let cursor = 0;
+    entries.forEach((entry, i) => {
+      const field = kind + '[' + i + ']';
+      options(field, entry, sceneFields);
+      const from = number(field + '.from', entry.from ?? cursor) + i * delay;
+      const durationInFrames = integer(field + '.durationInFrames', entry.durationInFrames, 1, Number.MAX_SAFE_INTEGER);
+      callback(field + '.draw', entry.draw);
+      Sequence(ctx, {from, durationInFrames}, entry.draw);
+      if (kind === 'timeline') { cursor = from + durationInFrames; }
     });
   }
 
@@ -681,6 +795,8 @@ const String composeJsPrelude =
     var ctx = {
       _ops: ops,
       frame: frame,
+      absoluteFrame: frame,
+      absoluteT: frame / cfg.fps,
       fps: cfg.fps,
       t: frame / cfg.fps,
       width: cfg.width,
@@ -713,7 +829,7 @@ const String composeJsPrelude =
       layoutText: layoutText,
       keyframes: function (points, opts) {
         var evaluate = typeof points === 'function' ? points : keyframes(points, opts);
-        return evaluate(opts && opts.unit === 'frames' ? frame : ctx.t);
+        return evaluate(opts && opts.unit === 'frames' ? ctx.frame : ctx.t);
       },
       layer: function (opts, fn) { layer(ctx, opts, fn); },
       camera: function (opts, fn) {
@@ -742,19 +858,9 @@ const String composeJsPrelude =
         }
         staticGroups.get(key).forEach(function (op) { ops.push(Object.assign({}, op)); });
       },
-      timeline: function (entries) {
-        var cursor = 0;
-        entries.forEach(function (entry) {
-          var from = entry.from === undefined ? cursor : entry.from;
-          if (!Number.isInteger(entry.durationInFrames) || entry.durationInFrames < 1) {
-            invalid('timeline.durationInFrames', 'expected a positive integer');
-          }
-          Sequence(ctx, { from: from, durationInFrames: entry.durationInFrames }, entry.draw);
-          cursor = from + entry.durationInFrames;
-        });
-      },
-      parallel: function (entries) { schedule(ctx, entries, 0); },
-      stagger: function (delayFrames, entries) { schedule(ctx, entries, delayFrames); },
+      timeline: function (entries) { schedule(ctx, entries, 'timeline'); },
+      parallel: function (entries) { schedule(ctx, entries, 'parallel'); },
+      stagger: function (delayFrames, entries) { schedule(ctx, entries, 'stagger', delayFrames); },
       // ---- Layer 1: State & Transform Stack ----
       clear: function (color) {
         ops.push({ op: 'clear', color: color || '#000000' });
@@ -799,6 +905,7 @@ const String composeJsPrelude =
       saveLayer: function (opts) {
         var o = Object.assign({ op: 'saveLayer' }, opts || {});
         if (o.rect) o.rect = copyRect(o.rect);
+        if (o.effects) { checkFlowEffects(o.effects); }
         ops.push(o);
       },
 
@@ -863,17 +970,22 @@ const String composeJsPrelude =
         var o = Object.assign({ op: 'drawVideo', source: source, timeSec: timeSec || 0 }, opts || {});
         if (o.srcRect) o.srcRect = copyRect(o.srcRect);
         if (o.dstRect) o.dstRect = copyRect(o.dstRect);
+        if (o.effects) { checkFlowEffects(o.effects); }
         ops.push(o);
       },
       drawImage: function (source, opts) {
         var o = Object.assign({ op: 'drawImage', source: source }, opts || {});
         if (o.srcRect) o.srcRect = copyRect(o.srcRect);
         if (o.dstRect) o.dstRect = copyRect(o.dstRect);
+        if (o.effects) { checkFlowEffects(o.effects); }
         ops.push(o);
       },
       drawShader: function (shaderName, opts) {
         var o = Object.assign({ op: 'drawShader', shader: shaderName }, opts || {});
         if (o.rect) o.rect = copyRect(o.rect);
+        if (shaderName === 'noise' || shaderName === 'fbm' || shaderName === 'voronoi') {
+          if (o.params !== undefined) { checkFieldParams('params', o.params, false); }
+        }
         ops.push(o);
       },
       drawParticles: function (opts) {
@@ -899,20 +1011,68 @@ const String composeJsPrelude =
   // Layer 2: Pure JS Motion-Graphics Standard Library (`std.*`)
   // Built 100% on top of Layer 1 orthogonal primitives — zero Dart coupling!
   // =========================================================================
-  function animatedText(ctx, value, opts) {
-    var o = opts || {}, split = o.split || 'grapheme';
+  const textPaint = ['fontFamily','italic','weight','letterSpacing','lineHeight','color','gradient',
+    'strokeColor','strokeWidth','strokeGradient','shadow','blendMode','colorMatrix','blur','opacity'];
+  const textOptions = new Set([...textPaint,'frame','from','stagger','durationInFrames','timestampsSec','enter',
+    'x','y','anchorX','anchorY','align','fontSize','maxWidth','maxHeight','maxLines','minFontSize',
+    'autoFit','safeMargin','split','keywords','highlightColor','sheenProgress']);
+  const enterTracks = ['x','y','scale','opacity','blur','rotation'];
+  const enterFields = new Set([...enterTracks,'easing','config']);
+  function validateTimestamp(value, index) {
+    number('animatedText.timestampsSec', value, 0, Infinity, index);
+  }
+
+  function animatedText(ctx, value, opts = {}) {
+    const o = options('animatedText', opts, textOptions);
+    const split = o.split ?? 'grapheme';
     if (!['grapheme','word','line'].includes(split)) { invalid('animatedText.split', 'expected grapheme, word or line'); }
-    var rich = Array.isArray(value);
-    var runs = rich ? value : [{text:value}];
-    if (runs.some(function(r) { return !r || typeof r.text !== 'string'; })) {
-      invalid('animatedText.text', 'expected a string or rich spans');
+    const runs = Array.isArray(value) ? value : [{text:value}];
+    runs.forEach((r,i) => {
+      if (!r || typeof r.text !== 'string') { invalid('animatedText.text['+i+']', 'expected a text span'); }
+      if (r.fontSize !== undefined) { number('animatedText.text['+i+'].fontSize', r.fontSize, 0.001, 4096); }
+    });
+    const text = runs.map(r => r.text).join('');
+    const margin = number('animatedText.safeMargin', o.safeMargin ?? 0, 0);
+    const width = number('animatedText.maxWidth', o.maxWidth ?? ctx.width-2*margin, 1, 65536);
+    const height = number('animatedText.maxHeight', o.maxHeight ?? ctx.height-2*margin, 1);
+    const font = number('animatedText.fontSize', o.fontSize ?? 48, 0.001, 4096);
+    const min = number('animatedText.minFontSize', o.minFontSize ?? Math.min(12,font), 0.001, font);
+    const frame = number('animatedText.frame', o.frame ?? ctx.frame);
+    const from = number('animatedText.from', o.from ?? 0);
+    const stagger = number('animatedText.stagger', o.stagger ?? 2, 0);
+    const duration = integer('animatedText.durationInFrames', o.durationInFrames ?? 12, 1, Number.MAX_SAFE_INTEGER);
+    const enter = options('animatedText.enter', o.enter ?? {}, enterFields);
+    const easing = enter.easing ?? 'easeOutCubic';
+    if (!['linear','spring','easeOutCubic'].includes(easing)) {
+      invalid('animatedText.enter.easing','expected linear, spring or easeOutCubic');
     }
-    var text = runs.map(function(r){ return r.text; }).join('');
-    var margin = o.safeMargin === undefined ? 0 : o.safeMargin;
-    var width = o.maxWidth || ctx.width-2*margin, height = o.maxHeight || ctx.height-2*margin;
-    var font = o.fontSize || 48, min = o.minFontSize || Math.min(12,font);
-    if (!(margin >= 0 && width > 0 && height > 0 && font >= min && min > 0)) {
-      invalid('animatedText', 'invalid safe margin, dimensions or font range');
+    for (const key of enterTracks) {
+      if (enter[key] === undefined) { continue; }
+      const field = 'animatedText.enter.' + key;
+      const pair = vector(field, enter[key], 2);
+      if (key === 'opacity' || key === 'blur' || key === 'scale') {
+        pair.forEach(v => number(field, v, 0, key === 'opacity' ? 1 : Infinity));
+      }
+    }
+    number('animatedText.blur', o.blur ?? 0, 0);
+    number('animatedText.opacity', o.opacity ?? 1, 0, 1);
+    if (o.sheenProgress !== undefined) { number('animatedText.sheenProgress', o.sheenProgress); }
+    if (o.maxLines !== undefined) { integer('animatedText.maxLines', o.maxLines, 1, 1000); }
+    flag('animatedText.autoFit', o.autoFit);
+    flag('animatedText.italic', o.italic);
+    if (o.align !== undefined && !['left','center','right','justify'].includes(o.align)) {
+      invalid('animatedText.align', 'expected left, center, right or justify');
+    }
+    if (o.weight !== undefined) { number('animatedText.weight',o.weight,0,1000); }
+    if (o.lineHeight !== undefined) { number('animatedText.lineHeight',o.lineHeight,0,100); }
+    if (o.letterSpacing !== undefined) { number('animatedText.letterSpacing',o.letterSpacing,-4096,4096); }
+    if (o.fontFamily !== undefined && typeof o.fontFamily !== 'string') {
+      invalid('animatedText.fontFamily','expected a string');
+    }
+    if (o.keywords !== undefined && !Array.isArray(o.keywords)) { invalid('animatedText.keywords','expected an array'); }
+    if (o.timestampsSec !== undefined) {
+      if (!Array.isArray(o.timestampsSec)) { invalid('animatedText.timestampsSec','expected an array of seconds'); }
+      o.timestampsSec.forEach(validateTimestamp);
     }
     var box, styled;
     function measure(size) {
@@ -936,12 +1096,12 @@ const String composeJsPrelude =
       }
       size=lo; box=measure(size);
     }
-    var left=(o.x === undefined ? margin : o.x) - box.width*(o.anchorX||0);
-    var top=(o.y === undefined ? margin : o.y) - box.height*(o.anchorY||0);
-    var enter=o.enter || {}, duration=o.durationInFrames || 12;
-    var style=Object.assign({},o,{align:'left', anchorX:0,anchorY:0,fontSize:size});
-    ['split','enter','timestamps','maxWidth','maxLines','maxHeight','keywords','sheenProgress',
-      'autoFit','minFontSize','safeMargin','stagger','durationInFrames','from'].forEach(function(k){delete style[k];});
+    const left = number('animatedText.x',o.x ?? margin) - box.width*number('animatedText.anchorX',o.anchorX ?? 0,0,1);
+    const top = number('animatedText.y',o.y ?? margin) - box.height*number('animatedText.anchorY',o.anchorY ?? 0,0,1);
+    const style = {align:'left',fontSize:size};
+    for (const key of textPaint) {
+      if (o[key] !== undefined) { style[key] = o[key]; }
+    }
     var highlights=[];
     (o.keywords || []).forEach(function(keyword) {
       if (typeof keyword !== 'string' || !keyword) { invalid('animatedText.keywords','expected nonempty strings'); }
@@ -951,13 +1111,12 @@ const String composeJsPrelude =
     });
     box.ranges.forEach(function(range,i){
       var start=range[0], end=range[1], b=box.boundsOf(start,end);
-      var time=o.timestamps && o.timestamps[i] !== undefined ? o.timestamps[i]*ctx.fps :
-        (o.from || 0)+i*(o.stagger === undefined ? 2 : o.stagger);
-      var f=ctx.frame-time;
-      if (f<0) { return; }
-      var u=clamp(f/Math.max(1,duration-1));
-      var p=enter.easing==='spring' && u<1 ? spring({frame:f,fps:ctx.fps,config:enter.config}) :
-        enter.easing==='linear' ? u : easeOutCubic(u);
+      const time = o.timestampsSec?.[i] === undefined ? from+i*stagger : o.timestampsSec[i]*ctx.fps;
+      const f = frame-time;
+      if (f < 0) { return; }
+      const u = duration === 1 ? 1 : clamp(f/(duration-1));
+      const p = easing === 'spring' && u<1 ? spring({frame:f,fps:ctx.fps,config:enter.config}) :
+        easing === 'linear' ? u : easeOutCubic(u);
       function at(key, base) {
         var a=enter[key];
         return a===undefined ? base : mix(a[0],a[1],p);
@@ -988,10 +1147,106 @@ const String composeJsPrelude =
     return {width:box.width,height:box.height,fontSize:size,count:box.ranges.length,truncated:!fits(box)};
   }
 
+  const ambientFields = new Set(['base','glows','grain','seed']);
+  const glowFields = new Set(['x','y','falloff','strength','color']);
+  const titleFields = new Set(['cx','cy','fontSize','fontFamily','weight','color','strokeWidth',
+    'slope','splitOffset','sheenProgress','sheenStrength','shadeStrength','shadeColor','opacity']);
+  const slashColors = ['haloColor','coreColor','flashColor','sparkColor'];
+  const slashFields = new Set(['glintX','slope','centerY','strength','cut',...slashColors,
+    'seed','sparkFrame','sparkCount']);
+  const shakeFields = new Set(['frame','intensity','strength','rotation','seed']);
+
+  const flexFields = new Set(['direction','items','gap','align']);
+  const itemFields = new Set(['width','height','flex']);
+  const alignFields = new Set(['width','height','alignment','inset']);
+  const anchors = ['topLeft','topCenter','topRight','centerLeft','center','centerRight',
+    'bottomLeft','bottomCenter','bottomRight'];
+
+  function layoutRect(field, rect) {
+    if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite) ||
+        rect[2] < 0 || rect[3] < 0) {
+      invalid(field, 'expected [x,y,width,height] with non-negative dimensions');
+    }
+  }
+
+  function align(rect, opts = {}) {
+    layoutRect('align.rect', rect);
+    const o = options('align', opts, alignFields);
+    const anchor = anchors.indexOf(o.alignment ?? 'center');
+    if (anchor < 0) { invalid('align.alignment', 'expected a nine-point alignment'); }
+    const inset = number('align.inset', o.inset ?? 0, 0);
+    const w = rect[2] - 2 * inset, h = rect[3] - 2 * inset;
+    if (w < 0 || h < 0) { invalid('align.inset', 'inset exceeds the parent bounds'); }
+    const width = number('align.width', o.width ?? w, 0);
+    const height = number('align.height', o.height ?? h, 0);
+    return [rect[0] + inset + (w-width) * (anchor % 3) / 2,
+            rect[1] + inset + (h-height) * Math.floor(anchor / 3) / 2, width, height];
+  }
+
+  function flex(rect, opts) {
+    layoutRect('flex.rect', rect);
+    const o = options('flex', opts, flexFields);
+    const row = (o.direction ?? 'row') === 'row';
+    if (!row && o.direction !== 'column') { invalid('flex.direction', 'expected row or column'); }
+    const gap = number('flex.gap', o.gap ?? 0, 0);
+    const align = o.align ?? 'start';
+    if (align !== 'start' && align !== 'center' && align !== 'end') {
+      invalid('flex.align', 'expected start, center or end');
+    }
+    const items = o.items;
+    if (!Array.isArray(items)) { invalid('flex.items', 'expected an array'); }
+    const main = row ? 'width' : 'height', cross = row ? 'height' : 'width';
+    const extent = row ? rect[3] : rect[2];
+    let remaining = (row ? rect[2] : rect[3]) - gap * (items.length - 1);
+    let total = 0;
+    for (let i = 0; i < items.length; i++) {
+      const field = 'flex.items[' + i + ']';
+      const item = options(field, items[i], itemFields);
+      if (item[cross] !== undefined) { number(field + '.' + cross, item[cross], 0); }
+      if (item.flex === undefined) {
+        remaining -= number(field + '.' + main, item[main], 0);
+      } else {
+        if (item[main] !== undefined || number(field + '.flex', item.flex) <= 0) {
+          invalid(field + '.flex', 'use a positive weight instead of a fixed ' + main);
+        }
+        total += item.flex;
+      }
+    }
+    let cursor = row ? rect[0] : rect[1];
+    const factor = align === 'center' ? 0.5 : align === 'end' ? 1 : 0;
+    return items.map(item => {
+      const size = item[main] ?? Math.max(0, remaining) * (item.flex / total);
+      const span = item[cross] ?? extent;
+      const offset = (row ? rect[1] : rect[0]) + (extent - span) * factor;
+      const box = row ? [cursor, offset, size, span] : [offset, cursor, span, size];
+      cursor += size + gap;
+      return box;
+    });
+  }
+
   var std = {
+    flex, align,
     animatedText: animatedText,
-    ambientBg: function (ctx, opts) {
-      ctx.drawShader('proceduralBg', { params: opts || {} });
+    ambientBg: function (ctx, opts = {}) {
+      options('ambientBg', opts, ambientFields);
+      if (opts.base !== undefined) { validateColor('ambientBg.base', opts.base); }
+      number('ambientBg.grain', opts.grain ?? 0.004, 0, 1);
+      number('ambientBg.seed', opts.seed ?? 3);
+      if (opts.glows !== undefined) {
+        if (!Array.isArray(opts.glows) || opts.glows.length > 3) {
+          invalid('ambientBg.glows', 'expected up to three lights');
+        }
+        opts.glows.forEach((g, i) => {
+          const field = 'ambientBg.glows[' + i + ']';
+          options(field, g, glowFields);
+          number(field+'.x', g.x);
+          number(field+'.y', g.y);
+          number(field+'.falloff', g.falloff, 0);
+          number(field+'.strength', g.strength, 0);
+          validateColor(field+'.color', g.color);
+        });
+      }
+      ctx.drawShader('proceduralBg', { params: opts });
     },
 
     glow: function (ctx, cx, cy, w, h, opts) {
@@ -1061,39 +1316,37 @@ const String composeJsPrelude =
 
     // Diagonal split metallic sheen title built from Layer 1 clipPath + gradient drawText
     splitTitle: function (ctx, text, opts) {
-      if (!text) return;
-      var o = opts || {};
-      var opacity = o.opacity === undefined ? 1 : clamp(o.opacity, 0, 1);
-      if (opacity <= 0.001) return;
-      var cx = o.cx === undefined ? ctx.width / 2 : o.cx;
-      var cy = o.cy === undefined ? ctx.height / 2 : o.cy;
-      var fontSize = o.fontSize === undefined ? 164 : o.fontSize;
-      var weight = o.weight === undefined ? 800 : o.weight;
-      var slope = o.slope === undefined ? 0.244 : o.slope;
-      var splitOffset = o.splitOffset || 0;
-      var sheenProgress = o.sheenProgress === undefined ? -1 : o.sheenProgress;
-      var sheenStrength = o.sheenStrength || 0;
-      var shadowStrength = o.shadowStrength === undefined ? (o.shadowColor ? 1 : 0) : o.shadowStrength;
-      if (!Number.isFinite(shadowStrength) || shadowStrength < 0 || shadowStrength > 1) {
-        invalid('std.splitTitle.shadowStrength',
-          'expected a number in 0..1, received ' + String(shadowStrength) + '; use shadowColor for a hex color');
+      if (!text) { return; }
+      var o = options('splitTitle', opts ?? {}, titleFields);
+      const opacity = number('splitTitle.opacity',o.opacity ?? 1,0,1);
+      const cx = number('splitTitle.cx',o.cx ?? ctx.width/2);
+      const cy = number('splitTitle.cy',o.cy ?? ctx.height/2);
+      const fontSize = number('splitTitle.fontSize',o.fontSize ?? 164,0.001);
+      const weight = number('splitTitle.weight',o.weight ?? 800,0,1000);
+      const slope = number('splitTitle.slope',o.slope ?? 0.244);
+      const splitOffset = number('splitTitle.splitOffset',o.splitOffset ?? 0);
+      const sheenProgress = number('splitTitle.sheenProgress',o.sheenProgress ?? -1);
+      const sheenStrength = number('splitTitle.sheenStrength',o.sheenStrength ?? 0,0,1);
+      const shadeStrength = number('splitTitle.shadeStrength',o.shadeStrength ?? (o.shadeColor ? 1 : 0),0,1);
+      const strokeWidth = number('splitTitle.strokeWidth',o.strokeWidth ?? 4,0);
+      for (const key of ['color','shadeColor']) {
+        if (o[key] !== undefined && (typeof o[key] !== 'string' || !/^#[0-9a-f]{6}$/i.test(o[key]))) {
+          invalid('splitTitle.'+key, 'expected #RRGGBB');
+        }
       }
-      var strokeWidth = o.strokeWidth === undefined ? 4 : o.strokeWidth;
-      var baseRgb = parseHexRgb(o.color || '#F3F9FF', [243, 249, 255]);
+      if (opacity <= 0.001) { return; }
+      const baseRgb = parseHexRgb(o.color ?? '#F3F9FF');
       var topCol = rgbaStr(baseRgb[0], baseRgb[1], baseRgb[2], 1);
       var botCol = rgbaStr(
-        baseRgb[0] * (1 - 0.22 * shadowStrength),
-        baseRgb[1] * (1 - 0.22 * shadowStrength) + 7 * shadowStrength,
-        baseRgb[2] * (1 - 0.22 * shadowStrength) + 16 * shadowStrength,
+        baseRgb[0] * (1 - 0.22 * shadeStrength),
+        baseRgb[1] * (1 - 0.22 * shadeStrength) + 7 * shadeStrength,
+        baseRgb[2] * (1 - 0.22 * shadeStrength) + 16 * shadeStrength,
         1
       );
-      if (o.shadowColor !== undefined) {
-        if (typeof o.shadowColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(o.shadowColor)) {
-          invalid('std.splitTitle.shadowColor', 'expected #RRGGBB');
-        }
-        var shade = parseHexRgb(o.shadowColor);
-        botCol = rgbaStr(mix(baseRgb[0],shade[0],shadowStrength),
-          mix(baseRgb[1],shade[1],shadowStrength), mix(baseRgb[2],shade[2],shadowStrength), 1);
+      if (o.shadeColor !== undefined) {
+        var shade = parseHexRgb(o.shadeColor);
+        botCol = rgbaStr(mix(baseRgb[0],shade[0],shadeStrength),
+          mix(baseRgb[1],shade[1],shadeStrength), mix(baseRgb[2],shade[2],shadeStrength), 1);
       }
       var metalGrad = {
         type: 'linear',
@@ -1161,17 +1414,24 @@ const String composeJsPrelude =
 
     // Additive GPU glint beam + JS-generated deterministic flying spark particles
     energySlash: function (ctx, opts) {
-      var o = opts || {};
-      var strength = o.strength === undefined ? 1.0 : o.strength;
-      var cut = o.cut === undefined ? 0.0 : o.cut;
-      if (strength <= 0.001 && cut <= 0.001) return;
-      var slope = o.slope === undefined ? 0.244 : o.slope;
-      var centerY = o.centerY === undefined ? 0.492 : o.centerY;
+      const o = options('energySlash', opts ?? {}, slashFields);
+      const strength = number('energySlash.strength',o.strength ?? 1,0,1);
+      const cut = number('energySlash.cut',o.cut ?? 0,0,1);
+      const slope = number('energySlash.slope',o.slope ?? 0.244);
+      const centerY = number('energySlash.centerY',o.centerY ?? 0.492);
+      const glintX = number('energySlash.glintX',o.glintX ?? 0.5);
+      const sparkFrame = number('energySlash.sparkFrame',o.sparkFrame ?? -1);
+      const sparkCount = integer('energySlash.sparkCount',o.sparkCount ?? 140,0,300);
+      const seed = integer('energySlash.seed',o.seed ?? 197,0,4294967295);
+      for (const key of slashColors) {
+        if (o[key] !== undefined) { validateColor('energySlash.'+key,o[key]); }
+      }
+      if (strength <= 0.001 && cut <= 0.001) { return; }
 
       ctx.drawShader('beamGlint', {
         blendMode: 'plus',
         params: {
-          glintX: o.glintX === undefined ? 0.5 : o.glintX,
+          glintX: glintX,
           slope: slope,
           centerY: centerY,
           strength: strength,
@@ -1182,10 +1442,8 @@ const String composeJsPrelude =
         },
       });
 
-      var sparkTime = o.sparkTime === undefined ? -1 : o.sparkTime;
-      var sparkCount = Math.min(300, Math.max(0, Math.round(o.sparkCount === undefined ? 140 : o.sparkCount)));
-      if (sparkTime > 0 && sparkCount > 0) {
-        var rand = rng(o.seed === undefined ? 197 : o.seed);
+      if (sparkFrame > 0 && sparkCount > 0) {
+        var rand = rng(seed);
         var sx = ctx.width / 540.0;
         var sy = ctx.height / 960.0;
         var cyRef = centerY * 960.0;
@@ -1195,12 +1453,12 @@ const String composeJsPrelude =
         var used = 0;
         for (var j = 0; j < sparkCount; j++) {
           var x = rand.range(0, 540);
-          var y = cyRef - (x - 270) * slope;
+          var y = cyRef - (x - 270) * slope * sx / sy;
           var dx = rand.range(0, 5);
           var dy = rand.normal() * 4;
           var jitter = rand.range(-1, 2);
           var bright = rand.range(80 / 255, 1.0);
-          var age = sparkTime - x * 0.021 - jitter;
+          var age = sparkFrame - x * 0.021 - jitter;
           if (age > 0 && age < 20) {
             x += age * dx;
             y += age * dy;
@@ -1260,25 +1518,24 @@ const String composeJsPrelude =
       }
     },
 
-    cameraShake: function (ctx, frame, opts, fn) {
-      var o = opts || {};
-      var intensity = o.intensity === undefined ? 12 : o.intensity;
-      var decay = o.decay === undefined ? 1 : clamp(o.decay, 0, 1);
-      var rot = o.rotation === undefined ? 0.012 : o.rotation;
-      var r = rng((o.seed || 77) + Math.floor(frame) * 31);
-      var dx = (r.next() * 2 - 1) * intensity * decay;
-      var dy = (r.next() * 2 - 1) * intensity * decay;
-      var ang = (r.next() * 2 - 1) * rot * decay;
+    cameraShake: function (ctx, opts, draw) {
+      const o = options('cameraShake', opts, shakeFields);
+      callback('cameraShake.draw', draw);
+      const frame = number('cameraShake.frame', o.frame ?? ctx.frame);
+      const intensity = number('cameraShake.intensity', o.intensity ?? 12, 0);
+      const strength = number('cameraShake.strength', o.strength ?? 1, 0, 1);
+      const rotation = number('cameraShake.rotation', o.rotation ?? 0.012, 0);
+      const seed = integer('cameraShake.seed', o.seed ?? 77, 0, 4294967295);
+      const random = rng(seed + Math.floor(frame) * 31);
+      const offset = () => (random.next() * 2 - 1) * strength;
+      const dx = offset() * intensity, dy = offset() * intensity;
+      const angle = offset() * rotation;
       ctx.save();
-      ctx.translate(dx, dy);
-      if (Math.abs(ang) > 1e-5) {
-        ctx.rotate(ang, ctx.width / 2, ctx.height / 2);
-      }
       try {
-        fn();
-      } finally {
-        ctx.restore();
-      }
+        ctx.translate(dx, dy);
+        if (angle) { ctx.rotate(angle, ctx.width / 2, ctx.height / 2); }
+        draw(ctx);
+      } finally { ctx.restore(); }
     },
 
     progressRing: function (ctx, cx, cy, radius, progress, opts) {
@@ -1320,7 +1577,9 @@ const String composeJsPrelude =
 
     cardFlip3D: function (ctx, cx, cy, progress, renderFront, renderBack, opts) {
       var o = opts || {};
-      var u = clamp(progress || 0, 0, 1);
+      callback('cardFlip3D.front', renderFront);
+      callback('cardFlip3D.back', renderBack);
+      var u = clamp(number('cardFlip3D.progress', progress));
       var angle = u * Math.PI;
       var showBack = u >= 0.5;
       var persp = o.perspective === undefined ? 1200 : o.perspective;
@@ -1333,11 +1592,7 @@ const String composeJsPrelude =
       ctx.save();
       ctx.transform(m);
       try {
-        if (showBack) {
-          if (typeof renderBack === 'function') renderBack();
-        } else {
-          if (typeof renderFront === 'function') renderFront();
-        }
+        (showBack ? renderBack : renderFront)(ctx, u);
       } finally {
         ctx.restore();
       }

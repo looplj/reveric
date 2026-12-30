@@ -1,16 +1,22 @@
-// 职责: 验证合成动画、图形、粒子、相机和转场在跳帧、逆序和临界时间的行为。
+// 职责: 验证合成布局、纹理、动画、粒子、相机和转场在跳帧、逆序和临界时间的行为。
 // 关联文件:
 //   lib/shared/services/compose/motion.dart
+//   lib/shared/services/compose/prelude.dart
+//   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/compose/js_runtime.dart
 //   lib/shared/services/compose/spec.dart
 
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/services/compose/canvas_renderer.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
+import 'package:reveric/shared/services/compose/frame_decoder.dart';
 import 'package:reveric/shared/services/compose/js_runtime.dart';
 import 'package:reveric/shared/services/compose/spec.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 
 import '../../../helpers/fjs_library.dart';
 
@@ -29,6 +35,205 @@ void main() {
     addTearDown(session.close);
     return session;
   }
+
+  test(
+    'flex allocates remaining space and align anchors nested rectangles',
+    () async {
+      final session = await open(
+        r"""
+      const row=std.flex([80,1200,920,160],{gap:24,align:'center',
+        items:[{width:120,height:120},{flex:1},{width:160,height:56}]});
+      const column=std.flex(row[1],{direction:'column',gap:10,align:'end',
+        items:[{flex:1,width:200},{flex:2}]});
+      const badge=std.align(column[1],{alignment:'topRight',inset:12,width:160,height:56});
+      const overflow=std.flex([0,0,10,20],{items:[{width:15},{flex:1}]});
+    """,
+        r"""
+      for (const r of [...row,...column,badge,...overflow]) { ctx.fillRect(r,'#fff'); }
+    """,
+      );
+      final plan = (await session.evaluateFrames([0])).single;
+      expect(plan.ops.map((op) => op['rect']), [
+        [80, 1220, 120, 120],
+        [224, 1200, 592, 160],
+        [840, 1252, 160, 56],
+        [616, 1200, 200, 50],
+        [224, 1260, 592, 100],
+        [644, 1272, 160, 56],
+        [0, 0, 15, 20],
+        [15, 0, 0, 20],
+      ]);
+    },
+  );
+
+  test(
+    'invalid layout and field parameters are located before rendering',
+    () async {
+      final session = await open('const r=[0,0,100,60];', r"""
+      const cases=[
+        ()=>std.flex(r,{items:[{width:10,flex:2}]}),
+        ()=>std.flex(r,{direction:'column',items:[{width:10}]}),
+        ()=>std.flex(r,{items:[{flex:0}]}),
+        ()=>std.align(r,{inset:31}),
+        ()=>std.align(r,{alignment:'up'}),
+        ()=>ctx.drawShader('fbm',{params:{scale:0}}),
+        ()=>ctx.drawShader('noise',{params:{colors:['#000','red']}}),
+        ()=>ctx.drawShader('voronoi',{params:{seed:2.5}}),
+        ()=>ctx.saveLayer({effects:[{type:'flowDisplacement',strength:-1}]}),
+        ()=>ctx.drawImage('x',{effects:[{type:'flowDisplacement',typo:true}]}),
+        ()=>ctx.drawVideo('x',0,{effects:[{type:'flowDisplacement',time:NaN}]})
+      ];
+      cases[f]();
+    """);
+      for (final (i, field) in [
+        'flex.items[0].flex',
+        'flex.items[0].height',
+        'flex.items[0].flex',
+        'align.inset',
+        'align.alignment',
+        'params.scale',
+        'params.colors[1]',
+        'params.seed',
+        'effects[0].strength',
+        'effects[0].typo',
+        'effects[0].time',
+      ].indexed) {
+        await expectLater(
+          session.evaluateFrames([i]),
+          throwsA(
+            isA<ComposeException>()
+                .having((e) => e.details?['frame'], 'frame', i)
+                .having((e) => e.details?['field'], 'field', field),
+          ),
+        );
+      }
+    },
+  );
+
+  test(
+    'shader spec draws three inset panels and a seekable warped line',
+    () async {
+      final spec = composeSpec('shaders')['spec'] as String;
+      final session = await ComposeJsSession.open(
+        spec.split('```js').last.split('```').first,
+      );
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([24, 0, 24]);
+      expect(plans.first.ops, plans.last.ops);
+      final panels = plans.first.ops.where((op) => op['op'] == 'drawShader');
+      expect(panels.map((op) => op['shader']), ['noise', 'fbm', 'voronoi']);
+      expect(panels.map((op) => op['rect']), [
+        [6, 6, 144, 228],
+        [168, 6, 144, 228],
+        [330, 6, 144, 228],
+      ]);
+      final layer = plans.first.ops.singleWhere(
+        (op) => op['op'] == 'saveLayer',
+      );
+      expect(layer['effects'], [
+        {'type': 'flowDisplacement', 'time': 1, 'strength': .035},
+      ]);
+    },
+  );
+
+  Future<List<Uint8List>> render(
+    List<ComposeFramePlan> plans, {
+    double scale = 1,
+  }) async {
+    final decoder = ComposeFrameDecoder(
+      runner: FfmpegRunner(),
+      sources: const {},
+      tempDir: Directory.systemTemp,
+    );
+    addTearDown(decoder.dispose);
+    final renderer = ComposeCanvasRenderer(enableGpu: false);
+    addTearDown(renderer.releaseTextures);
+    return [
+      for (final plan in plans)
+        await renderer.renderFrame(
+          plan,
+          width: 320,
+          height: 240,
+          decoder: decoder,
+          scale: scale,
+        ),
+    ];
+  }
+
+  test(
+    'noise fields are local, seekable and respect premultiplied alpha',
+    () async {
+      final session = await open('', r"""
+      const name=['noise','fbm','voronoi'][f%3];
+      const params={seed:f>=9 ? 8 : 7,time:f>=3 && f<6 ? 1 : 0,scale:4};
+      ctx.drawShader(name,{rect:[0,0,128,128],params});
+      ctx.layer({position:[144,0]},c=>c.drawShader(name,{rect:[0,0,128,128],params}));
+      ctx.drawShader(name,{rect:[16,160,64,64],opacity:.5,
+        params:{colors:['#80ff0000','#80ff0000']}});
+    """);
+      final plans = await session.evaluateFrames([
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        9,
+        10,
+        11,
+        0,
+      ]);
+      for (final scale in [1.0, .5]) {
+        final samples = <List<int>>[];
+        for (final pixels in await render(plans, scale: scale)) {
+          int red(int x, int y) =>
+              pixels[4 *
+                  ((y * scale).floor() * (320 * scale).floor() +
+                      (x * scale).floor())];
+          expect(red(32, 180), closeTo(64, 1));
+          expect(red(8, 180), 0);
+          final field = <int>[];
+          for (var y = 4; y < 128; y += 12) {
+            for (var x = 4; x < 128; x += 12) {
+              expect(red(x + 144, y), closeTo(red(x, y), 1));
+              field.add(red(x, y));
+            }
+          }
+          expect(field.toSet().length, greaterThan(20));
+          samples.add(field);
+        }
+        expect(samples.last, samples.first);
+        expect(samples.take(9).map((s) => s.join(',')).toSet(), hasLength(9));
+      }
+    },
+  );
+
+  test(
+    'flow displacement warps a layer, preserves zero and repeats on seek',
+    () async {
+      final session = await open('', r"""
+      const effects=f===0 ? [] : [{type:'flowDisplacement',time:t,strength:f===1 ? 0 : .1}];
+      ctx.layer({effects},c=>c.fillRect([0,115,320,10],'#fff'));
+    """);
+      final plans = await session.evaluateFrames([0, 1, 2, 24, 2]);
+      final images = await render(plans);
+      expect(images[0], images[1]);
+      expect(images[2], images.last);
+      expect(images[2], isNot(images[3]));
+      var outside = 0;
+      for (var y = 90; y < 150; y++) {
+        if (y >= 115 && y < 125) {
+          continue;
+        }
+        for (var x = 0; x < 320; x++) {
+          if (images[2][4 * (y * 320 + x)] > 128) {
+            outside++;
+          }
+        }
+      }
+      expect(outside, greaterThan(300));
+    },
+  );
 
   test(
     'tracks use outgoing easing, clamped ends and alternating cycles',
@@ -120,7 +325,7 @@ void main() {
     'particle birth, ballistic displacement, color and death are seekable',
     () async {
       final session = await open(r"""
-      const emit=std.emitter({burst:2,startSec:1,life:2,origin:[1,2],speed:10,angle:0,spread:0,
+      const emit=std.emitter({burst:2,startSec:1,lifeSec:2,origin:[1,2],speed:10,angle:0,spread:0,
         acceleration:[0,20],size:[6,2],color:'#f00',endColor:'#00f'});
     """, 'emit(ctx);');
       final plans = await session.evaluateFrames([48, 23, 24, 72, 48]);
@@ -138,7 +343,7 @@ void main() {
     'continuous emitter uses birth origin and exact drag on both ends of trails',
     () async {
       final session = await open(r"""
-      const emit=std.emitter({kind:'line',rate:2,durationSec:1,life:2,origin:t=>[100*t,0],
+      const emit=std.emitter({kind:'line',rate:2,durationSec:1,lifeSec:2,origin:t=>[100*t,0],
         angle:0,spread:0,speed:10,drag:2,trailSec:.25});
     """, 'emit(ctx);');
       final plans = await session.evaluateFrames([24, 60]);
@@ -155,7 +360,7 @@ void main() {
     'dense emitter preserves seeded identities across arbitrary seeks',
     () async {
       final session = await open(r"""
-      const emit=std.emitter({kind:'rect',seed:117,rate:2048,life:[.3,1],area:[320,50]});
+      const emit=std.emitter({kind:'rect',seed:117,rate:2048,lifeSec:{min:.3,max:1},area:[320,50]});
     """, 'emit(ctx);');
       final late = (await session.evaluateFrames([192])).single;
       final plans = await session.evaluateFrames([0, 12, 192, 191]);
@@ -169,14 +374,14 @@ void main() {
     'projection, clipping, stable depth order and billboard orientation',
     () async {
       final session = await open('', r"""
-      const cam=std.camera3D(ctx,{fov:90,position:[160,120,120],near:5,far:300});
+      const cam=std.camera3D(ctx,{fovDeg:90,position:[160,120,120],near:5,far:300});
       const q=cam.project([170,130,60]);
       ctx.fillRect([q.x,q.y,q.scale,q.depth],'#fff');
       if(cam.project([160,120,117])!==null || cam.project([160,120,-200])!==null){throw Error('clip');}
       cam.draw([60,0,0,130,-200].map((z,i)=>({
         position:[160,120,z],size:[20,20],draw:c=>c.drawText('plane'+i)
       })));
-      const orbit=std.camera3D(ctx,{orbit:[Math.PI/2,0,120],fov:90});
+      const orbit=std.camera3D(ctx,{orbit:[Math.PI/2,0,120],fovDeg:90});
       const center=orbit.project([160,120,0]);
       ctx.fillRect([center.x,center.y,1,1],'#fff');
       orbit.draw([{size:[20,20],billboard:true,draw:c=>c.fillRect([0,0,20,20],'#fff')}]);
@@ -228,7 +433,7 @@ void main() {
     () async {
       final session = await open(
         r"""
-      const emit=std.emitter({startSec:.1,rate:10,life:.2,durationSec:.3});
+      const emit=std.emitter({startSec:.1,rate:10,lifeSec:.2,durationSec:.3});
     """,
         r"""
       const count=emit(ctx,[.3,.4,.5][f]);
@@ -258,6 +463,26 @@ void main() {
   );
 
   test(
+    'the documented sequence example executes at its scene boundaries',
+    () async {
+      final doc = composeSpec('examples')['spec'] as String;
+      final script = doc.split('```js').last.split('```').first;
+      final session = await ComposeJsSession.open(script);
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([95, 96, 113, 143]);
+      expect(plans.first.ops.map((op) => op['op']), ['drawVideo']);
+      for (final plan in plans.skip(1)) {
+        expect(plan.ops.map((op) => op['op']), contains('drawText'));
+      }
+      expect(plans[2].ops.map((op) => op['op']), contains('drawShader'));
+      expect(
+        (await session.evaluateAudio()).events.single['kind'],
+        'subImpact',
+      );
+    },
+  );
+
+  test(
     'transition example eases the composite and syncs one audio hit',
     () async {
       final spec = composeSpec('stdlib')['spec'] as String;
@@ -266,7 +491,10 @@ void main() {
       addTearDown(session.close);
       final plans = await session.evaluateFrames([12, 0, 24, 6, 12]);
       expect(plans.first.ops, plans.last.ops);
-      expect(plans[3].ops.first['progress'], closeTo(1 / 64, 1e-8));
+      expect(
+        plans[3].ops.where((op) => op['op'] == 'saveLayer').last['opacity'],
+        closeTo(1 / 64, 1e-8),
+      );
       for (final (index, color) in [(1, '#151b29'), (2, '#fa6')]) {
         final ops = plans[index].ops;
         expect(ops.singleWhere((op) => op['op'] == 'clear')['color'], color);
@@ -295,38 +523,205 @@ void main() {
     },
   );
 
-  test(
-    'legacy presets support composite effects and preserve the true endpoints',
-    () async {
-      final session = await open('', r"""
+  test('wipe uses eased progress and preserves the true endpoints', () async {
+    final session = await open('', r"""
       std.transition(ctx,{type:'wipe',direction:'up',progress:f/10,
         easing:u=>u===0 || u===1 ? .5 : u*u, effects:{shake:.4,flash:.5},
         from:c=>c.clear('#f00'),to:c=>c.clear('#00f')});
     """);
-      final plans = await session.evaluateFrames([0, 5, 10]);
-      expect(plans.map((p) => p.ops.first['progress']), [0, .25, 1]);
-      final mid = plans[1].ops;
-      expect(mid.any((op) => op['op'] == 'translate'), isTrue);
-      expect(
-        mid.where((o) => o['op'] == 'clipRect').map((o) => o['rect']),
-        contains(equals([0, 180, 320, 60])),
+    final plans = await session.evaluateFrames([0, 5, 10]);
+    expect(
+      plans.first.ops.singleWhere((o) => o['op'] == 'clear')['color'],
+      '#f00',
+    );
+    expect(
+      plans.last.ops.singleWhere((o) => o['op'] == 'clear')['color'],
+      '#00f',
+    );
+    final mid = plans[1].ops;
+    expect(mid.any((op) => op['op'] == 'translate'), isTrue);
+    expect(
+      mid.where((o) => o['op'] == 'clipRect').map((o) => o['rect']),
+      contains(equals([0, 180, 320, 60])),
+    );
+    expect(mid.any((op) => op['color'] == '#fff'), isTrue);
+  });
+
+  test(
+    'nested sequences, copies and text use local time and restore the parent',
+    () async {
+      final session = await open(
+        r"""
+      const emit=std.emitter({burst:1,lifeSec:1,size:4,alpha:.5,speed:0});
+    """,
+        r"""
+      ctx.sequence(96,48,(scene,lf,lt,p)=>{
+        if(scene.frame!==lf || scene.t!==lt || scene.absoluteFrame!==f ||
+            scene.absoluteT!==t || p!==lf/47){throw Error('scene clock');}
+        std.animatedText(scene,'AB',{stagger:2,durationInFrames:1,keywords:['A'],highlightColor:'#fff'});
+        scene.sequence(2,3,(c,n,seconds,progress)=>{
+          c.fillRect([c.frame,c.t,progress,c.absoluteFrame],'#fed');
+          std.repeat(c,{count:2,stagger:1},(copy,i,age,time)=>{
+            copy.fillRect([i,copy.keyframes(x=>x,{unit:'frames'}),age,time],'#abc');
+            emit(copy);
+          });
+        });
+        scene.fillRect([scene.frame,scene.t,1,1],'#def');
+      });
+      ctx.fillRect([ctx.frame,ctx.t,1,1],'#aaa');
+    """,
       );
-      expect(mid.any((op) => op['color'] == '#fff'), isTrue);
+      final plans = await session.evaluateFrames([99, 96, 95, 99]);
+      expect(plans.first.ops, plans.last.ops);
+      expect(plans[2].ops.single['rect'], [95, 95 / 24, 1, 1]);
+      final text = plans[1].ops.singleWhere((o) => o['op'] == 'drawText');
+      expect(text['opacity'], 1);
+      expect(text, isNot(contains('highlightColor')));
+      final ops = plans.first.ops;
+      expect(ops.where((o) => o['op'] == 'drawText'), hasLength(2));
+      expect(ops.where((o) => o['op'] == 'drawRect').map((o) => o['rect']), [
+        [1, 1 / 24, .5, 99],
+        [0, 1, 1, 1 / 24],
+        [1, 0, 0, 0],
+        [3, 3 / 24, 1, 1],
+        [99, 99 / 24, 1, 1],
+      ]);
+      for (final op in ops.where((o) => o['op'] == 'drawParticles')) {
+        expect(op['items'][2], 4);
+        expect(op['items'][6], .5);
+      }
     },
   );
+
+  test(
+    'camera and mask callbacks receive the scoped drawing context first',
+    () async {
+      final session = await open('', r"""
+      ctx.timeline([{from:10,durationInFrames:3,draw:(c,frame,t,p)=>{
+        std.cameraShake(c,{strength:0},s=>s.fillRect([s.frame,0,1,1],'#fff'));
+        std.cardFlip3D(c,100,100,p,a=>a.clear('#abc'),b=>b.clear('#def'));
+        std.transition(c,{type:'mask',progress:p,from:a=>a.clear('#111'),to:b=>b.clear('#222'),
+          params:{mask:(m,u)=>'M0 0L'+m.width*u+' 0L0 80Z'}});
+      }}]);
+    """);
+      final frames = await session.evaluateFrames([10, 11, 12]);
+      expect(
+        frames.first.ops
+            .where((o) => o['op'] == 'clear')
+            .map((o) => o['color']),
+        ['#abc', '#111'],
+      );
+      expect(
+        frames.last.ops.where((o) => o['op'] == 'clear').map((o) => o['color']),
+        ['#def', '#222'],
+      );
+      expect(frames[1].ops.singleWhere((o) => o['op'] == 'drawRect')['rect'], [
+        1,
+        0,
+        1,
+        1,
+      ]);
+      expect(
+        frames[1].ops.singleWhere((o) => o['op'] == 'clipPath')['path'],
+        'M0 0L160 0L0 80Z',
+      );
+    },
+  );
+
+  test(
+    'whipPan applies one blur and explicit zero disables preset defaults',
+    () async {
+      final session = await open('', r"""
+      const options=[{type:'whipPan'}, {type:'whipPan',effects:{motionBlur:.5}},
+        {type:'whipPan',effects:{motionBlur:0}}, {type:'defocus',params:{blur:0}}];
+      std.transition(ctx,{...options[f],progress:.5,from:a=>a.clear('#abc'),to:b=>b.clear('#def')});
+    """);
+      final frames = await session.evaluateFrames([0, 1, 2, 3]);
+      for (final (i, expected) in [.8, .5].indexed) {
+        final effect = frames[i].ops
+            .singleWhere((o) => o['effects'] != null)['effects']
+            .single;
+        expect(effect['type'], 'directionalBlur');
+        expect(effect['amount'], closeTo(.22 * expected, 1e-8));
+      }
+      expect(frames[2].ops.any((o) => o['effects'] != null), isFalse);
+      expect(
+        frames[3].ops
+            .where((o) => o['op'] == 'saveLayer')
+            .map((o) => o['blur']),
+        [0, 0],
+      );
+    },
+  );
+
+  test('errors identify the exact script option before any drawing', () async {
+    final session = await open('', r"""
+      const draw=()=>{};
+      const transition=opts=>std.transition(ctx,{progress:0,from:draw,to:draw,...opts});
+      const cases=[
+        ()=>std.animatedText(ctx,'Hi',{enter:{y:36}}),
+        ()=>std.animatedText(ctx,'Hi',{durationInFrames:0}),
+        ()=>std.animatedText(ctx,'Hi',{timestampsSec:[0,NaN]}),
+        ()=>transition({type:'push',motionBlur:.5}),
+        ()=>transition({type:'push',params:{zoom:2}}),
+        ()=>transition({type:'lightLeak',params:{color:'bad'}}),
+        ()=>transition({type:'matchZoom',params:{toFocus:[0,NaN]}}),
+        ()=>std.camera3D(ctx).draw([{draw},{draw,size:[0,2]}]),
+        ()=>std.emitter({speed:{min:5,max:1}}),
+        ()=>std.emitter({alpha:[1,2]}),
+        ()=>std.ambientBg(ctx,{glows:[{x:.2,y:.3,falloff:-1}]}),
+        ()=>std.ambientBg(ctx,{glows:[{x:.2,y:.3,falloff:1,strength:1,color:'#1234'}]}),
+        ()=>std.energySlash(ctx,{strength:0,coreColor:'#11223344x'}),
+        ()=>std.shape('ellipse',{radius:95,ry:95,samples:96}),
+        ()=>std.drawShape(ctx,[[0,0],[10,NaN]]),
+        ()=>std.cameraShake(ctx,{decay:.5},draw),
+        ()=>ctx.drawRect([0,0,1,1],{gradient:{colors:['#fff','#000','#111'],stops:[0,1]}}),
+        ()=>ctx.drawText('x',{strokeGradient:{colors:['#fff','#000'],stops:[1,.5]}}),
+      ];cases[f]();
+    """);
+    for (final (i, field) in [
+      'animatedText.enter.y',
+      'animatedText.durationInFrames',
+      'animatedText.timestampsSec[1]',
+      'transition.motionBlur',
+      'transition.params.zoom',
+      'transition.params.color',
+      'transition.params.toFocus',
+      'camera3D.planes[1].size',
+      'emitter.speed.max',
+      'emitter.alpha[1]',
+      'ambientBg.glows[0].falloff',
+      'ambientBg.glows[0].color',
+      'energySlash.coreColor',
+      'shape.samples',
+      'drawShape.points',
+      'cameraShake.decay',
+      'gradient.stops',
+      'strokeGradient.stops[1]',
+    ].indexed) {
+      await expectLater(
+        session.evaluateFrames([i]),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.details?['frame'], 'frame', i)
+              .having((e) => e.details?['field'], 'field', field),
+        ),
+      );
+    }
+  });
 
   test(
     'invalid transition options identify the field even on boundary frames',
     () async {
       final session = await open('', r"""
-      const cases=[{type:'unknown'}, {type:'dipColor',color:'bad'}, {focus:[10]},
+      const cases=[{type:'unknown'}, {type:'dipColor',params:{color:'bad'}}, {focus:[10]},
         {easing:'cubic'}, {effects:[]}, {effects:{shake:-1}}, {effects:{unknown:1}},
         {effects:{flash:Infinity}}, {easing:()=>NaN}];
       std.transition(ctx,{from:()=>{},to:()=>{},progress:f === 8 ? .5 : 0,...cases[f]});
     """);
       for (final (i, field) in [
         'type',
-        'color',
+        'params.color',
         'focus',
         'easing',
         'effects',
@@ -352,7 +747,7 @@ void main() {
   test('invalid animation input reports frame and offending field', () async {
     final session = await open('', r"""
       if(f===0){std.motion({x:[[0,0],[0,1]]},{durationInFrames:2});}
-      if(f===1){std.emitter({rate:5000,life:1});}
+      if(f===1){std.emitter({rate:5000,lifeSec:1});}
       if(f===2){std.camera3D(ctx,{position:[160,120,0]});}
       if(f===3){std.motionPath([[1,1],[1,1]]);}
     """);

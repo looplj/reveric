@@ -21,7 +21,8 @@ void main() {
   float cy = uCenterY * 960.0;
   float glint = uGlintX * 540.0;
 
-  float d = p.y - cy + uSlope * (p.x - cx);
+  // Convert the canvas slope into the reference space used by the beam.
+  float d = p.y - cy + uSlope * (p.x - cx) * (uSize.x / uSize.y) * (960.0 / 540.0);
   float dx = p.x - glint;
   float g = exp(-((dx * dx) + (d * 1.35) * (d * 1.35)) / 2000.0) * uStrength;
   float trail = clamp((glint - p.x + 12.0) / 35.0, 0.0, 1.0);

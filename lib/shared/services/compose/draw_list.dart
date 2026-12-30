@@ -172,6 +172,10 @@ class ComposeFramePlan {
   /// 计划生成后，调用方须将指令及其数值缓冲区视为只读。
   final List<Map<String, dynamic>> ops;
 
+  /// 仅比较绘制内容。帧号用于计算画面持续时间，不参与判重。
+  bool hasSameDrawingAs(ComposeFramePlan other) =>
+      _sameDrawValue(ops, other.ops);
+
   factory ComposeFramePlan.fromJson(int frame, Object? raw) {
     if (raw is! List) {
       throw ComposeException(
@@ -240,8 +244,48 @@ class ComposeFramePlan {
   }
 }
 
+// 绘制指令只有 JSON 值和数值缓冲区。按键直接查找，避免为 Map 的每个值
+// 计算深哈希，尤其是首个坐标就已变化的粒子和顶点数组。
+bool _sameDrawValue(Object? a, Object? b) {
+  if (identical(a, b)) {
+    return true;
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (final key in a.keys) {
+      final value = a[key];
+      if ((value == null && !b.containsKey(key)) ||
+          !_sameDrawValue(value, b[key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) {
+      return false;
+    }
+    if (a is List<num> && b is List<num>) {
+      for (var i = 0; i < a.length; i++) {
+        if (a[i] != b[i]) {
+          return false;
+        }
+      }
+      return true;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (!_sameDrawValue(a[i], b[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return a == b;
+}
+
 const _knownDrawOps = <String>{
-  'transition',
   'clear',
   'save',
   'restore',
@@ -457,6 +501,35 @@ void _validateDrawing(Map<String, dynamic> op, int frame, int index) {
       'invalid color or non-finite number',
     );
   }
+  for (final field in const ['gradient', 'strokeGradient']) {
+    final gradient = op[field];
+    if (gradient == null) {
+      continue;
+    }
+    if (gradient is! Map) {
+      fail(field, 'expected a gradient object');
+    }
+    final colors = gradient['colors'];
+    if (colors is! List || colors.length < 2) {
+      fail('$field.colors', 'expected at least two colors');
+    }
+    final stops = gradient['stops'];
+    if (stops == null) {
+      continue;
+    }
+    if (stops is! List || stops.length != colors.length) {
+      fail('$field.stops', 'expected one stop per color');
+    }
+    num previous = 0;
+    for (var i = 0; i < stops.length; i++) {
+      final stop = stops[i];
+      if (stop is! num || stop < previous || stop > 1) {
+        fail('$field.stops[$i]', 'expected nondecreasing values in 0..1');
+      }
+      previous = stop;
+    }
+  }
+
   List numbers(String key) {
     final values = op[key];
     if (values is! List ||
@@ -474,11 +547,6 @@ void _validateDrawing(Map<String, dynamic> op, int frame, int index) {
   }
 
   switch (kind) {
-    case 'transition':
-      final progress = op['progress'];
-      if (progress is! num || progress < 0 || progress > 1) {
-        fail('progress', 'expected a number in 0..1');
-      }
     case 'drawParticles':
       final shape = op['kind'] ?? 'circle';
       if (shape != 'circle' && shape != 'line' && shape != 'rect') {

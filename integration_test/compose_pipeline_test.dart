@@ -12,6 +12,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/models/production/media.dart';
+import 'package:reveric/shared/services/ai/files/command_paths.dart';
+import 'package:reveric/shared/services/ai/files/session_files.dart';
+import 'package:reveric/shared/services/ai/media/video.dart';
 import 'package:reveric/shared/services/compose/audio_mixer.dart';
 import 'package:reveric/shared/services/compose/canvas_renderer.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
@@ -97,8 +100,8 @@ void main() {
               await ComposeRenderOrchestrator(
                 runner: runner,
                 renderer: canvas,
-              ).inspect(
-                r"""
+              ).renderFrames(
+                source: r"""
             compose({config:{width:320,height:240,fps:24,durationFrames:24,
               sources:{song:{path:'preview.mp4'}}}, renderFrame(c,f){
                 c.staticLayer('base',()=>c.clear('#336699'));
@@ -111,11 +114,28 @@ void main() {
               }});
           """,
                 resolveSources: (_) async => {'song': result.file},
-                frames: [0, 12, 23],
+                frameNumbers: [0, 12, 23],
               );
-          expect(check['transition_frames'], [0, 12, 23]);
-          expect(check['black_frames'], 0);
+          expect(check.cells.map((cell) => cell['frame']), [0, 12, 23]);
+          expect(check.jpeg, isNotEmpty);
           expect(canvas.staticLayerHits, 2);
+          final files = SessionFiles(root: dir.path, novelId: 'compose-check');
+          final snapshot = await files.copy('preview', result.file);
+          final preview = await CommandPaths(
+            files,
+          ).resolve(files.reference(snapshot));
+          final overview = await readVideoInterval(
+            runner,
+            files,
+            'preview',
+            preview,
+            'visualize',
+            {'start_ms': 0, 'end_ms': 1000},
+            MediaCancellation(),
+          );
+          expect(overview['scanned_frames'], 8);
+          expect(overview['cells'], isNotEmpty);
+          expect(overview['file_path'], endsWith('.jpg'));
           final pixels = File('${dir.path}/pixels.rgb');
           final samples = File('${dir.path}/audio.f32');
           await runner.execute(

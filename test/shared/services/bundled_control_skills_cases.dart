@@ -970,6 +970,20 @@ void main() {
         expect(bundledControlRunCommandToCallName[group], skill.callName);
         expect(content, contains('$group inspect'));
       }
+      final compose = skill.references
+          .singleWhere((ref) => ref.path == 'references/compose.md')
+          .content;
+      expect(bundledControlRunCommandToCallName['compose'], skill.callName);
+      for (final action in [
+        'compose preview',
+        'videos visualize',
+        'videos watch',
+        'audios inspect',
+      ]) {
+        expect(compose, contains(action));
+      }
+      expect(compose, isNot(contains('compose inspect')));
+      expect(compose, isNot(contains('compose visualize')));
       final examples = RegExp(r'```json\n([\s\S]*?)\n```').allMatches(content);
       final actions = <String>{};
       for (final example in examples) {
