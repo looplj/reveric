@@ -223,12 +223,17 @@ extension _ComposeCommands on _AiToolManagerBase {
         final frames = options.containsKey('frames')
             ? _composeFramesOption(options['frames'])
             : null;
-        final validation = await ComposeRenderOrchestrator().validate(
-          source,
-          frames: frames,
-          allFrames: options['all_frames'] == true,
-          resolveSources: resolveSources,
-        );
+        final validation =
+            await ComposeRenderOrchestrator(
+              assetBindings: record == null
+                  ? const {}
+                  : ComposeLibrary.assetBindings(record),
+            ).validate(
+              source,
+              frames: frames,
+              allFrames: options['all_frames'] == true,
+              resolveSources: resolveSources,
+            );
         return {
           'ok': true,
           if (record != null) ...{
@@ -259,17 +264,20 @@ extension _ComposeCommands on _AiToolManagerBase {
         final name = edited?.name ?? _productionCommandText(options, 'name');
         final source =
             edited?.source ?? _productionCommandText(options, 'source');
-        final validation = await ComposeRenderOrchestrator().validate(
-          source,
-          resolveSources: resolveSources,
-        );
+        final bindings = edited?.assetBindings ?? const <String, String>{};
+        final validation = await ComposeRenderOrchestrator(
+          assetBindings: bindings,
+        ).validate(source, resolveSources: resolveSources);
         final saved = await library.publish(
           composeId: composeId,
           expectedRevision: expectedRevision,
           name: name,
           source: source,
           config: validation.config,
-          diagnostics: validation.diagnostics,
+          diagnostics: {
+            ...validation.diagnostics,
+            if (bindings.isNotEmpty) 'asset_bindings': bindings,
+          },
         );
         return {'ok': true, ...saved};
       }
@@ -295,12 +303,15 @@ extension _ComposeCommands on _AiToolManagerBase {
         final scale = options.containsKey('scale')
             ? _composeScaleOption(options['scale'])
             : 1.0;
-        final sheet = await ComposeRenderOrchestrator().renderFrames(
-          source: source,
-          frameNumbers: frameNumbers,
-          resolveSources: resolveSources,
-          scale: scale,
-        );
+        final sheet =
+            await ComposeRenderOrchestrator(
+              assetBindings: ComposeLibrary.assetBindings(record),
+            ).renderFrames(
+              source: source,
+              frameNumbers: frameNumbers,
+              resolveSources: resolveSources,
+              scale: scale,
+            );
         final file = await files.allocate(session, '.jpg');
         await file.writeAsBytes(sheet.jpeg, flush: true);
         final path = files.reference(file);
@@ -366,27 +377,30 @@ extension _ComposeCommands on _AiToolManagerBase {
           );
           final renderedFile = File(p.join(outDir.path, 'compose.mp4'));
           try {
-            final result = await ComposeRenderOrchestrator().renderVideo(
-              source: source,
-              resolveSources: (specs) =>
-                  resolveSources(specs, operation: operation),
-              outputFile: renderedFile,
-              cancellation: token,
-              scale: scale,
-              crf: exporting ? 15 : 22,
-              startSec: startSec,
-              endSec: endSec,
-              onProgress: (stage, progress, done, total) {
-                operation.report(
-                  progress: {
-                    'stage': stage,
-                    'progress': progress,
-                    'rendered_frames': done,
-                    'total_frames': total,
+            final result =
+                await ComposeRenderOrchestrator(
+                  assetBindings: ComposeLibrary.assetBindings(record),
+                ).renderVideo(
+                  source: source,
+                  resolveSources: (specs) =>
+                      resolveSources(specs, operation: operation),
+                  outputFile: renderedFile,
+                  cancellation: token,
+                  scale: scale,
+                  crf: exporting ? 15 : 22,
+                  startSec: startSec,
+                  endSec: endSec,
+                  onProgress: (stage, progress, done, total) {
+                    operation.report(
+                      progress: {
+                        'stage': stage,
+                        'progress': progress,
+                        'rendered_frames': done,
+                        'total_frames': total,
+                      },
+                    );
                   },
                 );
-              },
-            );
             operation.checkCancelled();
             if (exporting && host != null) {
               operation.report(progress: {'stage': 'add_to_canvas'});

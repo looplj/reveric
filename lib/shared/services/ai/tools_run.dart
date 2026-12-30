@@ -148,6 +148,7 @@ const _directImage = _RunCodemodeAccess.denied(
 );
 const _audioAccess = {
   'inspect_audio': _RunCodemodeAccess.read(),
+  'analyze_beats': _RunCodemodeAccess.read(),
   'visualize_audio': _RunCodemodeAccess.denied(
     'Audio charts require a direct Run call.',
   ),
@@ -515,6 +516,7 @@ mixin _AiToolManagerRunMixin
         'preview': RunPermission.none(),
         'export': RunPermission.none(),
         'inspect_audio': RunPermission.none(),
+        'analyze_beats': RunPermission.none(),
         'visualize_audio': RunPermission.none(),
         'listen_audio': RunPermission.none(),
         'frames': RunPermission.none(),

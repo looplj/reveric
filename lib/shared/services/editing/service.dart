@@ -17,6 +17,8 @@ export '../../database/novel_content_daos/editing_dao.dart'
 import '../../models/optional.dart';
 import '../../models/work_ref.dart';
 import 'commands.dart';
+import 'compose_sources.dart';
+import '../compose/library.dart';
 import '../../database/novel_content_database.dart';
 import '../../logger/app_logger.dart';
 import '../../models/editing/document.dart';
@@ -29,8 +31,20 @@ import '../storyboard/service.dart';
 final _log = AppLogger.forModule('Editing');
 
 class EditingSourceProblem implements Exception {
-  const EditingSourceProblem(this.ids);
+  const EditingSourceProblem(this.ids, {this.scripts = const {}});
   final List<String> ids;
+  final Set<(String, int?)> scripts;
+
+  bool affects(EditingClip clip) {
+    bool broken(EditingComposeRef ref) =>
+        scripts.contains((ref.composeId, ref.revision));
+    final content = clip.content;
+    return ids.contains(clip.id) ||
+        clip.effects.any(broken) ||
+        (content is EditingVideoContent &&
+            content.compose != null &&
+            broken(content.compose!));
+  }
 }
 
 typedef EditingAdoptedClip = ({String id, String title, String? assetId});
@@ -274,8 +288,7 @@ class EditingService implements EditingProjects {
     final info = await library.probePath(media.path);
     if ((media.type == 'video' && !info.hasVideo) ||
         (media.type == 'audio' && !info.hasAudio) ||
-        (media.type != 'image' &&
-            editingFrames(info.duration.inMicroseconds) <= 0)) {
+        (media.type != 'image' && info.duration <= Duration.zero)) {
       throw EditingSourceProblem([assetId]);
     }
     return EditingSource(
@@ -310,8 +323,29 @@ class EditingService implements EditingProjects {
     return (await sha256.bind(bytes()).first).toString();
   }
 
+  late final ComposeLibrary composeLibrary = ComposeLibrary(work.workId);
+
+  Future<EditingDocument> pinCompose(EditingDocument document) =>
+      document.pinned(() => composeLibrary);
+
   @override
-  Future<void> verify(EditingDocument doc, MediaCancellation token) async {
+  Future<void> verify(EditingDocument doc, MediaCancellation token) =>
+      verifyWithScripts(doc, token);
+
+  Future<void> verifyWithScripts(
+    EditingDocument doc,
+    MediaCancellation token, {
+    EditingScripts? scripts,
+  }) async {
+    late final registry = scripts ?? EditingScripts(composeLibrary);
+    final dependencies = <String, Set<(String, int?)>>{};
+    for (final (ref, role) in doc.scripts) {
+      final script = await registry.read(ref);
+      script.validate(ref, role);
+      for (final id in script.assets) {
+        (dependencies[id] ??= {}).add((ref.composeId, ref.revision));
+      }
+    }
     final checked = <String, MediaInfo>{};
     final broken = <String>[];
     for (final c in doc.clips.where((c) => c.media != null)) {
@@ -319,6 +353,14 @@ class EditingService implements EditingProjects {
         throw const MediaException(MediaFailure.cancelled);
       }
       final source = c.media!.source;
+      if (c.content case EditingVideoContent(:final compose?)) {
+        final script = await registry.read(compose);
+        if (c.sourceEndUsAt(doc.fps)! >
+            (script.config.durationSeconds * 1000000).ceil() + 1) {
+          broken.add(c.id);
+        }
+        continue;
+      }
       try {
         final info = checked[source.assetId] ??= await library.media.probe(
           library.resolvePath(await sourcePath(source.assetId)),
@@ -330,7 +372,7 @@ class EditingService implements EditingProjects {
                 (info.width == null || info.height == null)) ||
             (source.hasAudio && !info.hasAudio) ||
             (source.mediaType != 'image' &&
-                c.sourceEndUs! > info.duration.inMicroseconds + 1)) {
+                c.sourceEndUsAt(doc.fps)! > info.duration.inMicroseconds + 1)) {
           broken.add(c.id);
         }
       } catch (error, stack) {
@@ -345,20 +387,60 @@ class EditingService implements EditingProjects {
     if (token.cancelled) {
       throw const MediaException(MediaFailure.cancelled);
     }
-    if (broken.isNotEmpty) {
-      throw EditingSourceProblem(broken);
+    final brokenScripts = <(String, int?)>{};
+    for (final entry in dependencies.entries) {
+      if (checked.containsKey(entry.key)) {
+        continue;
+      }
+      try {
+        final file = File(library.resolvePath(await sourcePath(entry.key)));
+        if (await file.exists() && await file.length() > 0) {
+          continue;
+        }
+      } on EditingSourceProblem {
+        // 未登记的依赖与丢失的文件都归属到引用它的脚本。
+      } on FileSystemException catch (error, stack) {
+        _log.error(
+          'script asset verification failed id=${entry.key}',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+      brokenScripts.addAll(entry.value);
+    }
+    if (broken.isNotEmpty || brokenScripts.isNotEmpty) {
+      throw EditingSourceProblem(broken, scripts: brokenScripts);
     }
   }
 
   Future<Map<String, String>> fingerprints(
     EditingDocument document,
-    MediaCancellation token,
-  ) async {
+    MediaCancellation token, {
+    EditingScripts? scripts,
+  }) async {
     final ids = document.clips
+        .where((c) => c.media?.source.mediaType != 'compose')
         .map((c) => c.media?.source.assetId)
         .whereType<String>()
         .toSet();
-    return {for (final id in ids) id: await _hash(await sourcePath(id), token)};
+    late final registry = scripts ?? EditingScripts(composeLibrary);
+    final hashes = {
+      for (final id in ids) id: await _hash(await sourcePath(id), token),
+    };
+    final result = {...hashes};
+    for (final (ref, _) in document.scripts) {
+      final script = await registry.read(ref);
+      final key = 'compose:${script.key}';
+      if (result.containsKey(key)) {
+        continue;
+      }
+      final parts = [script.fingerprint];
+      for (final id in script.assets) {
+        parts.add(hashes[id] ??= await _hash(await sourcePath(id), token));
+      }
+      result[key] = parts.join('/');
+    }
+    return result;
   }
 
   /// 按成片顺序把采用结果导入主轨；未采用的片段跳过，返回跳过的片段 id。

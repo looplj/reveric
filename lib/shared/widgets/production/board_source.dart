@@ -30,6 +30,8 @@ import '../../providers/production_panorama.dart';
 import '../../providers/storyboard.dart';
 import '../../providers/remote_previews.dart';
 import '../../services/remote_access/previews.dart';
+import '../../services/compose/library.dart';
+import '../../services/editing/compose_sources.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/ffmpeg_runner.dart';
 import '../../services/production/panorama_service.dart';
@@ -50,6 +52,7 @@ typedef ProductionPanoramaBinding = ({
 typedef ProductionProjectMeta = ({
   String? title,
   int? frames,
+  int? fps,
   int? version,
   bool missing,
   bool canOpen,
@@ -61,6 +64,7 @@ typedef ProductionProjectMeta = ({
 const ProductionProjectMeta _emptyProjectMeta = (
   title: null,
   frames: null,
+  fps: null,
   version: null,
   missing: false,
   canOpen: false,
@@ -297,6 +301,7 @@ final class SnapshotProductionBoardSource extends ProductionBoardSource {
         return builder(context, (
           title: cover?.title,
           frames: cover?.frames,
+          fps: cover?.fps,
           version: cover?.version,
           missing: poster.hasError,
           canOpen: false,
@@ -365,12 +370,29 @@ class _LocalEditingMeta extends HookConsumerWidget {
     );
     final renderer = ref.watch(editingPostersProvider(service));
     final row = editing.data;
+    final scripts = useMemoized(() {
+      if (row == null) {
+        return null;
+      }
+      final ids = {
+        for (final (ref, _) in row.document.scripts)
+          if (ref.revision == null) ref.composeId,
+      };
+      if (ids.isEmpty) {
+        return null;
+      }
+      return ComposeLibrary(
+        target.work.workId,
+      ).publications.where(ids.contains).map((_) => Object());
+    }, [row, target.work]);
+    final published = useStream(scripts).data;
     final missing =
         editing.hasError ||
         (editing.connectionState == ConnectionState.active && row == null);
     return builder(context, (
       title: row?.title,
       frames: row?.document.totalFrames,
+      fps: row?.document.fps,
       version: row?.revision,
       missing: missing,
       canOpen: !missing && row != null,
@@ -382,7 +404,7 @@ class _LocalEditingMeta extends HookConsumerWidget {
                     cancellation: cancellation!,
                   )
                 : null,
-      frameKey: (renderer, row?.revision),
+      frameKey: (renderer, row?.revision, published),
     ));
   }
 }
@@ -430,6 +452,7 @@ class _LocalStagingMeta extends HookConsumerWidget {
     return builder(context, (
       title: staging?.title,
       frames: null,
+      fps: null,
       version: staging?.version,
       missing: false,
       canOpen: true,

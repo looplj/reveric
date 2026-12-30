@@ -70,13 +70,16 @@ class EditingTimeline extends HookWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final viewport = math.max(1.0, constraints.maxWidth - headWidth);
-        double fit() => ((viewport - 8) / (doc.totalFrames / editingFps + 8))
-            .clamp(_minPps, _maxPps);
+        double fit() =>
+            ((viewport - 8) / (doc.totalFrames / controller.doc.fps + 8)).clamp(
+              _minPps,
+              _maxPps,
+            );
         final secondPx = pps.value ?? fit();
-        final framePx = secondPx / editingFps;
+        final framePx = secondPx / controller.doc.fps;
         final width = math.max(
           viewport,
-          (doc.totalFrames / editingFps + 8) * secondPx,
+          (doc.totalFrames / controller.doc.fps + 8) * secondPx,
         );
         double top(String trackId) {
           var y = 0.0;
@@ -499,7 +502,7 @@ class _Corner extends StatelessWidget {
       child: ValueListenableBuilder<int>(
         valueListenable: controller.playhead,
         builder: (context, frame, _) => Text(
-          editingTimecode(frame),
+          editingTimecode(frame, controller.doc.fps),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: typo.mono.copyWith(
@@ -820,7 +823,7 @@ class _Ruler extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final framePx = secondPx / editingFps;
+    final framePx = secondPx / controller.doc.fps;
     final labelEvery = secondPx < 9
         ? 10
         : secondPx < 20
@@ -877,6 +880,31 @@ class _Ruler extends StatelessWidget {
                       ),
                     ),
                   ),
+                for (final marker in controller.doc.markers)
+                  Positioned(
+                    left: marker.frame * framePx,
+                    top: 0,
+                    bottom: 0,
+                    child: Tooltip(
+                      message: marker.label,
+                      child: ColoredBox(
+                        color: colors.warningText,
+                        child: const SizedBox(width: RevericSpacing.xxs),
+                      ),
+                    ),
+                  ),
+                for (final effect in controller.doc.effects)
+                  Positioned(
+                    left: effect.startFrame * framePx,
+                    bottom: 0,
+                    width: effect.durationFrames * framePx,
+                    child: ColoredBox(
+                      color: effect.compose.enabled
+                          ? colors.accent
+                          : colors.textMuted,
+                      child: const SizedBox(height: RevericSpacing.xs),
+                    ),
+                  ),
                 Positioned(
                   left: controller.doc.totalFrames * framePx,
                   top: 0,
@@ -925,7 +953,7 @@ class _Ruler extends StatelessWidget {
                               ),
                             ),
                             child: Text(
-                              editingTimecode(frame),
+                              editingTimecode(frame, controller.doc.fps),
                               maxLines: 1,
                               softWrap: false,
                               style: typo.mono.copyWith(
@@ -1083,7 +1111,7 @@ class _Lane extends StatelessWidget {
         hint.value = (
           trackId: t.id,
           x: frame * framePx,
-          width: math.max(16, 3 * editingFps * framePx),
+          width: math.max(16, 3 * controller.doc.fps * framePx),
           ok: !t.locked && EditingController.accepts(t, d.data.type),
         );
       },
@@ -1158,6 +1186,22 @@ class _Lane extends StatelessWidget {
                   height: clipHeight,
                   touch: touch,
                   trackAt: trackAt,
+                ),
+              for (final tr in doc.transitions.where(
+                (tr) => tr.trackId == t.id,
+              ))
+                Positioned(
+                  left:
+                      tr.startAt(clips.firstWhere((c) => c.id == tr.toClipId)) *
+                      framePx,
+                  top: RevericSpacing.xs,
+                  width: tr.durationFrames * framePx,
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: colors.accent,
+                      child: const SizedBox(height: RevericSpacing.xs),
+                    ),
+                  ),
                 ),
               ValueListenableBuilder<_DropHint?>(
                 valueListenable: hint,

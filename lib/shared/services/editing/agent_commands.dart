@@ -9,9 +9,78 @@ import 'package:uuid/uuid.dart';
 import '../../models/editing/document.dart';
 import '../../models/tool_permission.dart';
 import 'commands.dart';
+import 'compose_sources.dart';
 
 class EditingAgentCommands {
-  EditingAgentCommands(this.resolveSource);
+  EditingAgentCommands(this.resolveSource, {this.readScript});
+  final Future<EditingScript> Function(EditingComposeRef ref)? readScript;
+
+  Future<EditingScript> _read(EditingComposeRef ref) {
+    final read = readScript;
+    if (read == null) {
+      throw const FormatException('No Compose library available');
+    }
+    return read(ref);
+  }
+
+  Future<EditingSource> _resolve(EditingComposeRef ref, String role) async =>
+      (await _read(ref)).validate(ref, role);
+
+  static Map<String, double> _grade(Object? value) =>
+      Map<String, double>.unmodifiable(
+        (value as Map).map(
+          (k, v) => MapEntry(k as String, (v as num).toDouble()),
+        ),
+      );
+
+  static EditingClip _preset(EditingClip clip, String preset) {
+    if (clip.durationFrames < 2 || clip.content is EditingAudioContent) {
+      throw const FormatException(
+        'A motion preset needs a visual clip of at least 2 frames',
+      );
+    }
+    final end = clip.durationFrames - 1;
+    List<EditingKeyframe> curve(List<double> values) {
+      final points = <int, EditingKeyframe>{};
+      for (final (i, v) in values.indexed) {
+        final frame = (end * i / (values.length - 1)).round();
+        points[frame] = EditingKeyframe(
+          frame: frame,
+          value: v,
+          easing: 'smooth',
+        );
+      }
+      return points.values.toList();
+    }
+
+    return clip.copyWith(
+      keyframes: {
+        ...clip.keyframes,
+        ...switch (preset) {
+          'push_in' => {
+            'scale': curve([1, 1.2]),
+          },
+          'pull_out' => {
+            'scale': curve([1.2, 1]),
+          },
+          'pan' => {
+            'scale': curve([1.2, 1.2]),
+            'x': curve([.4, .6]),
+          },
+          'beat_bounce' => {
+            'scale': curve([1, 1.18, 1]),
+          },
+          'impact_shake' => {
+            'scale': curve([1.12, 1]),
+            'x': curve([.45, .54, .47, .52, .5]),
+            'y': curve([.54, .48, .51, .495, .5]),
+          },
+          _ => throw FormatException('Invalid motion preset: $preset'),
+        },
+      },
+    );
+  }
+
   final Future<EditingSource> Function(Map<String, dynamic>) resolveSource;
   static void keys(Map value, Set<String> allowed) {
     final unknown = value.keys.where((key) => !allowed.contains(key));
@@ -116,6 +185,8 @@ class EditingAgentCommands {
       );
     } on FormatException catch (error) {
       throw FormatException(at(error.message));
+    } on TypeError catch (error) {
+      throw FormatException(at('Incorrect parameter type: $error'));
     } on StateError catch (error) {
       throw StateError(at(error.message));
     }
@@ -198,10 +269,12 @@ class EditingAgentCommands {
       }
 
       switch (op) {
-        case 'add_audio_track' || 'add_text_track':
+        case 'add_video_track' || 'add_audio_track' || 'add_text_track':
           keys(command, {'op', 'id'});
           final nextId = id();
-          final next = op == 'add_audio_track'
+          final next = op == 'add_video_track'
+              ? EditingCommands.addVideoTrack(doc)
+              : op == 'add_audio_track'
               ? EditingCommands.addAudioTrack(doc)
               : EditingCommands.addTextTrack(doc);
           final added = next.tracks.last;
@@ -245,13 +318,16 @@ class EditingAgentCommands {
         case 'remove_track':
           keys(command, {'op', 'track_id'});
           doc = EditingCommands.removeTrack(doc, text(command, 'track_id'));
-        case 'add_media':
+        case 'add_media' || 'add_compose':
           keys(command, {
             'op',
             'id',
             'track_id',
-            'path',
-            'production_clip_id',
+            if (op == 'add_media') ...[
+              'path',
+              'production_clip_id',
+            ] else
+              'compose',
             'index',
             'start_frame',
           });
@@ -263,11 +339,21 @@ class EditingAgentCommands {
               'Use index for the main track, start_frame for other tracks.',
             );
           }
-          final source = await resolveSource(command);
+          final ref = op == 'add_compose'
+              ? EditingComposeRef.fromJson(command['compose'])
+              : null;
+          if (ref != null && track.kind != 'video') {
+            throw const FormatException('Use a video track for Compose');
+          }
+          final source = ref == null
+              ? await resolveSource(command)
+              : await _resolve(ref, 'clip');
           final media =
               EditingCommands.clipFor(
                 source,
                 track,
+                fps: doc.fps,
+                compose: ref,
                 origin: command['production_clip_id'] == null
                     ? null
                     : EditingOrigin(
@@ -284,7 +370,11 @@ class EditingAgentCommands {
                   media,
                   integer(command, 'index'),
                 )
-              : EditingCommands.place(doc, media);
+              : EditingCommands.place(
+                  doc,
+                  media,
+                  schemas: await editingParameterSchemas(media, _read),
+                );
         case 'add_text':
           keys(command, {'op', 'id', 'track_id', 'start_frame', 'text'});
           final next = EditingCommands.addText(
@@ -323,6 +413,7 @@ class EditingAgentCommands {
             text(command, 'clip_id'),
             integer(command, 'start_frame'),
             integer(command, 'end_frame'),
+            schemas: await editingParameterSchemas(clip!, _read),
           );
         case 'split_clip':
           keys(command, {'op', 'clip_id', 'frame'});
@@ -330,6 +421,7 @@ class EditingAgentCommands {
             doc,
             text(command, 'clip_id'),
             integer(command, 'frame'),
+            schemas: await editingParameterSchemas(clip!, _read),
           );
         case 'duplicate_clip':
           keys(command, {'op', 'clip_id', 'id', 'index', 'start_frame'});
@@ -345,7 +437,11 @@ class EditingAgentCommands {
           }
           doc = track.main
               ? EditingCommands.insertMain(doc, copy, integer(command, 'index'))
-              : EditingCommands.place(doc, copy);
+              : EditingCommands.place(
+                  doc,
+                  copy,
+                  schemas: await editingParameterSchemas(copy, _read),
+                );
         case 'remove_clip':
           keys(command, {'op', 'clip_id'});
           doc = EditingCommands.remove(doc, text(command, 'clip_id'));
@@ -359,6 +455,12 @@ class EditingAgentCommands {
             'y',
             'anchor_x',
             'anchor_y',
+            'rotation_deg',
+            'flip_x',
+            'flip_y',
+            'effects',
+            'blend_mode',
+            'color_grade',
           };
           const source = {
             'gain_db',
@@ -368,10 +470,21 @@ class EditingAgentCommands {
           };
           final f = fields({
             'name',
+            'keyframes',
             ...switch (clip!.content) {
-              EditingVideoContent() => {...placement, ...source},
+              EditingVideoContent(:final compose) => {
+                ...placement,
+                'crop',
+                ...source,
+                if (compose != null) 'compose',
+              },
               EditingAudioContent() => source,
-              EditingTextContent() => {...placement, 'text', 'text_style'},
+              EditingTextContent() => {
+                ...placement,
+                'text',
+                'text_style',
+                'appearance',
+              },
             },
           });
           double? number(String key) {
@@ -388,6 +501,14 @@ class EditingAgentCommands {
                 y: number('y'),
                 anchorX: number('anchor_x'),
                 anchorY: number('anchor_y'),
+                rotationDeg: number('rotation_deg'),
+                flipX: f['flip_x'] as bool?,
+                flipY: f['flip_y'] as bool?,
+                crop: !f.containsKey('crop')
+                    ? transform.crop
+                    : (f['crop'] as List?)
+                          ?.map((e) => (e as num).toDouble())
+                          .toList(),
               );
           // 先按倍速伸缩时长，淡入淡出再按新时长校验。
           final speed = number('speed');
@@ -407,6 +528,11 @@ class EditingAgentCommands {
                   : null,
             );
             if (content is EditingVideoContent) {
+              if (f.containsKey('compose')) {
+                final ref = EditingComposeRef.fromJson(f['compose']);
+                final source = await _resolve(ref, 'clip');
+                content = content.copyWith(source: source, compose: ref);
+              }
               content = content.copyWith(
                 opacity: number('opacity'),
                 transform: place(content.transform),
@@ -416,13 +542,35 @@ class EditingAgentCommands {
             content = content.copyWith(
               text: f['text'] as String?,
               style: f['text_style'] as String?,
+              appearance: f.containsKey('appearance')
+                  ? Map<String, dynamic>.from(f['appearance'] as Map)
+                  : null,
               opacity: number('opacity'),
               transform: place(content.transform),
             );
           }
+          final effects = f.containsKey('effects')
+              ? (f['effects'] as List).map(EditingComposeRef.fromJson).toList()
+              : null;
+          if (effects != null) {
+            for (final ref in effects) {
+              await _resolve(ref, 'effect');
+            }
+          }
           doc = EditingCommands.update(
             doc,
-            current.copyWith(name: f['name'] as String?, content: content),
+            current.copyWith(
+              name: f['name'] as String?,
+              content: content,
+              effects: effects,
+              blendMode: f['blend_mode'] as String?,
+              colorGrade: f.containsKey('color_grade')
+                  ? _grade(f['color_grade'])
+                  : null,
+              keyframes: f.containsKey('keyframes')
+                  ? EditingKeyframe.decode(f['keyframes'])
+                  : null,
+            ),
           );
         case 'extract_audio':
           keys(command, {'op', 'clip_id', 'track_id'});
@@ -437,6 +585,11 @@ class EditingAgentCommands {
             doc,
             text(command, 'clip_id'),
             await resolveSource(command),
+            schemas: await editingParameterSchemas(
+              clip!,
+              _read,
+              replacing: true,
+            ),
             origin: command['production_clip_id'] == null
                 ? null
                 : EditingOrigin(
@@ -444,6 +597,106 @@ class EditingAgentCommands {
                     id: text(command, 'production_clip_id'),
                   ),
           );
+        case 'apply_motion_preset':
+          keys(command, {'op', 'clip_id', 'preset'});
+          text(command, 'clip_id');
+          doc = EditingCommands.update(
+            doc,
+            _preset(clip!, text(command, 'preset')),
+          );
+        case 'replace_with_compose':
+          keys(command, {'op', 'clip_id', 'compose'});
+          text(command, 'clip_id');
+          if (clip!.content is! EditingVideoContent) {
+            throw const FormatException('Expected a video track');
+          }
+          final ref = EditingComposeRef.fromJson(command['compose']);
+          doc = EditingCommands.replace(
+            doc,
+            clip.id,
+            await _resolve(ref, 'clip'),
+            compose: ref,
+            schemas: await editingParameterSchemas(
+              clip,
+              _read,
+              replacing: true,
+              replacement: ref,
+            ),
+          );
+        case 'set_effect':
+          keys(command, {
+            'op',
+            'id',
+            'start_frame',
+            'duration_frames',
+            'compose',
+          });
+          final effect = EditingRangeEffect(
+            id: id(),
+            startFrame: integer(command, 'start_frame'),
+            durationFrames: integer(command, 'duration_frames'),
+            compose: EditingComposeRef.fromJson(command['compose']),
+          );
+          await _resolve(effect.compose, 'effect');
+          final exists = doc.effects.any((e) => e.id == effect.id);
+          doc = doc.copyWith(
+            effects: [
+              for (final e in doc.effects) e.id == effect.id ? effect : e,
+              if (!exists) effect,
+            ],
+          );
+        case 'remove_effect':
+          keys(command, {'op', 'id'});
+          final effectId = text(command, 'id');
+          final effects = doc.effects.where((e) => e.id != effectId).toList();
+          if (effects.length == doc.effects.length) {
+            throw FormatException('Unknown range effect: $effectId');
+          }
+          doc = doc.copyWith(effects: effects);
+        case 'set_transition' || 'update_transition':
+          final Map<String, dynamic> data;
+          if (op == 'set_transition') {
+            keys(command, {
+              'op',
+              'id',
+              'track_id',
+              'from_clip_id',
+              'to_clip_id',
+              ...EditingTransition.options,
+            });
+            data = {...command, 'id': id()};
+          } else {
+            keys(command, {'op', 'id', 'fields'});
+            final transitionId = text(command, 'id');
+            final old = doc.transitions.singleWhere(
+              (t) => t.id == transitionId,
+            );
+            data = {...old.toJson(), ...fields(EditingTransition.options)};
+          }
+          final transition = EditingTransition.fromJson(data);
+          if (transition.compose case final ref?) {
+            await _resolve(ref, 'transition');
+          }
+          doc = EditingCommands.setTransition(doc, transition);
+        case 'remove_transition':
+          keys(command, {'op', 'id'});
+          doc = EditingCommands.removeTransition(doc, text(command, 'id'));
+        case 'set_fps':
+          keys(command, {'op', 'fps'});
+          doc = EditingCommands.setFrameRate(doc, integer(command, 'fps'));
+        case 'set_global_grade':
+          keys(command, {'op', 'color_grade'});
+          doc = doc.copyWith(colorGrade: _grade(command['color_grade']));
+        case 'set_markers':
+          keys(command, {'op', 'markers'});
+          doc = doc.copyWith(
+            markers: (command['markers'] as List)
+                .map(EditingMarker.fromJson)
+                .toList(),
+          );
+        case 'clear_markers':
+          keys(command, {'op'});
+          doc = doc.copyWith(markers: const []);
         case 'set_ratio':
           keys(command, {'op', 'ratio'});
           doc = EditingCommands.setRatio(doc, text(command, 'ratio'));
@@ -459,6 +712,9 @@ class EditingAgentCommands {
       doc.validate();
       results.add({
         'op': op,
+        if (op == 'set_effect')
+          'effect_id': command['id'] ?? doc.effects.last.id,
+        if (op == 'set_transition') 'transition_id': doc.transitions.last.id,
         'created_clip_ids': doc.clips
             .where((c) => !before.clips.any((b) => b.id == c.id))
             .map((c) => c.id)

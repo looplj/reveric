@@ -23,6 +23,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
+import 'package:reveric/shared/services/compose/video_encoder.dart';
 import 'package:reveric/shared/services/production/staging_export_orchestrator.dart';
 import 'package:flutter/services.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
@@ -101,6 +102,59 @@ class _CanvasEditing extends Fake implements CanvasEditing {
     outputs++;
     return source;
   }
+}
+
+class _FixtureEncoder extends Fake implements ComposeVideoEncoder {
+  _FixtureEncoder(this.output, this.size, this.count);
+  final File output;
+  final (int, int) size;
+  final int count;
+  int frames = 0;
+
+  @override
+  Future<void> addFrame(Uint8List rgba, int repeat) async {
+    expect(rgba.length, size.$1 * size.$2 * 4);
+    frames += repeat;
+  }
+
+  @override
+  Future<void> finish() async {
+    expect(frames, count);
+    await output.writeAsBytes([1]);
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+class _ExportEditing extends Fake implements CanvasEditing {
+  _ExportEditing(ProductionCanvasService canvas, this.runner)
+    : local = LocalCanvasEditing(canvas, runner: runner);
+  final LocalCanvasEditing local;
+  final _FrameRunner runner;
+
+  @override
+  EditingService get projects => local.projects;
+  @override
+  EditingRenderer openRenderer(EditingRef target) =>
+      EditingRenderService.withEncoder(projects, runner, (
+        file,
+        size,
+        fps,
+        crf,
+        token,
+      ) async {
+        expect(size, (runner.width, runner.height));
+        return _FixtureEncoder(file, size, runner.frameCount);
+      });
+  @override
+  Future<CanvasNode> addOutput(
+    EditingRef target,
+    CanvasNode source,
+    File file,
+    String name,
+    MediaCancellation cancellation,
+  ) => local.addOutput(target, source, file, name, cancellation);
 }
 
 class _FrameRunner extends FfmpegRunner {
@@ -347,7 +401,7 @@ void main() {
   );
 
   test(
-    'frames delivers model image content without changing revision and reports unsupported runtimes',
+    'text-only frames deliver model image content even without FFmpeg',
     () async {
       final created = await createEditing({'title': 'Frames', 'ratio': '16:9'});
       final id = created['id'] as String;
@@ -382,7 +436,14 @@ void main() {
       expect(content.whereType<ImageBlock>(), hasLength(1));
       expect((await db.editingDao.get(id))!.revision, 1);
       runner.unsupported = true;
-      final unsupported = await run('frames', options);
+      final withoutFfmpeg = await run('frames', options);
+      expect(withoutFfmpeg['status'], 'completed');
+      final unsupported = await run('inspect_audio', {
+        'editing_id': id,
+        'expected_revision': 1,
+        'start_frame': 0,
+        'end_frame': 1,
+      });
       expect(unsupported['error_code'], 'unsupported');
     },
   );
@@ -621,7 +682,7 @@ void main() {
         final production = ProductionToolHost(
           canvas: canvas,
           director: LocalDirectorOutputs(canvas, renderer: _DirectorFrames.new),
-          editing: LocalCanvasEditing(canvas, runner: runner),
+          editing: _ExportEditing(canvas, runner),
           images: _Images(),
           audio: _Audio(),
           video: () => throw StateError('No video generation'),
@@ -1540,7 +1601,7 @@ void main() {
             {
               'op': 'update_clip',
               'clip_id': 'm2',
-              'fields': {'scale': 2},
+              'fields': {'scale': 5},
             },
           ],
         }),
@@ -1737,7 +1798,7 @@ void main() {
         {
           'op': 'update_clip',
           'clip_id': 'text',
-          'fields': {'scale': 3},
+          'fields': {'scale': 5},
         },
         {
           'op': 'update_clip',

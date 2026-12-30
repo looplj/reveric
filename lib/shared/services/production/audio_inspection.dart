@@ -13,6 +13,35 @@ const audioVisualizationMaxSeconds = 600;
 const audioPreviewRate = 24000;
 const audioPreviewFrameBytes = 4; // interleaved stereo PCM16 LE
 
+/// 24kHz、双声道、16 位小端 PCM 的 WAV 文件头。
+Uint8List audioPreviewHeader(int length) {
+  if (length < 0 ||
+      length > 0xffffffff - 36 ||
+      length % audioPreviewFrameBytes != 0) {
+    throw const FormatException('Invalid preview audio length.');
+  }
+  // Canonical PCM WAV with no source tags, paths or other embedded metadata.
+  final bytes = Uint8List(44);
+  final header = ByteData.sublistView(bytes);
+  bytes.setRange(0, 4, 'RIFF'.codeUnits);
+  header.setUint32(4, 36 + length, Endian.little);
+  bytes.setRange(8, 16, 'WAVEfmt '.codeUnits);
+  header.setUint32(16, 16, Endian.little);
+  header.setUint16(20, 1, Endian.little);
+  header.setUint16(22, 2, Endian.little);
+  header.setUint32(24, audioPreviewRate, Endian.little);
+  header.setUint32(
+    28,
+    audioPreviewRate * audioPreviewFrameBytes,
+    Endian.little,
+  );
+  header.setUint16(32, audioPreviewFrameBytes, Endian.little);
+  header.setUint16(34, 16, Endian.little);
+  bytes.setRange(36, 40, 'data'.codeUnits);
+  header.setUint32(40, length, Endian.little);
+  return bytes;
+}
+
 /// Input is interleaved stereo float32 little-endian, as emitted by the mixer.
 class InspectionAudio {
   InspectionAudio(Uint8List pcm) : data = ByteData.sublistView(pcm) {

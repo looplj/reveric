@@ -67,7 +67,7 @@ import '../../director/harness.dart';
 class _FrameRenderer extends EditingRenderService {
   _FrameRenderer(super.projects, super.runner);
 
-  final captures = <int>[];
+  final captures = <(int, String)>[];
 
   @override
   Future<Uint8List> frameAt(
@@ -76,7 +76,7 @@ class _FrameRenderer extends EditingRenderService {
     required MediaCancellation cancellation,
     String resolution = '720p',
   }) async {
-    captures.add(frame);
+    captures.add((frame, resolution));
     return img.encodePng(img.Image(width: 16, height: 9));
   }
 }
@@ -512,7 +512,9 @@ void main() {
         expect(find.byType(AiChatPanel), findsNothing);
         await tester.tap(add);
         await tester.pumpAndSettle();
-        expect(renderer.captures, [727]);
+        // 暂停时的速览与聊天附件各取对应分辨率的同一帧。
+        expect(renderer.captures.where((c) => c.$2 == '720p'), [(727, '720p')]);
+        expect(renderer.captures.every((c) => c.$1 == 727), isTrue);
         final state = tester
             .widget<ChatComposer>(find.byType(ChatComposer))
             .state;

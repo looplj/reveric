@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../components/reveric_button.dart';
+import '../../components/reveric_checkbox.dart';
 import '../../components/reveric_segmented_control.dart';
 import '../../components/reveric_text_field.dart';
 import '../../localization/app_localization.dart';
@@ -24,6 +25,7 @@ import '../../services/editing/commands.dart';
 import '../../theme/theme.dart';
 import 'controller.dart';
 import 'support.dart';
+import 'script_controls.dart';
 
 class EditingInspector extends StatelessWidget {
   const EditingInspector({
@@ -109,7 +111,7 @@ class EditingInspector extends StatelessWidget {
       metaRow(
         context.t(LocaleKeys.editingDuration),
         Text(
-          editingTimecode(doc.totalFrames),
+          editingTimecode(doc.totalFrames, doc.fps),
           style: typo.mono.copyWith(
             fontSize: 12,
             color: colors.textPrimary,
@@ -143,6 +145,66 @@ class EditingInspector extends StatelessWidget {
           ),
         ),
       ),
+      if (!controller.readOnly)
+        RevericSegmentedControl<int>(
+          selected: doc.fps,
+          segments: [
+            for (final fps in editingFrameRates)
+              RevericSegment(value: fps, label: '$fps'),
+          ],
+          onChanged: (fps) => editingRun(
+            context,
+            () => controller.session.commit(
+              EditingCommands.setFrameRate(doc, fps),
+            ),
+          ),
+        ),
+      const SizedBox(height: RevericSpacing.md),
+      Text(
+        context.t(LocaleKeys.commonPreview),
+        style: typo.uiSmall.copyWith(color: colors.textMuted),
+      ),
+      const SizedBox(height: RevericSpacing.xs),
+      ValueListenableBuilder<int>(
+        valueListenable: controller.previewResolution,
+        builder: (_, resolution, _) => RevericSegmentedControl<int>(
+          selected: resolution,
+          segments: [
+            for (final height in [480, 720, 1080])
+              RevericSegment(value: height, label: '${height}p'),
+          ],
+          onChanged: (v) => controller.previewResolution.value = v,
+        ),
+      ),
+      for (final range in doc.effects) ...[
+        Text(
+          '${editingTimecode(range.startFrame, doc.fps)} – ${editingTimecode(range.endFrame, doc.fps)}',
+          style: typo.mono,
+        ),
+        EditingScriptControls(
+          key: ValueKey(range.id),
+          workId: controller.session.projects.work.workId,
+          binding: range.compose,
+          onCommit: controller.readOnly
+              ? null
+              : (next) => controller.session.commit(
+                  doc.copyWith(
+                    effects: [
+                      for (final e in doc.effects)
+                        if (e.id != range.id)
+                          e
+                        else
+                          EditingRangeEffect(
+                            id: e.id,
+                            startFrame: e.startFrame,
+                            durationFrames: e.durationFrames,
+                            compose: next,
+                          ),
+                    ],
+                  ),
+                ),
+        ),
+      ],
       Container(
         margin: const EdgeInsets.only(top: RevericSpacing.md),
         padding: const EdgeInsets.only(top: RevericSpacing.md),
@@ -182,8 +244,8 @@ class EditingInspector extends StatelessWidget {
     void setContent(EditingContent next) => set(c.copyWith(content: next));
     String db(double v) => '${v > 0 ? '+' : ''}${v.round()} dB';
     String secs(double v) => '${v.toStringAsFixed(1)}s';
-    int frames(double seconds) => (seconds * editingFps).round();
-    double seconds(int frames) => frames / editingFps;
+    int frames(double seconds) => (seconds * doc.fps).round();
+    double seconds(int frames) => frames / doc.fps;
     final head = _Head(
       icon: editingTrackIcon(track),
       accentColor: editingRoleColor(RevericTheme.colorsOf(context), track.role),
@@ -199,8 +261,8 @@ class EditingInspector extends StatelessWidget {
         namedArgs: {
           'track':
               '${editingTrackName(context, track)} ${editingTrackCode(track)}',
-          'time': editingTimecode(c.startFrame),
-          'seconds': editingDurationLabel(c.durationFrames),
+          'time': editingTimecode(c.startFrame, doc.fps),
+          'seconds': editingDurationLabel(c.durationFrames, doc.fps),
         },
       ),
     );
@@ -286,9 +348,110 @@ class EditingInspector extends StatelessWidget {
       ),
     );
 
+    void updateJoin(EditingTransition join, Map<String, dynamic> fields) =>
+        editingRun(
+          context,
+          () => controller.session.commit(
+            EditingCommands.setTransition(
+              doc,
+              EditingTransition.fromJson({...join.toJson(), ...fields}),
+            ),
+          ),
+        );
+    final bindings = <Widget>[
+      for (final (i, ref) in c.effects.indexed)
+        EditingScriptControls(
+          key: ValueKey((c.id, i)),
+          workId: controller.session.projects.work.workId,
+          binding: ref,
+          onCommit: locked
+              ? null
+              : (next) => set(c.copyWith(effects: [...c.effects]..[i] = next)),
+        ),
+      for (final join in doc.transitions.where(
+        (t) => t.fromClipId == c.id,
+      )) ...[
+        Text(
+          '${join.type} · ${editingDurationLabel(join.durationFrames, doc.fps)}',
+          style: RevericTheme.typographyOf(context).uiSmall,
+        ),
+        _Row(
+          label: context.t(LocaleKeys.editingTransitionTime),
+          child: RevericSegmentedControl<String>(
+            selected: join.timeMode,
+            segments: [
+              RevericSegment(
+                value: 'handles',
+                label: context.t(LocaleKeys.editingTransitionHandles),
+              ),
+              RevericSegment(
+                value: 'overlap',
+                label: context.t(LocaleKeys.editingTransitionOverlap),
+              ),
+              RevericSegment(
+                value: 'freeze',
+                label: context.t(LocaleKeys.editingTransitionFreeze),
+              ),
+            ],
+            onChanged: (mode) {
+              if (!locked && mode != join.timeMode) {
+                updateJoin(join, {'time_mode': mode});
+              }
+            },
+          ),
+        ),
+        _Row(
+          label: context.t(LocaleKeys.editingDuration),
+          child: _Range(
+            min: 2,
+            max: math.max(join.durationFrames, doc.fps * 3).toDouble(),
+            step: 1,
+            value: join.durationFrames.toDouble(),
+            format: (v) => secs(v / doc.fps),
+            onCommit: locked
+                ? null
+                : (v) => updateJoin(join, {'duration_frames': v.round()}),
+          ),
+        ),
+        _Row(
+          label: context.t(LocaleKeys.editingCrossfade),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: RevericCheckbox(
+              value: join.audioCrossfade,
+              semanticLabel: context.t(LocaleKeys.editingCrossfade),
+              onChanged: locked
+                  ? null
+                  : (enabled) => updateJoin(join, {'audio_crossfade': enabled}),
+            ),
+          ),
+        ),
+        if (join.compose case final ref?)
+          EditingScriptControls(
+            key: ValueKey(join.id),
+            workId: controller.session.projects.work.workId,
+            binding: ref,
+            onCommit: locked
+                ? null
+                : (next) => updateJoin(join, {'compose': next.toJson()}),
+          ),
+        if (!locked)
+          RevericButton.text(
+            label: context.t(LocaleKeys.editingRemoveTransition),
+            size: RevericButtonSize.compact,
+            onPressed: () => editingRun(
+              context,
+              () => controller.session.commit(
+                EditingCommands.removeTransition(doc, join.id),
+              ),
+            ),
+          ),
+      ],
+    ];
     if (content is EditingTextContent) {
       return [
         head,
+        ...bindings,
         _TextField(
           key: ValueKey('text:${c.id}'),
           label: context.t(LocaleKeys.editingText),
@@ -319,7 +482,7 @@ class EditingInspector extends StatelessWidget {
           child: _Range(
             value: content.transform.scale * 100,
             min: 20,
-            max: 200,
+            max: 400,
             step: 5,
             format: (v) => '${v.round()}%',
             onCommit: locked
@@ -351,7 +514,7 @@ class EditingInspector extends StatelessWidget {
             LocaleKeys.editingSourceRange,
             namedArgs: {
               'from': secs(media.sourceInUs / 1000000),
-              'to': secs(c.sourceEndUs! / 1000000),
+              'to': secs(c.sourceEndUsAt(doc.fps)! / 1000000),
               'total': secs(source.durationUs / 1000000),
             },
           );
@@ -379,6 +542,7 @@ class EditingInspector extends StatelessWidget {
           ),
           if (!controller.readOnly &&
               media is EditingVideoContent &&
+              source.mediaType == "video" &&
               source.hasAudio &&
               !media.audioDetached)
             RevericButton.text(
@@ -452,46 +616,71 @@ class EditingInspector extends StatelessWidget {
       head,
       sourceRow,
       ?speed,
-      if (!track.main) ...[
-        opacity(video.opacity, (v) => setContent(video.copyWith(opacity: v))),
-        _Row(
-          label: context.t(LocaleKeys.editingSize),
-          child: _Range(
-            value: video.transform.scale * 100,
-            min: 20,
-            max: 100,
-            step: 1,
-            format: (v) => v.round() == 100
-                ? context.t(LocaleKeys.editingFill)
-                : '${v.round()}%',
-            onCommit: locked
-                ? null
-                : (v) => setContent(
-                    video.copyWith(
-                      transform: video.transform.copyWith(scale: v / 100),
-                    ),
+      if (source.mediaType != 'image' && !video.audioDetached) volume,
+      if (video.compose case final ref?)
+        EditingScriptControls(
+          key: ValueKey(c.id),
+          workId: controller.session.projects.work.workId,
+          binding: ref,
+          onCommit: locked
+              ? null
+              : (next) => setContent(video.copyWith(compose: next)),
+        ),
+      ...bindings,
+      opacity(video.opacity, (v) => setContent(video.copyWith(opacity: v))),
+      _Row(
+        label: context.t(LocaleKeys.editingSize),
+        child: _Range(
+          value: video.transform.scale * 100,
+          min: 20,
+          max: 400,
+          step: 1,
+          format: (v) => v.round() == 100
+              ? context.t(LocaleKeys.editingFill)
+              : '${v.round()}%',
+          onCommit: locked
+              ? null
+              : (v) => setContent(
+                  video.copyWith(
+                    transform: video.transform.copyWith(scale: v / 100),
                   ),
-          ),
+                ),
         ),
-        ...placement(
-          video.transform,
-          .06,
-          (t) => setContent(video.copyWith(transform: t)),
+      ),
+      _Row(
+        label: context.t(LocaleKeys.editingRotate),
+        child: _Range(
+          value: (video.transform.rotationDeg + 180) % 360 - 180,
+          min: -180,
+          max: 180,
+          step: 1,
+          format: (v) => '${v.round()}°',
+          onCommit: locked
+              ? null
+              : (value) => setContent(
+                  video.copyWith(
+                    transform: video.transform.copyWith(rotationDeg: value),
+                  ),
+                ),
         ),
-        fade(
-          context.t(LocaleKeys.editingFadeIn),
-          media.fadeInFrames,
-          3,
-          (f) => c.copyWith(content: media.copyWith(fadeInFrames: f)),
-        ),
-        fade(
-          context.t(LocaleKeys.editingFadeOut),
-          media.fadeOutFrames,
-          3,
-          (f) => c.copyWith(content: media.copyWith(fadeOutFrames: f)),
-        ),
-      ],
-      if (source.mediaType == 'video' && !video.audioDetached) volume,
+      ),
+      ...placement(
+        video.transform,
+        .06,
+        (t) => setContent(video.copyWith(transform: t)),
+      ),
+      fade(
+        context.t(LocaleKeys.editingFadeIn),
+        media.fadeInFrames,
+        3,
+        (f) => c.copyWith(content: media.copyWith(fadeInFrames: f)),
+      ),
+      fade(
+        context.t(LocaleKeys.editingFadeOut),
+        media.fadeOutFrames,
+        3,
+        (f) => c.copyWith(content: media.copyWith(fadeOutFrames: f)),
+      ),
       if (track.main && !controller.readOnly)
         Padding(
           padding: const EdgeInsets.only(top: RevericSpacing.md),

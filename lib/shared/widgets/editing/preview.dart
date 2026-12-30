@@ -1,9 +1,9 @@
-// 职责: 预览区与走带条：为冻结工程准备连续预览并播放，修改后停在旧预览的最后一帧，暂停时显示播放头处的源素材画面。
+// 职责: 预览区与走带条：实时显示时间线合成帧，提供播放控制和当前帧截图。
 // 关联文件:
 //   lib/shared/widgets/editing/controller.dart
 //   lib/shared/services/editing/render_service.dart
-//   lib/shared/services/production/playback_service.dart
-//   lib/shared/providers/asset_resources.dart
+//   lib/shared/widgets/editing/playback.dart
+//   lib/shared/services/compose/library.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -12,28 +12,24 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:video_player/video_player.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../providers/production_media.dart';
-import '../../providers/asset_resources.dart';
-import '../../models/work_ref.dart';
+import '../../services/compose/library.dart';
+import '../../services/editing/compose_sources.dart';
 import '../../services/editing/render_service.dart';
 import '../../logger/app_logger.dart';
 import '../../services/production/ffmpeg_runner.dart';
-import '../../services/production/media_service.dart';
-import '../../models/editing/document.dart';
-import '../../models/production/media.dart';
+import '../production/platform_adapter.dart' show AddVideoFrameToChat;
 import '../../theme/theme.dart';
 import 'controller.dart';
 import 'frame_chat.dart';
+import 'playback.dart';
 import 'support.dart';
 
 final _log = AppLogger.forModule('EditingPreview');
@@ -44,221 +40,80 @@ class EditingPreview extends HookConsumerWidget {
     required this.controller,
     required this.renderer,
     this.touch = false,
+    this.autoplay = false,
+    this.onAddFrame,
   });
   final EditingController controller;
   final EditingRenderer renderer;
   final bool touch;
+  final bool autoplay;
+  final AddVideoFrameToChat? onAddFrame;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final player = ref.watch(playbackServiceProvider);
     final session = controller.session;
     final playhead = controller.playhead;
     final document = session.document!;
-    final token = useRef<MediaCancellation?>(null);
-    final output = useRef<EncodedMedia?>(null);
-    final ready = useState(false);
-    // 工程改动后停在旧预览的最后一帧，直到重新生成或时间线清空。
-    final frozen = useState(false);
-    final active = useValueListenable(player.active);
-    final busy = useState(false);
-    final progress = useState(0.0);
-    final generation = useRef(0);
-    final syncingPosition = useRef(false);
-    final owner = useMemoized(() => Object().hashCode.toString());
+    final publications = useMemoized(() {
+      final ids = {
+        for (final (ref, _) in document.scripts)
+          if (ref.revision == null) ref.composeId,
+      };
+      if (ids.isEmpty) {
+        return null;
+      }
+      return ComposeLibrary(
+        session.projects.work.workId,
+      ).publications.where(ids.contains).map((_) => Object());
+    }, [document, session.projects]);
+    final publication = useStream(publications).data;
+    final resolution = useValueListenable(controller.previewResolution);
+    final live = useMemoized(
+      () => EditingPlayback(document, renderer, player, playhead, resolution),
+      [document, renderer, player, playhead, publication, resolution],
+    );
+    useEffect(() {
+      void toggle() => unawaited(live.toggle());
+      controller.togglePlay = toggle;
+      return () {
+        if (identical(controller.togglePlay, toggle)) {
+          controller.togglePlay = null;
+        }
+        live.dispose();
+      };
+    }, [controller, live]);
+    useEffect(() {
+      if (autoplay) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) {
+            controller.togglePlay?.call();
+          }
+        });
+      }
+      return null;
+    }, [controller, autoplay]);
+    useListenable(live);
+    final lifecycle = useAppLifecycleState();
+    final visible = TickerMode.valuesOf(context).enabled;
+    useEffect(() {
+      if (!visible ||
+          lifecycle == AppLifecycleState.paused ||
+          lifecycle == AppLifecycleState.hidden) {
+        scheduleMicrotask(live.pause);
+      }
+      return null;
+    }, [live, lifecycle, visible]);
     final still = _useStill(
-      ref,
+      publication,
       controller,
       renderer,
-      enabled: !ready.value || active != owner,
+      live,
+      enabled: !live.active && visible,
     );
-    useEffect(() {
-      generation.value++;
-      busy.value = false;
-      final keep =
-          (ready.value || frozen.value) &&
-          document.totalFrames > 0 &&
-          player.active.value == owner;
-      ready.value = false;
-      frozen.value = keep;
-      if (keep) {
-        unawaited(player.player.pause());
-        unawaited(token.value?.cancel());
-        return null;
-      }
-      final old = output.value;
-      output.value = null;
-      unawaited(() async {
-        await token.value?.cancel();
-        await player.release(owner);
-        await old?.dispose();
-      }());
-      return null;
-    }, [document]);
-    final readyPlayer = ready.value && active == owner ? player.player : null;
-    useEffect(() {
-      if (readyPlayer == null) {
-        return null;
-      }
-      void updatePosition() {
-        final position = readyPlayer.value.position;
-        if (ready.value && player.active.value == owner) {
-          syncingPosition.value = true;
-          playhead.value = editingFrames(
-            position.inMicroseconds,
-          ).clamp(0, session.document!.totalFrames);
-          syncingPosition.value = false;
-        }
-      }
-
-      readyPlayer.addListener(updatePosition);
-      return () => readyPlayer.removeListener(updatePosition);
-    }, [readyPlayer]);
-    useEffect(
-      () => () {
-        generation.value++;
-        final pendingToken = token.value;
-        final old = output.value;
-        output.value = null;
-        unawaited(() async {
-          await pendingToken?.cancel();
-          await player.release(owner);
-          await old?.dispose();
-        }());
-      },
-      [player, owner],
-    );
-    useOnListenableChange(playhead, () {
-      if (!ready.value && frozen.value) {
-        // 旧预览的画面跟不上新的播放头，改看源素材的帧。
-        frozen.value = false;
-      }
-      if (ready.value &&
-          player.active.value == owner &&
-          !syncingPosition.value) {
-        unawaited(
-          editingRun(
-            context,
-            () => player.player.seekTo(
-              Duration(microseconds: editingMicroseconds(playhead.value)),
-            ),
-          ),
-        );
-      }
-    });
-    Future<void> prepare() async {
-      final run = ++generation.value;
-      final cancellation = MediaCancellation();
-      token.value = cancellation;
-      busy.value = true;
-      try {
-        final result = await renderer.render(
-          document,
-          cancellation: cancellation,
-          preview: true,
-          progress: (stage, value) {
-            if (context.mounted && generation.value == run) {
-              progress.value = value;
-            }
-          },
-        );
-        if (!context.mounted || generation.value != run) {
-          await result.dispose();
-          return;
-        }
-        final old = output.value;
-        output.value = null;
-        await player.release(owner);
-        await old?.dispose();
-        if (!context.mounted || generation.value != run) {
-          await result.dispose();
-          return;
-        }
-        output.value = result;
-        await player.open(owner: owner, path: result.file.path);
-        if (!context.mounted || generation.value != run) {
-          await player.release(owner);
-          return;
-        }
-        if (player.active.value != owner) {
-          return;
-        }
-        final openedPlayer = player.player;
-        await openedPlayer.seekTo(
-          Duration(microseconds: editingMicroseconds(playhead.value)),
-        );
-        if (!context.mounted ||
-            generation.value != run ||
-            player.active.value != owner) {
-          return;
-        }
-        ready.value = true;
-        frozen.value = false;
-        await openedPlayer.play();
-      } on MediaException catch (error) {
-        if (error.reason != MediaFailure.cancelled) {
-          rethrow;
-        }
-        // Export cancels the active preview encode. Resume only the same
-        // outstanding preview request once the export has released the renderer.
-        await renderer.whenIdle;
-        if (context.mounted && generation.value == run) {
-          await prepare();
-        }
-      } finally {
-        if (context.mounted && generation.value == run) {
-          busy.value = false;
-        }
-      }
-    }
-
-    Future<void> toggle() async {
-      if (ready.value && player.active.value == owner) {
-        await player.playOrPause();
-      } else if (!busy.value && document.totalFrames > 0) {
-        ready.value = false;
-        if (playhead.value >= document.totalFrames) {
-          playhead.value = 0;
-        }
-        await prepare();
-      }
-    }
-
-    final latest = useRef(toggle)..value = toggle;
-    useEffect(() {
-      controller.togglePlay = () => editingRun(context, latest.value);
-      return () => controller.togglePlay = null;
-    }, [controller]);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final ratio = document.ratio.split(':').map(double.parse).toList();
-    final showing = (ready.value || frozen.value) && active == owner;
     final empty = document.totalFrames == 0;
-    Future<({ui.Image image, int frame})> capturePreview() async {
-      if (readyPlayer!.value.isPlaying) {
-        await readyPlayer.pause();
-      }
-      final before = playhead.value;
-      final snapshot = await player.captureFrame(owner);
-      // 播放头定期采样，暂停时让时间码与实际截到的画面对齐。期间手动拖动则保留新位置。
-      final frame =
-          (snapshot.timestamp.inMicroseconds *
-                  editingFps /
-                  Duration.microsecondsPerSecond)
-              .round()
-              .clamp(0, document.totalFrames - 1);
-      if (context.mounted &&
-          ready.value &&
-          player.active.value == owner &&
-          session.document == document &&
-          !readyPlayer.value.isPlaying &&
-          playhead.value == before) {
-        syncingPosition.value = true;
-        playhead.value = frame;
-        syncingPosition.value = false;
-      }
-      return (image: snapshot.image, frame: frame);
-    }
-
     final viewportBg = editingViewportColor(colors);
     final viewportFg = editingViewportForeground(colors);
     return Column(
@@ -279,7 +134,7 @@ class EditingPreview extends HookConsumerWidget {
                         ? SystemMouseCursors.basic
                         : SystemMouseCursors.click,
                     child: GestureDetector(
-                      onTap: empty ? null : () => editingRun(context, toggle),
+                      onTap: empty ? null : live.toggle,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: viewportBg,
@@ -300,14 +155,21 @@ class EditingPreview extends HookConsumerWidget {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              if (showing)
-                                VideoPlayer(player.player)
-                              else if (still != null)
-                                Image.memory(
-                                  still,
-                                  fit: BoxFit.contain,
-                                  gaplessPlayback: true,
-                                ),
+                              ValueListenableBuilder<EditingPicture?>(
+                                valueListenable: live.picture,
+                                builder: (_, frame, _) => frame != null
+                                    ? RawImage(
+                                        image: frame.image,
+                                        fit: BoxFit.contain,
+                                      )
+                                    : still != null
+                                    ? Image.memory(
+                                        still,
+                                        fit: BoxFit.contain,
+                                        gaplessPlayback: true,
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
                               if (empty)
                                 Center(
                                   child: Padding(
@@ -365,101 +227,23 @@ class EditingPreview extends HookConsumerWidget {
                                     ),
                                   ),
                                 )
-                              else if (readyPlayer == null &&
-                                  (busy.value || showing || still == null))
-                                ColoredBox(
-                                  color: showing || still != null
-                                      ? viewportBg.withValues(alpha: .64)
-                                      : Colors.transparent,
-                                  child: Center(
-                                    child: Padding(
-                                      padding: EdgeInsets.all(
-                                        touch
-                                            ? RevericSpacing.xs
-                                            : RevericSpacing.lg,
-                                      ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (!touch && !busy.value) ...[
-                                            Container(
-                                              width: 40,
-                                              height: 40,
-                                              decoration: BoxDecoration(
-                                                color: viewportFg.withValues(
-                                                  alpha: .1,
-                                                ),
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: viewportFg.withValues(
-                                                    alpha: .16,
-                                                  ),
-                                                ),
-                                              ),
-                                              child: Center(
-                                                child: RevericIcon(
-                                                  RevericIcons.play_arrow,
-                                                  size: 16,
-                                                  color: viewportFg.withValues(
-                                                    alpha: .88,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(
-                                              height: RevericSpacing.md,
-                                            ),
-                                          ],
-                                          Flexible(
-                                            child: Text(
-                                              context.t(
-                                                busy.value
-                                                    ? LocaleKeys
-                                                          .editingPreparing
-                                                    : LocaleKeys
-                                                          .editingPreviewStale,
-                                                namedArgs: {
-                                                  'percent':
-                                                      '${(progress.value * 100).floor()}',
-                                                },
-                                              ),
-                                              textAlign: TextAlign.center,
-                                              maxLines: touch ? 2 : null,
-                                              overflow: touch
-                                                  ? TextOverflow.ellipsis
-                                                  : null,
-                                              style: typo.uiSmall.copyWith(
-                                                color: viewportFg.withValues(
-                                                  alpha: .82,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          if (busy.value) ...[
-                                            const SizedBox(
-                                              height: RevericSpacing.sm,
-                                            ),
-                                            SizedBox(
-                                              width: 136,
-                                              child: ClipRRect(
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                      RevericRadius.capsule,
-                                                    ),
-                                                child: LinearProgressIndicator(
-                                                  value: progress.value,
-                                                  minHeight: 3,
-                                                  backgroundColor: viewportFg
-                                                      .withValues(alpha: .18),
-                                                  valueColor:
-                                                      AlwaysStoppedAnimation(
-                                                        viewportFg,
-                                                      ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
+                              else if (live.preparing ||
+                                  live.failed ||
+                                  (!live.active && still == null))
+                                Center(
+                                  child: Text(
+                                    context.t(
+                                      live.failed
+                                          ? LocaleKeys.editingRenderFailed
+                                          : live.preparing
+                                          ? LocaleKeys.editingPreparing
+                                          : LocaleKeys.editingPreviewStale,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                    style: typo.uiSmall.copyWith(
+                                      color: viewportFg,
+                                      backgroundColor: viewportBg.withValues(
+                                        alpha: .7,
                                       ),
                                     ),
                                   ),
@@ -478,16 +262,17 @@ class EditingPreview extends HookConsumerWidget {
         LayoutBuilder(
           builder: (context, constraints) => _Transport(
             controller: controller,
-            player: readyPlayer,
+            playing: live.playing || live.preparing,
             touch: touch,
             frameChat: EditingFrameChat(
               controller: controller,
               renderer: renderer,
-              preparing: busy.value,
-              capturePreview: readyPlayer == null ? null : capturePreview,
+              preparing: live.preparing,
+              onAddFrame: onAddFrame,
+              capturePreview: live.active ? live.capture : null,
               compact: constraints.maxWidth < 560,
             ),
-            onToggle: () => editingRun(context, toggle),
+            onToggle: live.toggle,
           ),
         ),
       ],
@@ -495,139 +280,102 @@ class EditingPreview extends HookConsumerWidget {
   }
 }
 
-/// 暂停时按播放头从主轨源素材抽一帧；不含叠加层和字幕，只保证拖动播放头时有画面可看。
+/// 只提交停止拖动后的最新请求，旧任务即使晚返回也不能覆盖新帧。
 Uint8List? _useStill(
-  WidgetRef ref,
+  Object? publication,
   EditingController controller,
-  EditingRenderer renderer, {
+  EditingRenderer renderer,
+  EditingPlayback live, {
   required bool enabled,
 }) {
-  final frames = useMemoized(() => <(AssetResourceRef, int), Uint8List>{});
-  final request = useValueNotifier<({String id, bool image, int at})?>(
-    null,
-    [enabled, controller],
-  );
-  final requested = useValueListenable(request);
-  final timer = useRef<Timer?>(null);
-  final document = controller.session.document;
-  final resource = controller.sources[requested?.id]?.resource;
-  final media = enabled && resource != null
-      ? ref
-            .watch(
-              workAssetFileProvider((
-                work: controller.session.projects.work,
-                resource: resource,
-              )),
-            )
-            .value
-      : null;
-
-  Future<Uint8List?> load(
-    AssetFile media,
-    int at,
-    bool image,
-    MediaCancellation token,
-  ) async {
-    final key = (media.resource, at);
-    final hit = frames.remove(key);
-    if (hit != null) {
-      frames[key] = hit;
-      return hit;
-    }
-    final release = media.handle.retain();
-    try {
-      final bytes = image
-          ? await media.file.readAsBytes()
-          : await renderer.sourceFrame(media.file, token, timestampUs: at);
-      if (token.cancelled) {
+  final doc = controller.doc;
+  final bytes = useState<Uint8List?>(null);
+  useEffect(
+    () {
+      if (!enabled || doc.totalFrames == 0) {
         return null;
       }
-      frames[key] = bytes;
-      if (frames.length > 32) {
-        frames.remove(frames.keys.first);
+      // 缓存只在工程、素材版本和脚本快照都未变时复用。
+      final cache = <int, Uint8List>{};
+      Timer? timer;
+      MediaCancellation? pending;
+      void cancel() {
+        timer?.cancel();
+        unawaited(pending?.cancel());
       }
-      return bytes;
-    } on MediaException catch (error) {
-      if (error.reason != MediaFailure.cancelled) {
-        _log.warning('still frame failed: $error');
-      }
-    } on FormatException catch (error) {
-      // 源素材在该位置没有画面（例如超出实际时长）。
-      _log.warning('still frame missing: $error');
-    } on FileSystemException catch (error, stack) {
-      _log.error(
-        'still frame read failed',
-        error: FileSystemException(error.message, null, error.osError),
-        stackTrace: stack,
-      );
-    } finally {
-      await release();
-    }
-    return null;
-  }
 
-  Timer? schedule() {
-    timer.value?.cancel();
-    timer.value = null;
-    if (!enabled || document == null) {
-      return null;
-    }
-    final next = Timer(const Duration(milliseconds: 80), () {
-      final frame = controller.playhead.value;
-      final clip = document.mainClips
-          .where((c) => frame >= c.startFrame && frame < c.endFrame)
-          .firstOrNull;
-      final media = clip?.media;
-      if (clip == null || media == null || document.mainTrack.hidden) {
-        request.value = null;
-        return;
+      void schedule() {
+        cancel();
+        timer = Timer(const Duration(milliseconds: 80), () async {
+          final token = pending = MediaCancellation();
+          final frame = controller.playhead.value.clamp(0, doc.totalFrames - 1);
+          final hit = cache.remove(frame);
+          if (hit != null) {
+            cache[frame] = hit;
+            bytes.value = hit;
+            live.finishStillRequest();
+            return;
+          }
+          try {
+            final png = await renderer.frameAt(
+              doc,
+              frame,
+              cancellation: token,
+              resolution: '${controller.previewResolution.value}p',
+            );
+            if (!token.cancelled) {
+              if (cache.length >= 12) {
+                cache.remove(cache.keys.first);
+              }
+              cache[frame] = png;
+              bytes.value = png;
+              live.finishStillRequest();
+            }
+          } catch (error, stack) {
+            if (!token.cancelled) {
+              bytes.value = null;
+              live.finishStillRequest();
+              _log.error(
+                'composite preview failed frame=$frame',
+                error: error,
+                stackTrace: stack,
+              );
+            }
+          }
+        });
       }
-      final image = media.source.mediaType == 'image';
-      request.value = (
-        id: media.source.assetId,
-        image: image,
-        at: image ? 0 : media.sourceUsAt(frame - clip.startFrame),
-      );
-    });
-    timer.value = next;
-    return next;
-  }
 
-  useOnListenableChange(controller.playhead, schedule);
-  useEffect(() {
-    final scheduled = schedule();
-    return () => scheduled?.cancel();
-  }, [enabled, document, controller]);
-  useEffect(() => () => timer.value?.cancel(), const []);
-  final token = useMemoized(MediaCancellation.new, [
-    media,
-    requested,
-    renderer,
-  ]);
-  useEffect(
-    () =>
-        () => unawaited(token.cancel()),
-    [token],
+      controller.playhead.addListener(schedule);
+      schedule();
+      return () {
+        controller.playhead.removeListener(schedule);
+        cancel();
+      };
+    },
+    [
+      enabled,
+      live,
+      controller,
+      doc,
+      controller.sources,
+      renderer,
+      publication,
+      controller.previewResolution.value,
+    ],
   );
-  final frame = useMemoized(
-    () => media == null || requested == null
-        ? null
-        : load(media, requested.at, requested.image, token),
-    [token],
-  );
-  return useFuture(frame, preserveState: false).data;
+  return doc.totalFrames == 0 ? null : bytes.value;
 }
 
 class _Transport extends StatelessWidget {
   const _Transport({
     required this.controller,
-    required this.player,
+    required this.playing,
     required this.frameChat,
     required this.onToggle,
     required this.touch,
   });
   final EditingController controller;
-  final VideoPlayerController? player;
+  final bool playing;
   final Widget frameChat;
   final VoidCallback onToggle;
   final bool touch;
@@ -688,36 +436,32 @@ class _Transport extends StatelessWidget {
                 onPressed: controller.previousCut,
               ),
               const SizedBox(width: RevericSpacing.xs),
-              ListenableBuilder(
-                listenable: player ?? controller.playhead,
-                builder: (context, _) {
-                  final on = player?.value.isPlaying ?? false;
-                  return Tooltip(
-                    message: context.t(
-                      on ? LocaleKeys.commonPause : LocaleKeys.commonPlay,
-                    ),
-                    child: Material(
-                      color: doc.totalFrames == 0
-                          ? colors.accent.withValues(alpha: .35)
-                          : colors.accent,
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: doc.totalFrames == 0 ? null : onToggle,
-                        child: SizedBox.square(
-                          dimension: 32,
-                          child: Center(
-                            child: RevericIcon(
-                              on ? RevericIcons.pause : RevericIcons.play_arrow,
-                              size: 14,
-                              color: colors.onAccent,
-                            ),
-                          ),
+              Tooltip(
+                message: context.t(
+                  playing ? LocaleKeys.commonPause : LocaleKeys.commonPlay,
+                ),
+                child: Material(
+                  color: doc.totalFrames == 0
+                      ? colors.accent.withValues(alpha: .35)
+                      : colors.accent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: doc.totalFrames == 0 ? null : onToggle,
+                    child: SizedBox.square(
+                      dimension: 32,
+                      child: Center(
+                        child: RevericIcon(
+                          playing
+                              ? RevericIcons.pause
+                              : RevericIcons.play_arrow,
+                          size: 14,
+                          color: colors.onAccent,
                         ),
                       ),
                     ),
-                  );
-                },
+                  ),
+                ),
               ),
               const SizedBox(width: RevericSpacing.xs),
               RevericIconButton(
@@ -737,7 +481,7 @@ class _Transport extends StatelessWidget {
                           TextSpan(
                             children: [
                               TextSpan(
-                                text: editingTimecode(frame),
+                                text: editingTimecode(frame, doc.fps),
                                 style: typo.mono.copyWith(
                                   fontSize: 12.5,
                                   color: colors.textPrimary,
@@ -749,7 +493,8 @@ class _Transport extends StatelessWidget {
                                 ),
                               ),
                               TextSpan(
-                                text: ' / ${editingTimecode(doc.totalFrames)}',
+                                text:
+                                    ' / ${editingTimecode(doc.totalFrames, doc.fps)}',
                                 style: typo.mono.copyWith(
                                   fontSize: 11,
                                   color: colors.textMuted,

@@ -16,6 +16,10 @@ import '../../../models/tool_permission.dart';
 import '../../../models/production/media.dart';
 import '../../../models/production/settings.dart';
 import '../../editing/service.dart';
+import '../../editing/compose_sources.dart';
+import '../../compose/library.dart';
+import '../../compose/draw_list.dart';
+
 import '../../editing/agent_commands.dart';
 import '../../editing/render_service.dart';
 import '../../production/ffmpeg_runner.dart';
@@ -44,6 +48,8 @@ class EditingToolHost {
   ) async {
     try {
       return await _run(action, options, context, operations, callId);
+    } on ComposeException catch (error) {
+      throw ToolOperationException(error.code, error.message);
     } on EditingConflict {
       throw const ToolOperationException(
         'conflict',
@@ -128,9 +134,12 @@ class EditingToolHost {
       };
     }
     if (action == 'create') {
-      keys(options, {'title', 'ratio', 'episode_id'});
+      keys(options, {'title', 'ratio', 'episode_id', 'fps'});
       final title = text(options, 'title');
-      final doc = EditingDocument.empty(text(options, 'ratio'));
+      final doc = EditingDocument.empty(
+        text(options, 'ratio'),
+        fps: options.containsKey('fps') ? number(options, 'fps') : editingFps,
+      )..validate();
       final canvasWork = await canvas.shots.isCanvasWork;
       final String episodeId;
       if (canvasWork) {
@@ -147,6 +156,7 @@ class EditingToolHost {
         (await canvas.ensureCanvas(episodeId)).id,
         title: title,
         ratio: doc.ratio,
+        document: doc,
       );
       final id = node.editingId!;
       return {
@@ -156,7 +166,7 @@ class EditingToolHost {
         'node_id': node.id,
         'node_path': productionNodePath(episodeId, node.id),
         'revision': (await service.read(id)).revision,
-        'fps': editingFps,
+        'fps': doc.fps,
         'ratio': doc.ratio,
         'total_frames': doc.totalFrames,
         'track_ids': [for (final track in doc.tracks) track.id],
@@ -172,6 +182,7 @@ class EditingToolHost {
       'export',
       'frames',
       'inspect_audio',
+      'analyze_beats',
       'visualize_audio',
       'listen_audio',
     }.contains(action)) {
@@ -183,7 +194,10 @@ class EditingToolHost {
     keys(options, switch (action) {
       'read' => {'editing_id', 'track_id', 'start_frame', 'end_frame'},
       'duplicate' => {'editing_id', 'title', 'expected_revision'},
-      'inspect_audio' || 'visualize_audio' || 'listen_audio' => {
+      'inspect_audio' ||
+      'analyze_beats' ||
+      'visualize_audio' ||
+      'listen_audio' => {
         'editing_id',
         'expected_revision',
         'start_frame',
@@ -214,10 +228,9 @@ class EditingToolHost {
         'editing_id': id,
         'title': session.title,
         'revision': session.revision,
-        'fps': editingFps,
-        'ratio': session.document!.ratio,
-        'tracks': session.document!.tracks.map((t) => t.toJson()).toList(),
-        'clips': session.document!.clips.map((c) => c.toJson()).toList(),
+        ...(session.document!.toJson()
+          ..remove('format')
+          ..remove('version')),
         'total_frames': session.document!.totalFrames,
       };
       // Mutations report what changed; Read returns the whole timeline.
@@ -301,7 +314,7 @@ class EditingToolHost {
           'node_id': node.id,
           'node_path': productionNodePath(episodeId, node.id),
           'revision': (await service.read(newId)).revision,
-          'fps': editingFps,
+          'fps': copyDoc.fps,
           'ratio': copyDoc.ratio,
           'total_frames': copyDoc.totalFrames,
         };
@@ -313,6 +326,9 @@ class EditingToolHost {
       if (action == 'apply') {
         final commands = EditingAgentCommands.parse(options['commands']);
         final before = session.document!;
+        late final scripts = EditingScripts(
+          ComposeLibrary(service.work.workId),
+        );
         final engine = EditingAgentCommands((command) async {
           if ((command['path'] == null) ==
               (command['production_clip_id'] == null)) {
@@ -339,10 +355,18 @@ class EditingToolHost {
             )).id;
           }
           return service.source(assetId);
-        });
+        }, readScript: (ref) => scripts.read(ref));
         final results = await session.transact(expected, (doc, title) async {
           final result = await engine.apply(doc, title, commands);
-          await service.verify(result.document, MediaCancellation());
+          if (service is EditingService && result.document.scripts.isNotEmpty) {
+            await service.verifyWithScripts(
+              result.document,
+              MediaCancellation(),
+              scripts: scripts,
+            );
+          } else {
+            await service.verify(result.document, MediaCancellation());
+          }
           if (context.cancellationToken?.isCancellationRequested == true) {
             throw const ToolOperationException(
               'cancelled',
@@ -366,7 +390,9 @@ class EditingToolHost {
         };
       }
       final target = (work: service.work, editingId: id);
-      final frozen = session.document!;
+      final frozen = await session.document!.pinned(
+        () => ComposeLibrary(service.work.workId),
+      );
       final exporting = action == 'export';
       final requested =
           options['resolution'] ?? ProductionSettings.defaultResolution;
@@ -433,6 +459,28 @@ class EditingToolHost {
           );
           try {
             operation.checkCancelled();
+            if (action == 'analyze_beats') {
+              final start = number(options, 'start_frame'),
+                  end = number(options, 'end_frame');
+              final pcm = await renderer.previewAudio(
+                frozen,
+                start,
+                end,
+                cancellation: token,
+                soloClipId: options.containsKey('solo_clip_id')
+                    ? text(options, 'solo_clip_id')
+                    : null,
+              );
+              return {
+                'ok': true,
+                'editing_id': id,
+                'revision': expected,
+                'fps': frozen.fps,
+                'start_frame': start,
+                'end_frame': end,
+                'beats': editingBeatMarkers(pcm, start, frozen.fps),
+              };
+            }
             if (action == 'visualize_audio' || action == 'listen_audio') {
               final result = await editingAudioContent(
                 files,
@@ -470,13 +518,13 @@ class EditingToolHost {
                 'ok': true,
                 'editing_id': id,
                 'revision': expected,
-                'fps': editingFps,
+                'fps': frozen.fps,
                 'start_frame': first,
                 'end_frame': end,
                 'clips': audio.clips,
                 'mix': audio.mix.levels(
                   origin: first,
-                  samplesPerUnit: editingSamplesPerFrame,
+                  samplesPerUnit: editingSampleRate ~/ frozen.fps,
                   window: 1,
                   unit: 'frame',
                 ),
@@ -500,7 +548,7 @@ class EditingToolHost {
                 ),
                 'editing_id': id,
                 'revision': expected,
-                'fps': editingFps,
+                'fps': frozen.fps,
               }, files);
             }
             final encoded = await renderer.render(
@@ -527,6 +575,11 @@ class EditingToolHost {
                   'ok': true,
                   'editing_id': id,
                   'revision': expected,
+                  if (frozen.scripts.isNotEmpty)
+                    'compose_bindings': [
+                      for (final (ref, role) in frozen.scripts)
+                        {'role': role, ...ref.toJson()},
+                    ],
                   'output': await outputSummary(
                     canvas,
                     node,

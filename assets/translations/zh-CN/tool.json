@@ -293,6 +293,7 @@
   "tool.run_editing_apply": "调整剪辑",
   "tool.run_editing_preview": "预览视频",
   "tool.run_editing_frames": "查看剪辑画面",
+  "tool.run_editing_analyze_beats": "检测时间线节拍",
   "tool.run_editing_inspect_audio": "检查时间线音频",
   "tool.run_editing_visualize_audio": "可视化时间线音频",
   "tool.run_editing_listen_audio": "试听时间线音频",

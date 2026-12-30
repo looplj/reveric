@@ -64,12 +64,12 @@ void editingSay(BuildContext context, String message) =>
       ..showSnackBar(SnackBar(content: Text(message)));
 
 /// 00:23.12（分:秒.帧）
-String editingTimecode(int frame) =>
-    '${(frame ~/ (editingFps * 60)).toString().padLeft(2, '0')}:${(frame ~/ editingFps % 60).toString().padLeft(2, '0')}.${(frame % editingFps).toString().padLeft(2, '0')}';
+String editingTimecode(int frame, [int fps = editingFps]) =>
+    '${(frame ~/ (fps * 60)).toString().padLeft(2, '0')}:${(frame ~/ fps % 60).toString().padLeft(2, '0')}.${(frame % fps).toString().padLeft(2, '0')}';
 
 /// 12.5s
-String editingDurationLabel(int frames) =>
-    '${editingSeconds(frames).toStringAsFixed(1)}s';
+String editingDurationLabel(int frames, [int fps = editingFps]) =>
+    '${editingSeconds(frames, fps).toStringAsFixed(1)}s';
 
 /// 1.5x、0.25x
 String editingSpeedLabel(double speed) =>
@@ -127,9 +127,13 @@ Color editingViewportColor(RevericColors colors) => colors.isDark
 Color editingViewportForeground(RevericColors colors) =>
     colors.isDark ? colors.textSecondary : colors.surface;
 
-String editingClipLabel(EditingController controller, EditingClip clip) =>
-    switch (clip.content) {
-      EditingTextContent(:final text) => text,
-      EditingSourceContent(:final source) =>
-        clip.name.isNotEmpty ? clip.name : controller.sourceName(source),
-    };
+String editingClipLabel(
+  EditingController controller,
+  EditingClip clip,
+) => switch (clip.content) {
+  EditingTextContent(:final text) => text,
+  EditingVideoContent(:final compose?) =>
+    '${clip.name.isEmpty ? "Compose" : clip.name} · ${compose.revision == null ? "↻" : "v${compose.revision}"}',
+  EditingSourceContent(:final source) =>
+    clip.name.isNotEmpty ? clip.name : controller.sourceName(source),
+};

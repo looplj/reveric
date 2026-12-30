@@ -141,15 +141,84 @@ class ComposeCanvasRenderer {
     double scale = 1.0,
     bool asPng = false,
   }) async {
-    await _ensureShaders();
-    final outW = math.max(2, ((width * scale) / 2).round() * 2);
-    final outH = math.max(2, ((height * scale) / 2).round() * 2);
-    Future<Uint8List> draw(_GpuRenderer? gpuRenderer) => _renderFrame(
+    return _render(
       plan,
       width: width,
       height: height,
       decoder: decoder,
+      scale: scale,
       asPng: asPng,
+      output: (image, gpuRenderer) async {
+        final data = gpuRenderer == null || asPng
+            ? await image.toByteData(
+                format: asPng
+                    ? ui.ImageByteFormat.png
+                    : ui.ImageByteFormat.rawRgba,
+              )
+            : await gpuRenderer.read(image);
+        if (asPng &&
+            gpuRenderer != null &&
+            (await Future.wait(gpuRenderer._commands)).contains(false)) {
+          throw const ComposeException(
+            'shader_render_error',
+            'GPU submission failed during frame capture.',
+          );
+        }
+        if (data == null) {
+          throw const ComposeException(
+            'render_failed',
+            'Failed to read frame pixels.',
+          );
+        }
+        return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      },
+    );
+  }
+
+  /// 实时预览直接持有合成图像，显示结束后由调用方 dispose。
+  Future<ui.Image> renderImage(
+    ComposeFramePlan plan, {
+    required int width,
+    required int height,
+    required ComposeFrameDecoder decoder,
+    double scale = 1,
+  }) => _render(
+    plan,
+    width: width,
+    height: height,
+    decoder: decoder,
+    scale: scale,
+    asPng: false,
+    output: (image, renderer) async {
+      if (renderer != null &&
+          (await Future.wait(renderer._commands)).contains(false)) {
+        throw const ComposeException(
+          'shader_render_error',
+          'GPU submission failed during preview.',
+        );
+      }
+      return image.clone();
+    },
+  );
+
+  Future<T> _render<T>(
+    ComposeFramePlan plan, {
+    required int width,
+    required int height,
+    required ComposeFrameDecoder decoder,
+    required double scale,
+    required bool asPng,
+    required Future<T> Function(ui.Image, _GpuRenderer?) output,
+  }) async {
+    await _ensureShaders();
+    final outW = math.max(2, ((width * scale) / 2).round() * 2);
+    final outH = math.max(2, ((height * scale) / 2).round() * 2);
+    Future<T> draw(_GpuRenderer? gpuRenderer) => _renderFrame<T>(
+      plan,
+      width: width,
+      height: height,
+      decoder: decoder,
+      output: output,
       outW: outW,
       outH: outH,
       gpuRenderer: gpuRenderer,
@@ -194,12 +263,12 @@ class ComposeCanvasRenderer {
     }
   }
 
-  Future<Uint8List> _renderFrame(
+  Future<T> _renderFrame<T>(
     ComposeFramePlan plan, {
     required int width,
     required int height,
     required ComposeFrameDecoder decoder,
-    required bool asPng,
+    required Future<T> Function(ui.Image, _GpuRenderer?) output,
     required int outW,
     required int outH,
     required _GpuRenderer? gpuRenderer,
@@ -522,28 +591,7 @@ class ComposeCanvasRenderer {
       ui.Image? image;
       try {
         image = await picture.toImage(outW, outH);
-        final data = gpuRenderer == null || asPng
-            ? await image.toByteData(
-                format: asPng
-                    ? ui.ImageByteFormat.png
-                    : ui.ImageByteFormat.rawRgba,
-              )
-            : await gpuRenderer.read(image);
-        if (asPng &&
-            gpuRenderer != null &&
-            (await Future.wait(gpuRenderer._commands)).contains(false)) {
-          throw const ComposeException(
-            'shader_render_error',
-            'GPU submission failed during frame capture.',
-          );
-        }
-        if (data == null) {
-          throw const ComposeException(
-            'render_failed',
-            'Failed to read frame pixels.',
-          );
-        }
-        return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+        return await output(image, gpuRenderer);
       } finally {
         image?.dispose();
         picture.dispose();

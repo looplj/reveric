@@ -1956,6 +1956,17 @@ abstract final class LocaleKeys {
   static const editingRendering = 'screenplay.editing.rendering';
   static const editingReady = 'screenplay.editing.ready';
   static const editingCancelled = 'screenplay.editing.cancelled';
+  static const editingTransitionHandles =
+      'screenplay.editing.transitionHandles';
+  static const editingTransitionFreeze = 'screenplay.editing.transitionFreeze';
+  static const editingTransitionOverlap =
+      'screenplay.editing.transitionOverlap';
+  static const editingTransitionTime = 'screenplay.editing.transitionTime';
+  static const editingCrossfade = 'screenplay.editing.crossfade';
+  static const editingRotate = 'screenplay.editing.rotate';
+  static const editingFollowScript = 'screenplay.editing.followScript';
+  static const editingPinScript = 'screenplay.editing.pinScript';
+  static const editingRemoveTransition = 'screenplay.editing.removeTransition';
   static const editingRenderFailed = 'screenplay.editing.renderFailed';
   static const editingInvalidEdit = 'screenplay.editing.invalidEdit';
   static const editingSourceMissing = 'screenplay.editing.sourceMissing';
@@ -6310,6 +6321,7 @@ abstract final class LocaleKeys {
   static const toolRunEditingApply = 'tool.run_editing_apply';
   static const toolRunEditingPreview = 'tool.run_editing_preview';
   static const toolRunEditingFrames = 'tool.run_editing_frames';
+  static const toolRunEditingAnalyzeBeats = 'tool.run_editing_analyze_beats';
   static const toolRunEditingInspectAudio = 'tool.run_editing_inspect_audio';
   static const toolRunEditingVisualizeAudio =
       'tool.run_editing_visualize_audio';

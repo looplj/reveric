@@ -57,7 +57,7 @@ class ComposeVideoEncoder {
       throw const MediaException(MediaFailure.cancelled);
     }
     if (width < 2 ||
-        width > composeMaxDimension ||
+        (width > composeMaxDimension && (width > 5040 || height > 2160)) ||
         width.isOdd ||
         height < 2 ||
         height > composeMaxDimension ||

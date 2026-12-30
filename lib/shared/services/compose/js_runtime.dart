@@ -58,6 +58,7 @@ class ComposeJsSession {
   static Future<ComposeJsSession> open(
     String source, {
     ComposeRuntimeLimits limits = const ComposeRuntimeLimits(),
+    Map<String, String> assetBindings = const {},
   }) async {
     final bytes = utf8.encode(source).length;
     if (bytes == 0 || bytes > composeMaxSourceBytes) {
@@ -90,6 +91,18 @@ class ComposeJsSession {
         stage: 'load',
         limits: limits,
       );
+      if (assetBindings.isNotEmpty) {
+        final slots = [
+          for (final entry in assetBindings.entries) [entry.key, entry.value],
+        ];
+        await _evalWithTimeout(
+          engine,
+          'globalThis.__compose_bind_assets(${jsonEncode(slots)})',
+          limits.loadTimeout,
+          stage: 'bind_assets',
+          limits: limits,
+        );
+      }
       final configRaw = await _evalWithTimeout(
         engine,
         'globalThis.__compose_get_config()',
@@ -159,9 +172,29 @@ class ComposeJsSession {
     }
   }
 
-  Future<List<ComposeFramePlan>> _evaluateBatch(List<int> frames) async {
+  Future<ComposeFramePlan> timelineFrame(
+    int frame,
+    Map<String, dynamic> params, {
+    double? progress,
+  }) async {
+    if (frame < 0 || frame >= config.durationFrames) {
+      throw ComposeException(
+        'invalid_argument',
+        'Invalid script frame $frame.',
+      );
+    }
+    return (await _evaluateBatch(
+      [frame],
+      {'params': params, 'progress': ?progress},
+    )).single;
+  }
+
+  Future<List<ComposeFramePlan>> _evaluateBatch(
+    List<int> frames, [
+    Map<String, dynamic>? binding,
+  ]) async {
     var command =
-        'globalThis.__compose_render_frames(${jsonEncode(frames)},null,${_limits._batchBytes})';
+        'globalThis.__compose_render_frames(${jsonEncode(frames)},null,${_limits._batchBytes},${jsonEncode(binding)})';
     final watch = Stopwatch()..start();
     // 分别限制两种宿主调用，素材探测不占用排版额度。
     var remainingProbes = 64 * frames.length;
@@ -389,11 +422,11 @@ class ComposeJsSession {
   }
 
   /// 求值音频编排计划。
-  Future<ComposeAudioPlan> evaluateAudio() async {
+  Future<ComposeAudioPlan> evaluateAudio({Map<String, dynamic>? params}) async {
     _checkOpen();
     final raw = await _evalWithTimeout(
       _engine,
-      'globalThis.__compose_render_audio()',
+      'globalThis.__compose_render_audio(${jsonEncode(params)})',
       _limits.batchTimeout,
       stage: 'renderAudio',
       limits: _limits,

@@ -3,10 +3,14 @@
 //   lib/shared/services/editing/commands.dart
 //   lib/shared/services/editing/render_service.dart
 import 'dart:io';
+import 'package:reveric/shared/services/compose/draw_list.dart';
+import 'package:reveric/shared/services/compose/parameters.dart';
+import 'package:reveric/shared/services/editing/compose_sources.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/services/editing/disk_space.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/services/editing/commands.dart';
+import 'package:reveric/shared/services/editing/agent_commands.dart';
 import 'package:reveric/shared/services/editing/render_service.dart';
 import 'package:reveric/shared/database/type_converters.dart';
 
@@ -68,6 +72,239 @@ List<(String, int, int)> mainLayout(EditingDocument doc) => [
 ];
 
 void main() {
+  test(
+    'Compose bindings, visuals and range effects survive replacement and round trip',
+    () async {
+      final roles = <String>[];
+      final commands = EditingAgentCommands(
+        (_) async => videoSource,
+        readScript: (ref) async {
+          final role = switch (ref.composeId) {
+            'intro' => 'clip',
+            'fx' => 'effect',
+            _ => 'transition',
+          };
+          roles.add(role);
+          return EditingScript(
+            ref.composeId,
+            1,
+            role,
+            '',
+            ComposeConfig(
+              width: 320,
+              height: 180,
+              fps: 24,
+              durationFrames: 24,
+              sources: const {},
+              role: role,
+              parameters: const ComposeParameters({
+                'color': {'type': 'color', 'default': '#ffffff'},
+                'amount': {'type': 'number', 'min': 0, 'max': 1, 'default': 0},
+              }),
+            ),
+            false,
+          );
+        },
+      );
+      const animation = [
+        {'frame': 0, 'value': 0.0},
+        {'frame': 8, 'value': 1.0},
+      ];
+      const effect = {
+        'compose_id': 'fx',
+        'revision': 'latest',
+        'params': {'color': '#aabbcc'},
+        'keyframes': {'amount': animation},
+      };
+      final result = await commands.apply(fixture(), 'title', [
+        {
+          'op': 'add_compose',
+          'track_id': 'V1',
+          'index': 0,
+          'id': 'intro',
+          'compose': {'compose_id': 'intro', 'revision': 3},
+        },
+        {
+          'op': 'update_clip',
+          'clip_id': 'm1',
+          'fields': {
+            'effects': [effect],
+            'scale': 2,
+            'flip_x': true,
+            'rotation_deg': 32,
+            'crop': [0, .1, 1, .85],
+            'color_grade': {'vignette': .5},
+            'blend_mode': 'screen',
+            'keyframes': {'opacity': animation},
+          },
+        },
+        {'op': 'replace_source', 'clip_id': 'm1', 'path': 'replacement.mp4'},
+        {
+          'op': 'set_effect',
+          'start_frame': 12,
+          'duration_frames': 18,
+          'id': 'overlay',
+          'compose': effect,
+        },
+        {
+          'op': 'set_transition',
+          'id': 'join',
+          'track_id': 'V1',
+          'from_clip_id': 'intro',
+          'to_clip_id': 'm1',
+          'type': 'compose',
+          'time_mode': 'freeze',
+          'duration_frames': 9,
+          'compose': {'compose_id': 'join', 'revision': 1},
+        },
+        {
+          'op': 'update_clip',
+          'clip_id': 'sub',
+          'fields': {
+            'appearance': {
+              'weight': 600,
+              'color': '#aaaaff',
+              'animation': {'type': 'fade', 'enter_frames': 8},
+            },
+          },
+        },
+        {
+          'op': 'set_markers',
+          'markers': [
+            {'frame': 24, 'kind': 'beat'},
+          ],
+        },
+      ]);
+      final json = result.document.toJson();
+      final doc = EditingDocument.fromJson(json);
+      expect(doc.toJson(), json);
+      expect(roles, containsAll(['clip', 'effect', 'transition']));
+      expect(doc.mainClips[0].durationFrames, 24);
+      final c = doc.mainClips[1];
+      expect(c.effects.single.revision, isNull);
+      expect(c.effects.single.paramsAt(4)['amount'], .5);
+      expect(c.valueAt('opacity', 4, 1), .5);
+      expect((c.content as EditingVideoContent).transform.flipX, isTrue);
+      expect(doc.transitions.single.startAt(c), 20);
+      expect(doc.effects.single.endFrame, 30);
+      final resized = EditingCommands.setFrameRate(doc, 48);
+      expect(resized.markers.single.frame, 48);
+      expect(resized.transitions.single.startAt(resized.mainClips[1]), 39);
+      expect(resized.mainClips[1].effects.single.paramsAt(8)['amount'], .5);
+      expect(resized.totalFrames, doc.totalFrames * 2);
+      expect(
+        EditingDocument.fromJson(resized.toJson()).toJson(),
+        resized.toJson(),
+      );
+    },
+  );
+
+  test(
+    'overlap consumes exactly one window, adjacent handles require source material',
+    () async {
+      final engine = EditingAgentCommands((_) async => videoSource);
+      final original = fixture();
+      const join = {
+        'op': 'set_transition',
+        'id': 'j',
+        'track_id': 'V1',
+        'from_clip_id': 'm1',
+        'to_clip_id': 'm2',
+        'type': 'fade',
+        'duration_frames': 11,
+        'audio_crossfade': true,
+      };
+      final overlap = await engine.apply(original, 'title', [
+        {...join, 'time_mode': 'overlap'},
+      ]);
+      expect(overlap.document.totalFrames, original.totalFrames - 11);
+      expect(overlap.document.mainClips[1].startFrame, 85);
+      final updated = await engine.apply(overlap.document, 'title', [
+        {
+          'op': 'update_transition',
+          'id': 'j',
+          'fields': {'time_mode': 'handles'},
+        },
+      ]);
+      expect(updated.document.totalFrames, original.totalFrames);
+      expect(
+        updated.document.transitions.single.startAt(
+          updated.document.mainClips[1],
+        ),
+        91,
+      );
+      final cleaned = await engine.apply(overlap.document, 'title', [
+        {'op': 'remove_transition', 'id': 'j'},
+      ]);
+      expect(cleaned.document.toJson(), original.toJson());
+      for (final command in [
+        join,
+        {
+          ...join,
+          'time_mode': 'handles',
+          'from_clip_id': 'm2',
+          'to_clip_id': 'm3',
+        },
+        {...join, 'time_mode': 'overlap', 'duration_frames': 101},
+        {
+          ...join,
+          'time_mode': 'freeze',
+          'effects': {'typo': .5},
+        },
+        {
+          'op': 'update_clip',
+          'clip_id': 'm1',
+          'fields': {
+            'crop': [.7, 0, .2, 1],
+          },
+        },
+        {
+          'op': 'update_clip',
+          'clip_id': 'm1',
+          'fields': {
+            'keyframes': {
+              'x': [
+                {'frame': 96, 'value': .5},
+              ],
+            },
+          },
+        },
+      ]) {
+        await expectLater(
+          engine.apply(original, 'title', [command]),
+          throwsFormatException,
+        );
+      }
+      expect(original.toJson(), fixture().toJson());
+    },
+  );
+  test('48 fps split uses source time and clip-local animation', () {
+    final base = EditingCommands.setFrameRate(fixture(), 48);
+    final c = base.mainClips.first;
+    final doc = EditingCommands.update(
+      base,
+      c.copyWith(
+        keyframes: const {
+          'scale': [
+            EditingKeyframe(frame: 0, value: 1),
+            EditingKeyframe(frame: 96, value: 3),
+          ],
+        },
+      ),
+    );
+    final split = EditingCommands.split(doc, 'm1', 48);
+    expect(split.mainClips[1].media!.sourceInUs, 1000000);
+    expect(split.mainClips[1].sourceEndUsAt(48), 4000000);
+    expect(split.mainClips[1].valueAt('scale', 0, 0), 2);
+    expect(
+      split.mainClips.first.valueAt('scale', 47, 0),
+      closeTo(1 + 47 / 48, 1e-9),
+    );
+    final trimmed = EditingCommands.trim(split, 'm1', 24, 35);
+    expect(trimmed.mainClips.first.media!.sourceInUs, 500000);
+    expect(trimmed.mainClips.first.valueAt('scale', 0, 0), closeTo(1.5, 1e-9));
+  });
+
   test(
     'native capacity query returns available bytes without ABI overflow',
     () {
@@ -338,13 +575,13 @@ void main() {
       });
       expect(
         () => update(
-          content.copyWith(transform: content.transform.copyWith(scale: 2.5)),
+          content.copyWith(transform: content.transform.copyWith(scale: 4.5)),
         ),
         throwsA(
           isA<FormatException>().having(
             (e) => e.message,
             'message',
-            contains('.2..2'),
+            contains('.2..4'),
           ),
         ),
       );
@@ -555,7 +792,7 @@ void main() {
     for (final content in [
       first.media!.copyWith(gainDb: 13),
       (first.content as EditingVideoContent).copyWith(
-        transform: const EditingTransform(scale: 1.5),
+        transform: const EditingTransform(scale: 4.5),
       ),
     ]) {
       final permissive = doc.copyWith(

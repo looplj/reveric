@@ -55,6 +55,12 @@ compose({
 });
 ```
 
+Timeline bindings (Run editing):
+- Use config.role 'clip' (default), 'effect' or 'transition'. Persist media as asset_id. Effects and transitions are visual-only. Inspect them with editing frames or preview after binding.
+- Declare config.params, e.g. `{amount:{type:'number',min:0,max:1,default:0.5,label:'Glow'},ink:{type:'color',default:'#FFFFFF'}}`. Other types: boolean and string. Read ctx.params per frame. audio.params has static clip values.
+- Effects draw the current clip or lower timeline using `ctx.drawInput('input',{effects:[{type:'bloomGlow',intensity:ctx.params.amount}]})`. The options are saveLayer options. Multiple calls are allowed. Effects hold their last frame after durationFrames.
+- Transitions receive eased ctx.progress in [0,1], e.g. `ctx.drawInput('from'); ctx.drawInput('to',{opacity:ctx.progress})`. The script's frame clock spans its full duration over the transition window.
+
 Frame callbacks must be synchronous and deterministic. Use frame/t or seeded rng, never mutable counters. Uncached source metadata or text layout can restart the current frame. Plan static curves outside renderFrame.
 - For multi-track animation, path following, shape morphs, repeaters, particles or a perspective camera, read `Run compose spec` with topic `motion`.
 - `ctx.frame` and `ctx.t` (seconds) start at zero in each sequence and staggered copy. `ctx.absoluteFrame` and `ctx.absoluteT` always refer to the full composition. `ctx.fps` and `ctx.durationFrames` describe the full output. Drawing callbacks receive the current context first. Use `stdlib` for rectangle layout, sequences, animated text and transitions. See `shaders` for built-in effects and desktop GLSL fragments and filters. See `mesh` for desktop vertex animation.

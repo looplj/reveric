@@ -70,10 +70,10 @@ class EditingTimelineClip extends HookWidget {
     // 源素材能提供的区间：左边最多拉回到源头，右边到源尾。
     final headroom = source == null || source.mediaType == 'image'
         ? null
-        : media!.framesFromSourceStart;
+        : media!.framesFromSourceStartAt(doc.fps);
     final tailroom = source == null || source.mediaType == 'image'
         ? null
-        : media!.framesToSourceEnd - c.durationFrames;
+        : media!.framesToSourceEndAt(doc.fps) - c.durationFrames;
     final neighbours = doc.clips.where(
       (o) => o.trackId == c.trackId && o.id != c.id,
     );
@@ -194,7 +194,13 @@ class EditingTimelineClip extends HookWidget {
       if (current == null || !moved) {
         return;
       }
-      editingRun(context, () {
+      editingRun(context, () async {
+        final schemas = current == _Drag.left || current == _Drag.right
+            ? await controller.parameterSchemas(c)
+            : null;
+        if (!context.mounted || !identical(doc, controller.session.document)) {
+          return;
+        }
         final next = switch (current) {
           _Drag.move => EditingCommands.move(
             doc,
@@ -215,12 +221,14 @@ class EditingTimelineClip extends HookWidget {
             c.id,
             c.startFrame + offset,
             c.endFrame,
+            schemas: schemas!,
           ),
           _Drag.right => EditingCommands.trim(
             doc,
             c.id,
             c.startFrame,
             c.endFrame + offset,
+            schemas: schemas!,
           ),
         };
         if (!identical(next, doc)) {
@@ -362,7 +370,7 @@ class EditingTimelineClip extends HookWidget {
           Positioned.fill(
             child: Tooltip(
               message:
-                  '${editingClipLabel(controller, c)} · ${editingDurationLabel(c.durationFrames)}',
+                  '${editingClipLabel(controller, c)} · ${editingDurationLabel(c.durationFrames, doc.fps)}',
               waitDuration: const Duration(milliseconds: 600),
               child: GestureDetector(
                 dragStartBehavior: DragStartBehavior.down,
@@ -558,7 +566,7 @@ class EditingTimelineClip extends HookWidget {
                               right: selected ? 9 : 6,
                               bottom: 4,
                               child: Text(
-                                editingDurationLabel(c.durationFrames),
+                                editingDurationLabel(c.durationFrames, doc.fps),
                                 style: typo.mono.copyWith(
                                   color: ink.withValues(alpha: .78),
                                   fontSize: 9.5,
@@ -604,12 +612,14 @@ class EditingTimelineClip extends HookWidget {
                                     (mode.value == _Drag.left
                                         ? -frames
                                         : frames),
+                                doc.fps,
                               ),
                             },
                           )
                         : editingDurationLabel(
                             c.durationFrames +
                                 (mode.value == _Drag.left ? -frames : frames),
+                            doc.fps,
                           ),
                     maxLines: 1,
                     softWrap: false,

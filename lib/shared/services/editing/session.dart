@@ -9,6 +9,7 @@ import '../../database/novel_content_database.dart' show VideoEditingRow;
 import '../../models/editing/document.dart';
 import '../../models/optional.dart';
 import 'service.dart';
+import 'compose_sources.dart';
 import '../production/ffmpeg_runner.dart';
 
 class EditingSession extends ChangeNotifier {
@@ -74,7 +75,20 @@ class EditingSession extends ChangeNotifier {
   int revision = 0;
   String? selectedId;
   Object? error;
-  EditingSourceProblem? sourceProblem;
+  EditingSourceProblem? _sourceProblem;
+  EditingSourceProblem? get sourceProblem {
+    final problem = _sourceProblem;
+    if (problem == null || problem.ids.isNotEmpty) {
+      return problem;
+    }
+    return document!.scripts.any(
+          (entry) =>
+              problem.scripts.contains((entry.$1.composeId, entry.$1.revision)),
+        )
+        ? problem
+        : null;
+  }
+
   final _sourceToken = MediaCancellation();
   bool saving = false;
   bool _disposed = false;
@@ -101,11 +115,11 @@ class EditingSession extends ChangeNotifier {
     document = _saved = row.document;
     revision = row.revision;
     error = null;
-    sourceProblem = null;
+    _sourceProblem = null;
     try {
       await projects.verify(row.document, _sourceToken);
     } on EditingSourceProblem catch (problem) {
-      sourceProblem = problem;
+      _sourceProblem = problem;
     }
     _notify();
   }
@@ -130,8 +144,8 @@ class EditingSession extends ChangeNotifier {
       _past.removeAt(0);
     }
     _future.clear();
-    if (sourceProblem != null) {
-      final remaining = sourceProblem!.ids.where((id) {
+    if (_sourceProblem case final problem? when problem.ids.isNotEmpty) {
+      final remaining = problem.ids.where((id) {
         final old = document?.clips.where((c) => c.id == id).firstOrNull;
         final replacement = next.clips.where((c) => c.id == id).firstOrNull;
         return old != null &&
@@ -144,9 +158,9 @@ class EditingSession extends ChangeNotifier {
             old.media?.speed == replacement.media?.speed &&
             old.durationFrames == replacement.durationFrames;
       }).toList();
-      sourceProblem = remaining.isEmpty
+      _sourceProblem = remaining.isEmpty && problem.scripts.isEmpty
           ? null
-          : EditingSourceProblem(remaining);
+          : EditingSourceProblem(remaining, scripts: problem.scripts);
     }
     document = next;
     _notify();

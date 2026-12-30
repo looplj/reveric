@@ -253,7 +253,7 @@ class _EditingWorkspace extends HookConsumerWidget {
       ?(doc?.ratio ?? ratio),
       if (settings?.resolution case final value?)
         ProductionSettings.resolutionLabel(value),
-      '$editingFps fps',
+      '${doc?.fps ?? editingFps} fps',
     ].join(' · ');
 
     Future<void> openPanel({required bool assets}) async {
@@ -1063,9 +1063,7 @@ class _Banner extends StatelessWidget {
     final problem = session.sourceProblem;
     final broken = problem == null
         ? const <EditingClip>[]
-        : session.document?.clips
-                  .where((c) => problem.ids.contains(c.id))
-                  .toList() ??
+        : session.document?.clips.where(problem.affects).toList() ??
               const <EditingClip>[];
     final icon = RevericIcon(
       RevericIcons.warning_circle,

@@ -29,7 +29,7 @@ import '../../models/ask_user_models.dart';
 import '../../models/asset_purpose.dart';
 import '../../models/content_kind.dart';
 import '../../models/director/document.dart';
-import '../../models/editing/document.dart';
+import '../editing/script_package.dart';
 import '../../models/production/media.dart';
 import '../../models/production/settings.dart';
 import '../../models/production/style.dart';
@@ -338,6 +338,7 @@ inspectProductionCanvasPublication({
   final source = await canvas.db.transaction(
     () => _readPackageCanvas(canvas, canvasId),
   );
+  await packEditingScripts(canvas.novelId, source.documents);
   final references = _referencedAssets(
     source.nodes,
     source.clips,
@@ -462,6 +463,7 @@ Future<_CanvasPackageStage> _writeStaging(
   });
   final (:edges, :nodes, :clips, :documents) = source;
   final byId = {for (final node in nodes) node.id: node};
+  await packEditingScripts(canvas.novelId, documents);
   final referenced = _referencedAssets(nodes, clips, documents);
   for (final node in nodes) {
     if (node.parentId != null &&
@@ -1500,6 +1502,7 @@ Future<({int dropped, Map<String, String> nodeIds})> _writeCanvas(
       );
     });
   }
+  final scripts = EditingScriptImporter(canvas.novelId);
   for (final node in package.nodes) {
     if (node.staging != null) {
       final document = DirectorDocument.fromJson(
@@ -1517,7 +1520,7 @@ Future<({int dropped, Map<String, String> nodeIds})> _writeCanvas(
       );
     }
     if (node.editing != null) {
-      final document = EditingDocument.fromJson(
+      final document = await scripts.restore(
         _documentFormat(
           _remapAssets(node.editing!, assetIds),
           'editing',

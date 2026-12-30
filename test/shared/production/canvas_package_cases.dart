@@ -17,6 +17,11 @@ import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:reveric/shared/models/content_kind.dart';
+import 'package:reveric/shared/models/editing/document.dart';
+import 'package:reveric/shared/services/compose/draw_list.dart';
+import 'package:reveric/shared/services/compose/library.dart';
+import 'package:reveric/shared/services/editing/compose_sources.dart';
+import 'package:reveric/shared/services/editing/commands.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/models/production/panorama.dart';
 import 'package:reveric/shared/models/production/style.dart';
@@ -282,6 +287,73 @@ void main() {
           hasLength(1),
         );
         expect(first.droppedStyles, 0);
+      } finally {
+        await packaged.delete();
+      }
+    },
+  );
+
+  test(
+    'archive includes assets used only by an editing script and remaps the clip on import',
+    () async {
+      final png = await _pngAsset(library);
+      final scripts = EditingScripts(ComposeLibrary('source'));
+      final config = ComposeConfig(
+        width: 320,
+        height: 180,
+        fps: 48,
+        durationFrames: 48,
+        sources: {'photo': ComposeSourceSpec(key: 'photo', assetId: png.id)},
+      );
+      final record = await scripts.library.publish(
+        composeId: null,
+        expectedRevision: null,
+        name: 'Photo',
+        source:
+            "compose({config:{width:320,height:180,fps:48,durationFrames:48,sources:{photo:{asset_id:'${png.id}'}}},renderFrame(c){c.drawImage('photo');}});",
+        config: config,
+        diagnostics: const {'audio_event_count': 0},
+      );
+      final ref = EditingComposeRef(
+        composeId: record['compose_id'] as String,
+        revision: null,
+      );
+      final draft = EditingDocument.empty('16:9', fps: 48);
+      final doc = draft.copyWith(
+        clips: [
+          EditingCommands.clipFor(
+            await scripts.resolve(ref, 'clip'),
+            draft.mainTrack,
+            compose: ref,
+            fps: draft.fps,
+          ),
+        ],
+      );
+      await source.addEditing(canvasId, title: 'Cut', document: doc);
+      final packaged = await const ProductionCanvasPackageOrchestrator()
+          .exportToFile(canvas: source, canvasId: canvasId, title: 'Cut');
+      try {
+        final imported = await _import(
+          packaged.file,
+          appDb,
+          novelWriteService,
+          library,
+        );
+        final copy = await appDb.novelDao.get(imported.novelId);
+        final db = NovelContentDatabase(copy!.contentDatabasePath!);
+        opened.add(db);
+        final current =
+            (await db.select(db.videoEditings).getSingle()).document;
+        expect(current.fps, 48);
+        final newRef = current.scripts.single.$1;
+        expect(newRef.composeId, isNot(ref.composeId));
+        expect(newRef.revision, 1);
+        final snapshot = await EditingScripts(
+          ComposeLibrary(imported.novelId),
+        ).read(newRef);
+        final id = snapshot.assets.single;
+        expect(id, isNot(png.id));
+        expect((await appDb.assetDao.getAsset(id))?.novelId, imported.novelId);
       } finally {
         await packaged.delete();
       }

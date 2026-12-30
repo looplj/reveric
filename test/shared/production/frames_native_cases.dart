@@ -25,11 +25,13 @@ import 'package:reveric/shared/agent/message.dart';
 import 'package:reveric/shared/services/ai/files/attachments.dart';
 import 'package:reveric/shared/services/ai/ffmpeg/arguments.dart';
 import 'package:reveric/shared/services/ai/files/session_files.dart';
-import 'package:reveric/shared/services/editing/render_service.dart';
+import '../../helpers/host_editing_renderer.dart';
 import 'package:reveric/shared/services/editing/service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
+
+import '../../helpers/fjs_library.dart';
 
 const _binary = String.fromEnvironment('FFMPEG_TEST_BIN');
 
@@ -89,6 +91,9 @@ class _NativeRunner extends FfmpegRunner {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  if (_binary.isNotEmpty) {
+    setUpAll(initFjsForTest);
+  }
   test(
     'editing exports 2K and 4K MP4s in the timeline orientation',
     () async {
@@ -97,10 +102,7 @@ void main() {
       final db = NovelContentDatabase.forTest(NativeDatabase.memory());
       final runner = _NativeRunner();
       final library = MediaLibraryService(app, MediaService(runner), root);
-      final renderer = EditingRenderService(
-        EditingService(db, library),
-        runner,
-      );
+      final renderer = HostEditingRenderer(EditingService(db, library), runner);
       addTearDown(() async {
         await renderer.dispose();
         await db.close();
@@ -151,7 +153,7 @@ void main() {
       final runner = _NativeRunner();
       final library = MediaLibraryService(app, MediaService(runner), root);
       final service = EditingService(db, library);
-      final renderer = EditingRenderService(service, runner);
+      final renderer = HostEditingRenderer(service, runner);
       addTearDown(() async {
         await renderer.dispose();
         await db.close();
@@ -747,7 +749,7 @@ void main() {
       final runner = _NativeRunner();
       final library = MediaLibraryService(app, MediaService(runner), root);
       final service = EditingService(db, library);
-      final renderer = EditingRenderService(service, runner);
+      final renderer = HostEditingRenderer(service, runner);
       Future<String> run(List<String> args) =>
           runner.execute(args, probe: false, cancellation: MediaCancellation());
       try {
@@ -822,6 +824,64 @@ void main() {
             ),
           ],
         );
+        // 在 48 fps 工程中夹入 9 帧叠化。右侧视频没有前余量，
+        // 必须使用首帧而非越界采样，抽帧与编码中点都应为紫色。
+        final transitionDoc = doc.copyWith(
+          fps: 48,
+          clips: doc.mainClips,
+          transitions: const [
+            EditingTransition(
+              id: 'fade',
+              trackId: 'V1',
+              fromClipId: 'red',
+              toClipId: 'blue',
+              type: 'fade',
+              durationFrames: 9,
+              timeMode: 'freeze',
+            ),
+          ],
+        );
+        final middle = img.decodePng(
+          await renderer.frameAt(
+            transitionDoc,
+            24,
+            cancellation: MediaCancellation(),
+          ),
+        )!;
+        final pixel = middle.getPixel(middle.width ~/ 2, middle.height ~/ 2);
+        expect(pixel.r, closeTo(127, 10));
+        expect(pixel.b, closeTo(127, 10));
+        final joined = await renderer.render(
+          transitionDoc,
+          resolution: '480p',
+          cancellation: MediaCancellation(),
+          progress: (_, _) {},
+        );
+        try {
+          expect(joined.info.frameRate, 48);
+          expect(joined.info.frameCount, 48);
+          final output = '${root.path}/middle.png';
+          await run([
+            '-y',
+            '-i',
+            joined.file.path,
+            '-vf',
+            "select='eq(n,24)'",
+            '-frames:v',
+            '1',
+            output,
+          ]);
+          final result = img.decodePng(await File(output).readAsBytes())!;
+          final encoded = result.getPixel(
+            result.width ~/ 2,
+            result.height ~/ 2,
+          );
+          expect(encoded.r, closeTo(pixel.r, 10));
+          expect(encoded.b, closeTo(pixel.b, 10));
+        } finally {
+          await joined.dispose();
+        }
+
         const positions = [0, 7, 22, 23, 24, 25, 47];
         final chatFrame = img.decodePng(
           await renderer.frameAt(doc, 24, cancellation: MediaCancellation()),
@@ -854,7 +914,7 @@ void main() {
         final stored = await blocks();
         expect(stored, isNotEmpty);
         expect(stored.where((path) => path.contains('.block-')), isEmpty);
-        final second = EditingRenderService(service, runner);
+        final second = HostEditingRenderer(service, runner);
         final reused = await second.render(
           doc,
           preview: true,
@@ -977,7 +1037,7 @@ void main() {
         db,
         MediaLibraryService(app, MediaService(runner), root),
       );
-      final renderer = EditingRenderService(service, runner);
+      final renderer = HostEditingRenderer(service, runner);
       Future<String> run(List<String> args) =>
           runner.execute(args, probe: false, cancellation: MediaCancellation());
       final outputs = <EncodedMedia>[];
@@ -1170,7 +1230,7 @@ void main() {
         db,
         MediaLibraryService(app, MediaService(runner), root),
       );
-      final renderer = EditingRenderService(service, runner);
+      final renderer = HostEditingRenderer(service, runner);
       Future<String> run(List<String> args) =>
           runner.execute(args, probe: false, cancellation: MediaCancellation());
       EncodedMedia? output;
@@ -1278,7 +1338,7 @@ void main() {
         db,
         MediaLibraryService(app, MediaService(runner), root),
       );
-      final renderer = EditingRenderService(service, runner);
+      final renderer = HostEditingRenderer(service, runner);
       Future<String> run(List<String> args) =>
           runner.execute(args, probe: false, cancellation: MediaCancellation());
       EncodedMedia? output;

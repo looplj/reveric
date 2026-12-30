@@ -6,6 +6,7 @@
 //   lib/shared/services/production/audio_inspection.dart
 //   lib/shared/services/production/audio_chart.dart
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import '../../../models/editing/document.dart';
 import '../../../models/production/media.dart';
@@ -115,25 +116,8 @@ int _durationMs(Uint8List pcm) =>
     (pcm.length * 1000 / (audioPreviewFrameBytes * audioPreviewRate)).ceil();
 
 Uint8List _wave(Uint8List pcm) {
-  // Canonical PCM WAV with no source tags, paths or other embedded metadata.
   final bytes = Uint8List(44 + pcm.length);
-  final header = ByteData.sublistView(bytes);
-  bytes.setRange(0, 4, 'RIFF'.codeUnits);
-  header.setUint32(4, 36 + pcm.length, Endian.little);
-  bytes.setRange(8, 16, 'WAVEfmt '.codeUnits);
-  header.setUint32(16, 16, Endian.little);
-  header.setUint16(20, 1, Endian.little);
-  header.setUint16(22, 2, Endian.little);
-  header.setUint32(24, audioPreviewRate, Endian.little);
-  header.setUint32(
-    28,
-    audioPreviewRate * audioPreviewFrameBytes,
-    Endian.little,
-  );
-  header.setUint16(32, audioPreviewFrameBytes, Endian.little);
-  header.setUint16(34, 16, Endian.little);
-  bytes.setRange(36, 40, 'data'.codeUnits);
-  header.setUint32(40, pcm.length, Endian.little);
+  bytes.setRange(0, 44, audioPreviewHeader(pcm.length));
   bytes.setRange(44, bytes.length, pcm);
   return bytes;
 }
@@ -158,7 +142,7 @@ Future<Map<String, dynamic>> editingAudioContent(
   );
   if (pcm.length !=
       (end - start) *
-          (audioPreviewRate ~/ editingFps) *
+          (audioPreviewRate ~/ document.fps) *
           audioPreviewFrameBytes) {
     throw const FormatException('Incomplete timeline audio.');
   }
@@ -226,4 +210,34 @@ Future<Map<String, dynamic>> deliverAudioContent(
     }
     rethrow;
   }
+}
+
+/// 预览混音是双声道 PCM16。用 10ms 窗的总能量检测起音，避免反相声道互相抵消。
+List<Map<String, dynamic>> editingBeatMarkers(
+  Uint8List pcm,
+  int start,
+  int fps,
+) {
+  if (pcm.isEmpty || pcm.length % audioPreviewFrameBytes != 0) {
+    throw const FormatException('Incomplete timeline audio.');
+  }
+  final data = ByteData.sublistView(pcm);
+  const window = audioPreviewRate ~/ 100 * audioPreviewFrameBytes;
+  final energy = Float64List(pcm.length ~/ window);
+  for (var i = 0; i < energy.length; i++) {
+    var sum = 0.0;
+    for (var j = 0; j < window; j += 2) {
+      final sample = data.getInt16(i * window + j, Endian.little) / 32768;
+      sum += sample * sample;
+    }
+    energy[i] = math.sqrt(sum / (window ~/ 2));
+  }
+  return [
+    for (final peak in InspectionAudio.onsetPeaks(energy))
+      {
+        'frame': start + ((peak['at'] as int) * fps / 1000).round(),
+        'time_ms': (start * 1000 / fps).round() + (peak['at'] as int),
+        'strength': peak['strength'],
+      },
+  ];
 }

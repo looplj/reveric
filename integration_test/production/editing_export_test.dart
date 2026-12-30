@@ -3,12 +3,14 @@
 //   lib/shared/services/editing/render_service.dart
 //   lib/shared/services/editing/service.dart
 import 'dart:io';
+import 'package:reveric/shared/services/production/playback_service.dart';
 import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, ValueNotifier;
+import 'package:reveric/shared/widgets/editing/playback.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
@@ -17,11 +19,38 @@ import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/editing/commands.dart';
+import 'package:reveric/shared/services/editing/agent_commands.dart';
+import 'package:reveric/shared/services/editing/compose_sources.dart';
+import 'package:reveric/shared/services/compose/library.dart';
+import 'package:reveric/shared/services/compose/render_orchestrator.dart';
 import 'package:reveric/shared/services/editing/service.dart';
 import 'package:reveric/shared/services/editing/render_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
+
+class _Projects extends EditingService {
+  _Projects(super.database, super.library) : super(novelId: 'work');
+
+  @override
+  ComposeLibrary get composeLibrary =>
+      ComposeLibrary('work', support: library.root);
+}
+
+class _MutedPlayback extends PlaybackService {
+  @override
+  Future<void> open({
+    required String owner,
+    required String path,
+    bool play = false,
+  }) async {
+    await super.open(owner: owner, path: path);
+    await player.setVolume(0);
+    if (play) {
+      await player.play();
+    }
+  }
+}
 
 class CountingRunner extends FfmpegRunner {
   int encodes = 0;
@@ -56,7 +85,7 @@ void main() {
         final runner = CountingRunner();
         final media = MediaService(runner);
         final library = MediaLibraryService(app, media, dir);
-        final projects = EditingService(db, library);
+        final projects = _Projects(db, library);
         final renderer = EditingRenderService(projects, runner);
         Future<void> run(List<String> args) => runner.execute(
           args,
@@ -153,6 +182,159 @@ void main() {
             '${dir.path}/$folder/tone.wav',
           ]);
           final tone = await register('tone', 'audio');
+
+          Future<Map<String, dynamic>> bind(String source) async {
+            final validated = await ComposeRenderOrchestrator().validate(
+              source,
+            );
+            final saved = await projects.composeLibrary.publish(
+              composeId: null,
+              expectedRevision: null,
+              name: validated.config.role,
+              source: source,
+              config: validated.config,
+              diagnostics: validated.diagnostics,
+            );
+            return {'compose_id': saved['compose_id'], 'revision': 'latest'};
+          }
+
+          final movie = await bind('''
+compose({config:{width:320,height:180,fps:48,durationFrames:12,sources:{film:{asset_id:'source'}}},
+renderFrame(c){c.drawVideo('film',c.t,{dstRect:[0,0,320,180]});},
+renderAudio(a){a.addClip('film',{durationSec:.25});}});
+''');
+          final effect = await bind('''
+compose({config:{role:'effect',width:320,height:180,fps:48,durationFrames:12,
+params:{opacity:{type:'number',min:0,max:1,default:0}}},
+renderFrame(c){c.drawInput();c.fillRect([0,0,320,180],'#00ff00',{opacity:c.params.opacity});}});
+''');
+          final transition = await bind('''
+compose({config:{role:'transition',width:320,height:180,fps:48,durationFrames:5},
+renderFrame(c){c.drawInput('from');c.drawInput('to',{opacity:c.progress});}});
+''');
+          final agent = EditingAgentCommands(
+            (_) async => source,
+            readScript: EditingScripts(projects.composeLibrary).read,
+          );
+          final cut = await agent.apply(
+            EditingDocument.empty('16:9', fps: 48),
+            'Test',
+            [
+              for (final (i, id) in ['a', 'b'].indexed)
+                {
+                  'op': 'add_compose',
+                  'id': id,
+                  'track_id': 'V1',
+                  'index': i,
+                  'compose': movie,
+                },
+              {
+                'op': 'update_clip',
+                'clip_id': 'b',
+                'fields': {
+                  'effects': [
+                    {
+                      ...effect,
+                      'params': {'opacity': 1},
+                    },
+                  ],
+                },
+              },
+              {
+                'op': 'set_transition',
+                'from_clip_id': 'a',
+                'to_clip_id': 'b',
+                'track_id': 'V1',
+                'duration_frames': 5,
+                'time_mode': 'freeze',
+                'type': 'compose',
+                'compose': transition,
+              },
+            ],
+          );
+          final live = await renderer.openPreview(cut.document, 4);
+          final player = PlaybackService();
+          try {
+            for (final f in [4, 12, 23]) {
+              final image = await live.frame(f);
+              try {
+                expect(image.height, 480);
+                final rgba = (await image.toByteData())!;
+                final green = rgba.getUint8((100 * image.width + 100) * 4 + 1);
+                expect(
+                  green,
+                  f == 4
+                      ? lessThan(16)
+                      : f == 12
+                      ? inInclusiveRange(96, 160)
+                      : greaterThan(235),
+                );
+              } finally {
+                image.dispose();
+              }
+            }
+            await player
+                .open(owner: 'timeline', path: live.audio.toString())
+                .timeout(const Duration(seconds: 15));
+            expect(
+              player.player.value.duration.inMilliseconds,
+              closeTo(417, 22),
+            );
+            await player.player.setVolume(0);
+            await player.player.play();
+            for (var i = 0; i < 100 && !player.player.value.isCompleted; i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+            expect(
+              player.player.value.isCompleted,
+              isTrue,
+              reason: player.player.value.toString(),
+            );
+            await player.player.pause();
+          } finally {
+            await player.dispose();
+            await live.dispose();
+          }
+          final assembled = await renderer.render(
+            cut.document,
+            resolution: '480p',
+            cancellation: MediaCancellation(),
+            progress: (_, _) {},
+          );
+          try {
+            expect(assembled.info.hasAudio, isTrue);
+            expect(assembled.info.duration.inMilliseconds, closeTo(500, 25));
+            final path = assembled.file.path;
+            expect(await greenPeak(path, '32:32:100:100', 0), lessThan(16));
+            expect(
+              await greenPeak(path, '32:32:100:100', 12),
+              inInclusiveRange(96, 160),
+            );
+            expect(
+              await greenPeak(path, '32:32:100:100', 23),
+              greaterThan(235),
+            );
+            final check = await renderer.inspectAudio(
+              cut.document,
+              0,
+              12,
+              cancellation: MediaCancellation(),
+            );
+            expect(check.clips.single['compose_id'], movie['compose_id']);
+            expect(
+              (check.mix.levels(
+                        origin: 0,
+                        samplesPerUnit: 1000,
+                        window: 12,
+                        unit: 'frame',
+                      )['windows']
+                      as List)
+                  .single['peak_dbfs'],
+              greaterThan(-45),
+            );
+          } finally {
+            await assembled.dispose();
+          }
           final screenplay = ScreenplayService(db);
           final initial = await screenplay.createInitialStructure();
           final scene = await screenplay.createScene(
@@ -265,6 +447,52 @@ void main() {
               ),
             ],
           );
+          final monitor = _MutedPlayback();
+          final head = ValueNotifier(24);
+          final playback = EditingPlayback(doc, renderer, monitor, head, 480);
+          final videoEncodes = runner.videoEncodes;
+          try {
+            await playback.toggle();
+            expect(playback.playing, isTrue);
+            expect(
+              monitor.player.value.duration.inMilliseconds,
+              closeTo(5000, 20),
+            );
+            for (
+              var i = 0;
+              i < 100 && head.value < 77 && playback.playing;
+              i++
+            ) {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+            expect(head.value, greaterThanOrEqualTo(77));
+            final snapshot = await playback.capture();
+            try {
+              expect(playback.playing, isFalse);
+              expect(snapshot.frame, head.value);
+              expect(snapshot.image.height, 480);
+              expect(runner.videoEncodes, videoEncodes);
+            } finally {
+              snapshot.image.dispose();
+            }
+            final paused = head.value;
+            await Future<void>.delayed(const Duration(milliseconds: 150));
+            expect(head.value, paused);
+            await playback.toggle();
+            for (
+              var i = 0;
+              i < 60 && head.value <= paused && playback.playing;
+              i++
+            ) {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+            expect(head.value, greaterThan(paused));
+            expect(playback.failed, isFalse);
+          } finally {
+            playback.dispose();
+            await monitor.dispose();
+            head.dispose();
+          }
           final output = await renderer.render(
             doc,
             cancellation: MediaCancellation(),

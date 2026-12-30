@@ -16,6 +16,34 @@
 | `preview` | 必填 `compose_id`，可选 `revision`、`scale`（0.25–1.0，默认 0.5）、`start_sec`（默认 0）、`end_sec`（默认片尾）。后台渲染原时间线中与 `[start_sec, end_sec)` 相交的完整帧和对应音频。局部预览结果包含对齐到帧的起止秒数 |
 | `export` | 必填 `compose_id`，可选 `revision`、`episode_id`。后台渲染全分辨率 MP4 并导出为作品视频资产与画布节点 |
 
+## 为剪辑时间线编写脚本
+
+按输入选择 `config.role`。要绑定到剪辑工程，`config.sources` 中的外部素材都用当前作品的 `asset_id`。时间线已有画面由 `ctx.drawInput` 提供，无需导出中间视频。
+
+- `clip`（默认）生成独立片段，可含音频，也可单独抽帧、预览和导出。
+- `effect` 处理单个片段或一段已合成画面。用 `ctx.drawInput('input', options)` 绘制输入，options 接受 saveLayer 参数。按区间内经过的时间采样脚本，超过脚本时长保持最后一帧的动画状态。
+- `transition` 处理相邻镜头。用 `ctx.drawInput('from')`、`ctx.drawInput('to')` 绘制两侧输入，`ctx.progress` 从 0 到 1 映射到脚本首尾。检查起点只显示前镜头，终点只显示后镜头。
+
+在 `config.params` 声明最多 64 个可调参数。名称以英文字母开头，后续允许英文字母、数字和下划线，总长至多 64。每项必填 type、default，可选 label。number 必须定义有限的 min < max，默认值及覆盖值均须在范围内。另支持 string（最多 4096 字符）、boolean、color（井号后 6 或 8 位十六进制）。画面用 `ctx.params` 取当前值，音频用 `audio.params` 取静态值。
+
+例如，需要保留片段构图并让冲击强度可调时，用一个 effect 暴露 amount。将其绑定到剪辑工程，比较 amount 为 0 和峰值时的画面，以确认只有指定区间发生变化。
+
+```js
+compose({
+  config: {
+    role: 'effect', width: 1080, height: 1920, fps: 24, durationFrames: 24,
+    params: { amount: { type: 'number', min: 0, max: 1, default: 0, label: '冲击强度' } }
+  },
+  renderFrame(ctx) {
+    ctx.drawInput('input', {
+      effects: [{ type: 'radialBlur', center: [0.5, 0.5], strength: 0.25 * ctx.params.amount }]
+    });
+  }
+});
+```
+
+effect 与 transition 只处理画面，不添加音频事件。用 `compose write` 或 `patch` 保存，按需 `validate`，在 `editing apply` 中绑定。验收和导出通过 `editing frames`、`editing preview`、`editing export` 完成。脚本独立渲染的命令仅适用于 clip。
+
 ## 密集网格与粒子动效的写法
 
 桌面端需要逐像素图案或单输入滤镜时，查 `shaders` 的 `std.fragment`。需要密集规则网格变形或逐顶点光照时，查 `mesh` 的 `std.mesh` 和 `ctx.drawMesh`。在帧回调外注册程序和静态属性，逐帧只传动态参数。先用 `validate` 编译，按 `details.shader`、`stage`、`line` 修正 GLSL，再抽帧检查坐标、透明度与拼接处。移动端或跨平台作品使用内置效果和 JS 绘图。
@@ -36,7 +64,7 @@
    卡片分栏与角标定位查 `stdlib` 的 `std.flex`、`std.align`。做云雾、胞状纹理或流动扭曲时，先查 `shaders` 的 `noise`、`fbm`、`voronoi` 和 `flowDisplacement`，避免在 JS 中逐点模拟。
    文字动效和场景转场查 `stdlib` 的 `std.animatedText`、`std.transition`。用 `ctx.beat` 读素材起音和分频能量时按 `audio` 传入源时间。固定背景与装饰可用 `drawing` 的 `ctx.staticLayer`，变换放在外层。
 3. 用 `write` 保存自包含脚本，检查 `diagnostics`。中间场景用 `validate` 指定从 0 开始的帧号。失败时按 `details` 中的帧号、字段或 `edit_index` 定位。
-4. 按需验收当前 `revision`，优先复用已有预览。只看构图、文字或已知转场时，直接用 `compose frames` 指定帧号。检查连续动作或音画同步时，缺少对应版本的预览才用 `compose preview` 渲染需要的区间，按「后台任务」核对完成状态、版本与 `result.files` 中已交付的 `file_path`。
+4. 对独立片段，按需验收当前 `revision`，优先复用已有预览。只看构图、文字或已知转场时，直接用 `compose frames` 指定帧号。检查连续动作或音画同步时，缺少对应版本的预览才用 `compose preview` 渲染需要的区间，按「后台任务」核对完成状态、版本与 `result.files` 中已交付的 `file_path`。
 5. 按「媒体检查」用该 `file_path` 作为 `path`。拼图和原声需要在 Codemode 外直接调用 `Run`。看整体内容用 `videos visualize`，检查快速转场、闪帧用 `videos watch`，定点复查用 `videos frames`，查音量与起音用 `audios inspect`。只对实际看过的画面和检查过的区间下结论。
    局部预览从文件的第 0 毫秒开始计时。原片时间减去返回的 `start_sec` 再换算为毫秒。例如预览从原片第 4 秒开始，查看原片第 5 到第 6 秒时传 `start_ms:1000, end_ms:2000`。概览每次最多 60 秒，逐帧和音频检查每次最多 10 秒，按实际文件时长分段。
-6. 微调优先用 `patch`，如 `edits: [{old_text: "const delay = 8;", new_text: "const delay = 5;"}]`。版本冲突先 `read` 最新源码。修改后重新核对受影响的区间，只对已验收的 `revision` 执行 `export` 并核对最终产物。
+6. 微调优先用 `patch`，如 `edits: [{old_text: "const delay = 8;", new_text: "const delay = 5;"}]`。版本冲突先 `read` 最新源码。修改后重新核对受影响的区间，按脚本角色通过对应命令导出已验收的版本，核对最终产物。

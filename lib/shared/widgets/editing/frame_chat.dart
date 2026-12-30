@@ -36,6 +36,7 @@ import '../../services/production/ffmpeg_runner.dart';
 import '../../theme/theme.dart';
 import '../../utils/image_clipboard.dart';
 import '../production/support.dart' show ProductionFrameChatScope;
+import '../production/platform_adapter.dart' show AddVideoFrameToChat;
 import 'controller.dart';
 import 'support.dart';
 
@@ -48,10 +49,12 @@ class EditingFrameChat extends HookWidget {
     required this.renderer,
     required this.preparing,
     required this.capturePreview,
+    this.onAddFrame,
     required this.compact,
   });
 
   final EditingController controller;
+  final AddVideoFrameToChat? onAddFrame;
   final EditingRenderer renderer;
   final bool preparing;
   final bool compact;
@@ -70,7 +73,7 @@ class EditingFrameChat extends HookWidget {
           () => unawaited(pending.value?.cancel()),
       const [],
     );
-    if (add == null || session.readOnly) {
+    if (onAddFrame == null && (add == null || session.readOnly)) {
       return const SizedBox.shrink();
     }
 
@@ -95,7 +98,7 @@ class EditingFrameChat extends HookWidget {
             snapshot.image.dispose();
           }
         } else {
-          // 拖动时的速览只有主轨，按点击时的工程合成字幕、叠层和变换。
+          // 按点击时的工程生成高分辨率合成帧。
           png = await renderer.frameAt(document, frame, cancellation: token);
         }
         if (!context.mounted || token.cancelled) {
@@ -105,15 +108,21 @@ class EditingFrameChat extends HookWidget {
           editingSay(context, context.t(LocaleKeys.mediaAddFrameToChatFailed));
           return;
         }
-        await add(
+        final caption = editingTimecode(frame, document.fps);
+        final file = NamedChatFile.data(png, name: 'timeline_F$frame.png');
+        if (onAddFrame case final send?) {
+          await send(caption, file);
+          return;
+        }
+        await add!(
           AiContextReference(
             kind: AiContextReferenceKind.editing,
             section: NovelWorkspaceSection.storyboard,
             itemId: session.editingId,
             label: session.title,
           ),
-          editingTimecode(frame),
-          NamedChatFile.data(png, name: 'timeline_F$frame.png'),
+          caption,
+          file,
         );
       } catch (error, stack) {
         if (!context.mounted || token.cancelled) {

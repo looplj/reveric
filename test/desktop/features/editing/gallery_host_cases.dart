@@ -6,6 +6,7 @@
 //   lib/shared/services/editing/session.dart
 
 import 'package:reveric/desktop/features/editing/platform.dart';
+import 'region_cases.dart' show PreviewRenderer;
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -109,6 +110,7 @@ void main() {
       final host = GalleryEditingHost(
         canvasService,
         platform: const DesktopEditingPlatform(),
+        renderer: PreviewRenderer(),
         projects: _NoVerifyEditingService(
           db,
           library,

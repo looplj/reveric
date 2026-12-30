@@ -11,6 +11,8 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/editing/document.dart';
 import '../../services/editing/commands.dart';
+import '../../services/editing/compose_sources.dart';
+import '../../services/compose/library.dart';
 import '../../services/editing/session.dart';
 import 'support.dart';
 import '../../models/production/library_asset.dart';
@@ -34,6 +36,7 @@ class EditingController extends ChangeNotifier {
   final EditingSession session;
   bool get readOnly => session.readOnly;
   final playhead = ValueNotifier(0);
+  final previewResolution = ValueNotifier(480);
 
   /// 拖动时命中的吸附点（帧），时间线画虚线。
   final snapLine = ValueNotifier<int?>(null);
@@ -139,6 +142,20 @@ class EditingController extends ChangeNotifier {
     return doc.mainClips.where(inside).firstOrNull;
   }
 
+  Future<EditingParameterSchemas> parameterSchemas(
+    EditingClip clip, {
+    bool replacing = false,
+  }) {
+    late final scripts = EditingScripts(
+      ComposeLibrary(session.projects.work.workId),
+    );
+    return editingParameterSchemas(
+      clip,
+      (ref) => scripts.read(ref),
+      replacing: replacing,
+    );
+  }
+
   void split(BuildContext context) {
     if (readOnly) {
       return;
@@ -147,13 +164,21 @@ class EditingController extends ChangeNotifier {
     if (target == null) {
       return;
     }
-    editingRun(context, () {
-      session.commit(EditingCommands.split(doc, target.id, playhead.value));
+    final snapshot = doc;
+    final frame = playhead.value;
+    editingRun(context, () async {
+      final schemas = await parameterSchemas(target);
+      if (!context.mounted || !identical(snapshot, session.document)) {
+        return;
+      }
+      session.commit(
+        EditingCommands.split(snapshot, target.id, frame, schemas: schemas),
+      );
       editingSay(
         context,
         context.t(
           LocaleKeys.editingSplitDone,
-          namedArgs: {'time': editingTimecode(playhead.value)},
+          namedArgs: {'time': editingTimecode(frame, snapshot.fps)},
         ),
       );
     });
@@ -175,7 +200,9 @@ class EditingController extends ChangeNotifier {
           context,
           context.t(
             LocaleKeys.editingRippleDeleted,
-            namedArgs: {'seconds': editingDurationLabel(clip.durationFrames)},
+            namedArgs: {
+              'seconds': editingDurationLabel(clip.durationFrames, doc.fps),
+            },
           ),
         );
       }
@@ -224,6 +251,7 @@ class EditingController extends ChangeNotifier {
     final clip = EditingCommands.clipFor(
       source,
       track,
+      fps: snapshot.fps,
       origin: media.productionClipId == null
           ? null
           : EditingOrigin(type: 'production_clip', id: media.productionClipId!),
@@ -290,6 +318,10 @@ class EditingController extends ChangeNotifier {
     }
     final snapshot = doc;
     final source = await session.projects.source(media.assetId);
+    final schemas = await parameterSchemas(
+      snapshot.clips.firstWhere((c) => c.id == id),
+      replacing: true,
+    );
     if (!context.mounted || !identical(snapshot, session.document)) {
       return;
     }
@@ -298,6 +330,7 @@ class EditingController extends ChangeNotifier {
         snapshot,
         id,
         source,
+        schemas: schemas,
         origin: media.productionClipId == null
             ? null
             : EditingOrigin(
@@ -434,6 +467,7 @@ class EditingController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     playhead.dispose();
+    previewResolution.dispose();
     snapLine.dispose();
     super.dispose();
   }

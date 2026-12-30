@@ -11,6 +11,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../../logger/app_logger.dart';
 import '../../utils/random_id.dart';
@@ -69,11 +70,29 @@ final class RemoteMediaProxy {
     final stat = await client.call(_stat(name), args);
     final size = stat['size'] as int;
     final type = ContentType.parse(stat['mime'] as String);
-    if (size <= 0) {
-      throw const FormatException('Empty media');
+    return serve(
+      name: name,
+      size: size,
+      type: type,
+      read: (offset, length) =>
+          client.read(name, {...args, 'offset': offset, 'length': length}),
+    );
+  }
+
+  /// 本地合成的音频和远端文件共用相同的回环地址及 Range 协议。
+  static Future<RemoteMediaProxy> serve({
+    required String name,
+    required int size,
+    required ContentType type,
+    required Future<Uint8List> Function(int offset, int length) read,
+    int blockSize = _blockSize,
+    String extension = '',
+  }) async {
+    if (size <= 0 || blockSize <= 0) {
+      throw const FormatException('Invalid media size');
     }
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final path = '/${buildRandomId('media')}';
+    final path = '/${buildRandomId('media')}$extension';
     final proxy = RemoteMediaProxy._(
       server,
       Uri.http('127.0.0.1:${server.port}', path),
@@ -118,14 +137,10 @@ final class RemoteMediaProxy {
         for (
           var offset = start;
           offset < end && !done && !proxy._closed;
-          offset += _blockSize
+          offset += blockSize
         ) {
-          final length = min(_blockSize, end - offset);
-          final bytes = await client.read(name, {
-            ...args,
-            'offset': offset,
-            'length': length,
-          });
+          final length = min(blockSize, end - offset);
+          final bytes = await read(offset, length);
           if (done || proxy._closed) {
             return;
           }

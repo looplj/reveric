@@ -810,6 +810,18 @@ const String composeJsPrelude =
       width: cfg.width,
       height: cfg.height,
       durationFrames: cfg.durationFrames,
+      params: Object.freeze({...defaults, ...batch.binding?.params}),
+      progress: batch.binding?.progress ?? frame / Math.max(1, cfg.durationFrames-1),
+      drawInput: function (slot = 'input', opts = {}) {
+        if (!(cfg.role === 'effect' && slot === 'input') &&
+            !(cfg.role === 'transition' && (slot === 'from' || slot === 'to'))) {
+          invalid('drawInput', 'expected input for effects or from/to for transitions');
+        }
+        ctx.saveLayer(opts);
+        ops.push({op:'save',editingInput:slot});
+        ctx.restore();
+        ctx.restore();
+      },
 
       beat: function (key, timeSec) {
         if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(cfg.sources || {}, key)) {
@@ -1750,7 +1762,7 @@ const String composeJsPrelude =
     };
   }
 
-  var registered = null;
+  var registered = null, defaults = {};
   function compose(definition) {
     if (!definition || typeof definition !== 'object') {
       throw new TypeError('compose() expects an object with config and renderFrame.');
@@ -1762,6 +1774,7 @@ const String composeJsPrelude =
       throw new TypeError('compose() requires a renderFrame(ctx, frame, t) function.');
     }
     registered = definition;
+    defaults = Object.fromEntries(Object.entries(definition.config.params ?? {}).map(([k,v])=>[k,v.default]));
   }
 
   global.clamp = clamp;
@@ -1798,6 +1811,16 @@ const String composeJsPrelude =
       return v;
     });
   }
+
+  // Imported packages replace only declared media slots. Keep the script's drawing code intact.
+  global.__compose_bind_assets = function (entries) {
+    const sources = {...registered.config.sources};
+    for (const [key, id] of entries) {
+      if (!Object.hasOwn(sources,key)) { invalid('sources','unknown asset slot'); }
+      sources[key] = {asset_id:id};
+    }
+    registered = {...registered,config:{...registered.config,sources}};
+  };
 
   global.__compose_get_config = function () {
     if (!registered) {
@@ -1860,10 +1883,10 @@ const String composeJsPrelude =
   }
 
   var batch;
-  global.__compose_render_frames = function (frames, answer, budget) {
+  global.__compose_render_frames = function (frames, answer, budget, binding) {
     if (!registered) { throw new Error('Script did not call compose().'); }
     if (frames) {
-      batch = { frames: frames, out: [], remaining: budget, layoutKeys: new Set() };
+      batch = { binding, frames: frames, out: [], remaining: budget, layoutKeys: new Set() };
     } else {
       if (!batch || !pending) { throw new Error('No pending frame'); }
       if (pending.kind === 'beat') {
@@ -1933,11 +1956,12 @@ const String composeJsPrelude =
     return safeStringify(details);
   }
 
-  global.__compose_render_audio = function () {
+  global.__compose_render_audio = function (params) {
     if (!registered) {
       throw new Error('Script did not call compose({ config, renderFrame }).');
     }
     var audio = makeAudio();
+    audio.params = Object.freeze({...defaults, ...params});
     try {
       if (typeof registered.renderAudio === 'function') {
         registered.renderAudio(audio);

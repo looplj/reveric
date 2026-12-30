@@ -7,6 +7,10 @@
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 import 'dart:io';
+import 'package:reveric/shared/services/compose/library.dart';
+import 'package:reveric/shared/services/compose/draw_list.dart';
+import 'package:reveric/shared/utils/storage_paths.dart';
+import 'package:reveric/shared/widgets/editing/script_controls.dart';
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,6 +46,93 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
+  testWidgets(
+    'pin survives parent rebuild and commits through the current callback',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('editing-pin-');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => dir.path);
+      final generation = ValueNotifier(0);
+      try {
+        final id = await tester.runAsync(() async {
+          await RevericPaths.initialize();
+          final saved = await ComposeLibrary('board').publish(
+            composeId: null,
+            expectedRevision: null,
+            name: 'Title',
+            source:
+                'compose({config:{width:320,height:180,fps:24,durationFrames:24},renderFrame(c){}});',
+            config: const ComposeConfig(
+              width: 320,
+              height: 180,
+              fps: 24,
+              durationFrames: 24,
+              sources: {},
+            ),
+            diagnostics: const {},
+          );
+          return saved['compose_id'] as String;
+        });
+        final commits = <(int, int?)>[];
+        final binding = EditingComposeRef(composeId: id!, revision: null);
+        await tester.pumpWidget(
+          EasyLocalization(
+            supportedLocales: const [Locale('en')],
+            path: 'assets/translations',
+            assetLoader: const TestMergingAssetLoader(),
+            startLocale: const Locale('en'),
+            fallbackLocale: const Locale('en'),
+            saveLocale: false,
+            child: Builder(
+              builder: (context) => MaterialApp(
+                localizationsDelegates: context.revericLocalizationDelegates,
+                supportedLocales: context.supportedLocales,
+                locale: context.locale,
+                theme: RevericThemeData.reveric.toThemeData(),
+                home: RevericTheme(
+                  data: RevericThemeData.reveric,
+                  child: Scaffold(
+                    body: ValueListenableBuilder<int>(
+                      valueListenable: generation,
+                      builder: (_, version, _) => EditingScriptControls(
+                        workId: 'board',
+                        binding: binding,
+                        onCommit: (ref) => commits.add((version, ref.revision)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Future<void> waitFor(bool Function() ready) async {
+          for (var i = 0; i < 100 && !ready(); i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+            await tester.pump();
+          }
+        }
+
+        final pin = find.text('Pin this version');
+        await waitFor(() => pin.evaluate().isNotEmpty);
+        await tester.tap(pin);
+        generation.value++;
+        await tester.pump();
+        await waitFor(() => commits.isNotEmpty);
+        expect(commits, [(1, 1)]);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        generation.dispose();
+        messenger.setMockMethodCallHandler(channel, null);
+        dir.deleteSync(recursive: true);
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 20)),
+  );
   for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
     for (final locale in [const Locale('en'), const Locale('zh', 'CN')]) {
       testWidgets(

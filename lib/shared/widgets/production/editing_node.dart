@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/production/node_card.dart
 //   lib/shared/widgets/production/node_bar.dart
-//   lib/desktop/features/asset/media_preview.dart
+//   lib/shared/widgets/editing/preview_dialog.dart
 //   lib/shared/widgets/editing/canvas_shell.dart
 //   lib/shared/services/editing/render_service.dart
 //   lib/shared/localization/locale_keys.dart
@@ -21,15 +21,15 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import '../../components/reveric_button.dart';
+import '../editing/preview_dialog.dart';
 import '../../providers/editing.dart';
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/ffmpeg_runner.dart';
-import '../../services/production/media_service.dart';
-import '../../models/production/media.dart';
+import '../../services/editing/session.dart';
+import '../editing/controller.dart';
 import '../../theme/theme.dart';
 import '../editing/canvas_shell.dart';
 import '../editing/export_dialog.dart';
@@ -53,6 +53,7 @@ class ProductionEditingNode extends HookWidget {
     final readFrame = meta.readFrame;
     final cached = useMemoized(() => <(String, int), Uint8List>{}, [
       node.editingId,
+      meta.frameKey,
     ]);
     final token = useMemoized(MediaCancellation.new, [
       node.editingId,
@@ -142,7 +143,7 @@ class ProductionEditingNode extends HookWidget {
                     vertical: RevericSpacing.xxs,
                   ),
                   child: Text(
-                    editingTimecode(frames),
+                    editingTimecode(frames, meta.fps!),
                     style: typo.uiTiny.copyWith(color: colors.textPrimary),
                   ),
                 ),
@@ -186,7 +187,7 @@ Future<void> exportProductionEditing(
   }
 }
 
-/// 把剪辑工程渲染成预览视频，渲染期间显示进度，完成后弹窗播放；关闭即删除临时文件。
+/// 只读打开这一版工程，画布与剪辑工作台共用实时播放和截帧。
 Future<void> previewProductionEditing(
   BuildContext context,
   ProductionCanvasService service,
@@ -208,122 +209,36 @@ Future<void> previewProductionEditing(
     work: editing.projects.work,
     editingId: editingId,
   ));
-  final cancellation = MediaCancellation();
-  final progress = ValueNotifier(0.0);
-  EncodedMedia? result;
+  final session = EditingSession(editing.projects, editingId, readOnly: true)
+    ..document = row.document
+    ..title = row.title;
+  final controller = EditingController(session);
   try {
-    final rendering = renderer.render(
-      row.document,
-      cancellation: cancellation,
-      preview: true,
-      progress: (_, value) => progress.value = value,
-    );
-    // 关掉进度弹窗即取消渲染。
-    final dialog = showDialog<bool>(
-      context: context,
-      builder: (_) => _EditingRenderDialog(
-        rendering: rendering,
-        progress: progress,
-        title: row.title,
-      ),
-    );
-    unawaited(
-      dialog.then((completed) async {
-        if (completed != true) {
-          await cancellation.cancel();
-        }
-      }),
-    );
-    result = await rendering;
-    if (await dialog != true || !context.mounted) {
+    final touch = productionPlatform(context).touch;
+    final add = ProductionFrameChatScope.forNode(context, service, node.id);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    if (!navigator.mounted) {
       return;
     }
-    await productionPlatform(context).previewMedia(
-      context,
-      path: result.file.path,
-      type: 'video',
-      name: row.title,
-      resolver: service.library,
-      autoplay: true,
-      temporary: true,
-      onAddFrameToChat: ProductionFrameChatScope.forNode(
-        context,
-        service,
-        node.id,
-      ),
-    );
-  } on MediaException catch (error) {
-    if (error.reason != MediaFailure.cancelled) {
-      rethrow;
-    }
-  } finally {
-    await result?.dispose();
-    progress.dispose();
-    await renderer.dispose();
-  }
-}
-
-class _EditingRenderDialog extends HookWidget {
-  const _EditingRenderDialog({
-    required this.rendering,
-    required this.progress,
-    required this.title,
-  });
-  final Future<EncodedMedia> rendering;
-  final ValueNotifier<double> progress;
-  final String title;
-  @override
-  Widget build(BuildContext context) {
-    useEffect(() {
-      void close() {
-        if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
-          Navigator.pop(context, true);
-        }
-      }
-
-      rendering.then((_) => close(), onError: (Object _) => close());
-      return null;
-    }, [rendering]);
-    final value = useValueListenable(progress);
-    final colors = RevericTheme.colorsOf(context),
-        typo = RevericTheme.typographyOf(context);
-    return Dialog(
-      child: SizedBox(
-        width: RevericSizes.dialogWidth,
-        child: Padding(
-          padding: const EdgeInsets.all(RevericSpacing.x2l),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                title,
-                style: typo.uiSemibold,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: RevericSpacing.md),
-              Text(
-                context.t(
-                  LocaleKeys.editingPreparing,
-                  namedArgs: {'percent': '${(value * 100).floor()}'},
-                ),
-                style: typo.uiSmall.copyWith(color: colors.textMuted),
-              ),
-              const SizedBox(height: RevericSpacing.sm),
-              LinearProgressIndicator(value: value),
-              const SizedBox(height: RevericSpacing.lg),
-              Align(
-                alignment: Alignment.centerRight,
-                child: RevericButton.secondary(
-                  label: context.t(LocaleKeys.commonCancel),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ),
-            ],
-          ),
+    final theme = RevericTheme.of(context);
+    final route = DialogRoute<void>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: (_) => RevericTheme(
+        data: theme,
+        child: EditingPreviewDialog(
+          controller: controller,
+          renderer: renderer,
+          touch: touch,
+          onAddFrame: add,
         ),
       ),
     );
+    await navigator.push(route);
+    await route.completed;
+  } finally {
+    controller.dispose();
+    session.dispose();
+    await renderer.dispose();
   }
 }

@@ -103,11 +103,13 @@ class ComposeRenderOrchestrator {
   ComposeRenderOrchestrator({
     FfmpegRunner? runner,
     ComposeCanvasRenderer? renderer,
+    this.assetBindings = const {},
   }) : _runner = runner ?? FfmpegRunner(),
        _renderer = renderer ?? ComposeCanvasRenderer();
 
   final FfmpegRunner _runner;
   final ComposeCanvasRenderer _renderer;
+  final Map<String, String> assetBindings;
 
   /// 默认检查首尾帧，支持指定帧和分块全片检查。仅脚本访问素材元数据时才探测。
   Future<ComposeValidationResult> validate(
@@ -116,7 +118,10 @@ class ComposeRenderOrchestrator {
     bool allFrames = false,
     ComposeSourceResolver? resolveSources,
   }) async {
-    final session = await ComposeJsSession.open(source);
+    final session = await ComposeJsSession.open(
+      source,
+      assetBindings: assetBindings,
+    );
     final files = <String, File>{};
     final decoder = ComposeFrameDecoder(
       runner: _runner,
@@ -197,6 +202,12 @@ class ComposeRenderOrchestrator {
         }
       }
       final audio = await session.evaluateAudio();
+      if (config.role != 'clip' && !audio.isEmpty) {
+        throw const ComposeException(
+          'invalid_script',
+          'Effects and transitions are visual. Place audio on a clip or sound track.',
+        );
+      }
       for (var i = 0; i < audio.events.length; i++) {
         final event = audio.events[i];
         if (event['kind'] == 'clip' &&
@@ -239,7 +250,10 @@ class ComposeRenderOrchestrator {
     double scale = 1.0,
   }) async {
     final token = cancellation ?? MediaCancellation();
-    final session = await ComposeJsSession.open(source);
+    final session = await ComposeJsSession.open(
+      source,
+      assetBindings: assetBindings,
+    );
     final tempDir = await Directory.systemTemp.createTemp(
       'reveric_compose_frames_',
     );
@@ -251,6 +265,12 @@ class ComposeRenderOrchestrator {
         'frames',
         end: config.durationFrames,
       );
+      if (config.role != 'clip') {
+        throw const ComposeException(
+          'invalid_argument',
+          'Inspect effects and transitions via editing frames or preview with timeline inputs.',
+        );
+      }
       final resolvedSources = await resolveSources(config.sources);
       decoder = ComposeFrameDecoder(
         runner: _runner,
@@ -318,7 +338,10 @@ class ComposeRenderOrchestrator {
     double? endSec,
   }) async {
     final token = cancellation ?? MediaCancellation();
-    final session = await ComposeJsSession.open(source);
+    final session = await ComposeJsSession.open(
+      source,
+      assetBindings: assetBindings,
+    );
     final tempDir = await Directory.systemTemp.createTemp(
       'reveric_compose_render_',
     );
@@ -345,6 +368,12 @@ class ComposeRenderOrchestrator {
       final framesPerChunk = math.min(chunkSize ?? (mobile ? 16 : 48), 48);
 
       onProgress?.call('prepare', 0.0, 0, totalFrames);
+      if (config.role != 'clip') {
+        throw const ComposeException(
+          'invalid_argument',
+          'Inspect effects and transitions via editing frames or preview with timeline inputs.',
+        );
+      }
       final resolvedSources = await resolveSources(config.sources);
       decoder = ComposeFrameDecoder(
         runner: _runner,

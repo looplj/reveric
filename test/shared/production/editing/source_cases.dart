@@ -11,6 +11,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/production/media.dart';
+import 'package:reveric/shared/services/editing/commands.dart';
 import 'package:reveric/shared/services/editing/render_service.dart';
 import 'package:reveric/shared/services/editing/service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -39,6 +40,42 @@ class ProbeMedia extends MediaService {
 }
 
 void main() {
+  test(
+    'renderer disposal drains active, closing and starting previews',
+    () async {
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final app = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      addTearDown(app.close);
+      final service = EditingService(
+        db,
+        MediaLibraryService(app, ProbeMedia(), Directory.systemTemp),
+        novelId: 'work',
+      );
+      final renderer = EditingRenderService(service, FfmpegRunner());
+      addTearDown(renderer.dispose);
+      final doc = EditingCommands.addText(
+        EditingDocument.empty('16:9'),
+        'T1',
+        0,
+        'Preview',
+      );
+      final active = await renderer.openPreview(doc, 0);
+      final closing = await renderer.openPreview(doc, 1);
+      final pending = expectLater(
+        renderer.openPreview(doc, 2),
+        throwsStateError,
+      );
+      final closed = closing.dispose();
+      await renderer.dispose();
+      await pending;
+      await closed;
+      expect(() => active.frame(0), throwsStateError);
+      await active.dispose();
+      await expectLater(renderer.openPreview(doc, 0), throwsStateError);
+    },
+  );
+
   test(
     'changed media stays usable, cache fingerprints change and invalid ranges fail',
     () async {
@@ -104,6 +141,22 @@ void main() {
               100,
             ), sourceFingerprints: after),
           ),
+        );
+        media.duration = const Duration(milliseconds: 25);
+        final short = await service.source('clip-asset');
+        for (final fps in [48, 60]) {
+          expect(
+            EditingCommands.clipFor(
+              short,
+              doc.mainTrack,
+              fps: fps,
+            ).durationFrames,
+            1,
+          );
+        }
+        expect(
+          () => EditingCommands.clipFor(short, doc.mainTrack),
+          throwsFormatException,
         );
         media.duration = const Duration(milliseconds: 500);
         await expectLater(

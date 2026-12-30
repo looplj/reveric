@@ -293,6 +293,7 @@
   "tool.run_editing_apply": "Edit timeline",
   "tool.run_editing_preview": "Preview video",
   "tool.run_editing_frames": "View timeline frames",
+  "tool.run_editing_analyze_beats": "Detect timeline beats",
   "tool.run_editing_inspect_audio": "Inspect timeline audio",
   "tool.run_editing_visualize_audio": "Visualize timeline audio",
   "tool.run_editing_listen_audio": "Listen to timeline audio",

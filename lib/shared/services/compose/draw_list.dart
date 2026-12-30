@@ -7,6 +7,7 @@
 
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'parameters.dart';
 
 import 'package:meta/meta.dart' show visibleForTesting;
 
@@ -74,6 +75,8 @@ class ComposeConfig {
     required this.fps,
     required this.durationFrames,
     required this.sources,
+    this.role = 'clip',
+    this.parameters = const ComposeParameters(),
   });
 
   final int width;
@@ -81,6 +84,8 @@ class ComposeConfig {
   final int fps;
   final int durationFrames;
   final Map<String, ComposeSourceSpec> sources;
+  final String role;
+  final ComposeParameters parameters;
 
   double get durationSeconds => durationFrames / fps;
 
@@ -121,6 +126,13 @@ class ComposeConfig {
         'config.durationFrames must be an integer in 1..$composeMaxDurationFrames.',
       );
     }
+    final role = raw['role'] ?? 'clip';
+    if (!const {'clip', 'effect', 'transition'}.contains(role)) {
+      throw const ComposeException(
+        'invalid_script',
+        'Expected config.role clip, effect or transition.',
+      );
+    }
     final rawSources = raw['sources'];
     final sources = <String, ComposeSourceSpec>{};
     if (rawSources != null) {
@@ -146,6 +158,8 @@ class ComposeConfig {
       height: height,
       fps: fps,
       durationFrames: durationFrames,
+      role: role as String,
+      parameters: ComposeParameters.parse(raw['params']),
       sources: Map.unmodifiable(sources),
     );
   }
@@ -156,6 +170,8 @@ class ComposeConfig {
     'fps': fps,
     'duration_frames': durationFrames,
     'duration_seconds': durationSeconds,
+    if (role != 'clip') 'role': role,
+    if (parameters.schema.isNotEmpty) 'params': parameters.schema,
     'sources': {
       for (final entry in sources.entries) entry.key: entry.value.toJson(),
     },
@@ -189,6 +205,13 @@ class ComposeFramePlan {
     required this.frame,
     required this.ops,
     this.programs = const [],
+  });
+
+  /// 由时间线合并内部指令和已经通过 fromJson 校验的脚本帧。
+  const ComposeFramePlan.timeline({
+    required this.frame,
+    required this.ops,
+    required this.programs,
   });
 
   final List<ComposeProgram> programs;

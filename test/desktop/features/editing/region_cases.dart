@@ -5,6 +5,7 @@
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/desktop/features/editing/platform.dart';
 import 'dart:io';
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -20,6 +21,8 @@ import 'package:reveric/shared/widgets/production/support.dart'
     show ProductionFrameChatScope;
 import 'package:reveric/shared/widgets/editing/controller.dart';
 import 'package:reveric/shared/widgets/editing/preview.dart';
+import 'package:reveric/shared/widgets/editing/preview_dialog.dart';
+import 'package:reveric/shared/widgets/editing/playback.dart';
 import 'package:reveric/shared/widgets/editing/region.dart';
 import 'package:reveric/shared/services/editing/session.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
@@ -38,7 +41,6 @@ import 'package:reveric/shared/services/editing/service.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/builtin_voices.dart';
-import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/editing/render_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
@@ -57,19 +59,24 @@ class UiProjects extends EditingService {
   Future<void> verify(EditingDocument doc, MediaCancellation token) async {}
 }
 
-class _PreviewOutput extends EncodedMedia {
-  _PreviewOutput()
-    : super(
-        File('preview.mp4'),
-        const MediaInfo(
-          duration: Duration(seconds: 1),
-          hasAudio: false,
-          hasVideo: true,
-        ),
-        Directory.systemTemp,
-      );
-
+class _PreviewOutput implements EditingLivePreview {
+  _PreviewOutput(this.start);
+  final int start;
   int releases = 0;
+  final rendered = <int>[];
+  @override
+  Uri get audio => Uri.parse('http://127.0.0.1:5555/preview.wav');
+  @override
+  Future<ui.Image> frame(int frame) async {
+    rendered.add(frame);
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder);
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(16, 9);
+    picture.dispose();
+    return image;
+  }
+
   @override
   Future<void> dispose() async {
     releases++;
@@ -163,53 +170,44 @@ final _transparentPng = Uint8List.fromList(const [
   0x82,
 ]);
 
-class _PreviewRenderer extends Fake implements EditingRenderer {
+class PreviewRenderer extends Fake implements EditingRenderer {
   final outputs = <_PreviewOutput>[];
-  final stillRequests = <(String path, int timestampUs)>[];
+  Completer<void>? opening;
+  final resolutions = <int>[];
+  final stillRequests = <(EditingDocument, int)>[];
+  @override
+  Future<void> dispose() async {}
 
   @override
-  Future<Uint8List> sourceFrame(
-    File input,
-    MediaCancellation cancellation, {
-    required int timestampUs,
+  Future<Uint8List> frameAt(
+    EditingDocument document,
+    int frame, {
+    required MediaCancellation cancellation,
+    String resolution = '720p',
   }) async {
-    stillRequests.add((input.path, timestampUs));
+    stillRequests.add((document, frame));
     return _transparentPng;
   }
 
   @override
-  Future<EncodedMedia> render(
-    EditingDocument document, {
-    required MediaCancellation cancellation,
-    required EditingProgress progress,
-    String resolution = '720p',
-    String subtitles = EditingSubtitles.burn,
-    EditingWatermarkCorner? watermark,
-    bool preview = false,
+  Future<EditingLivePreview> openPreview(
+    EditingDocument document,
+    int start, {
+    int resolution = 480,
   }) async {
-    final output = _PreviewOutput();
+    final output = _PreviewOutput(start);
     outputs.add(output);
+    resolutions.add(resolution);
+    await opening?.future;
     return output;
   }
 }
 
 class _PreviewPlayback extends PlaybackService {
-  int opens = 0;
+  final paths = <String>[];
+  int get opens => paths.length;
+  int releases = 0;
   final _video = _PreviewVideo();
-
-  @override
-  Future<VideoFrameCapture> captureFrame(String owner) async {
-    final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder);
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(16, 9);
-    picture.dispose();
-    return (
-      image: image,
-      timestamp: const Duration(seconds: 4),
-      frameNumber: 97,
-    );
-  }
 
   @override
   VideoPlayerController get player =>
@@ -221,12 +219,14 @@ class _PreviewPlayback extends PlaybackService {
     required String path,
     bool play = false,
   }) async {
-    opens++;
+    paths.add(path);
+    _video.value = _video.value.copyWith(position: Duration.zero);
     active.value = owner;
   }
 
   @override
   Future<void> release(String owner) async {
+    releases++;
     if (active.value == owner) {
       active.value = null;
     }
@@ -241,12 +241,16 @@ class _PreviewPlayback extends PlaybackService {
 
 class _PreviewVideo extends VideoPlayerController {
   _PreviewVideo() : super.file(File('preview.mp4'));
+  Completer<void>? resuming;
+  int plays = 0;
 
   @override
-  Future<void> seekTo(Duration position) async {}
+  Future<Duration?> get position async => value.position;
 
   @override
   Future<void> play() async {
+    plays++;
+    await resuming?.future;
     value = value.copyWith(isPlaying: true);
   }
 
@@ -269,6 +273,164 @@ void main() {
   });
 
   testWidgets(
+    'resume and pause serialize, continuous seeks release only the opened player',
+    (tester) async {
+      final head = ValueNotifier(0);
+      final renderer = PreviewRenderer();
+      final player = _PreviewPlayback();
+      final live = EditingPlayback(fixture(), renderer, player, head, 480);
+      try {
+        await live.toggle();
+        await live.pause();
+        final gate = player._video.resuming = Completer<void>();
+        final playing = live.toggle();
+        await tester.pump();
+        final paused = live.toggle();
+        gate.complete();
+        await Future.wait([playing, paused]);
+        expect(player._video.plays, 2);
+        expect(player.player.value.isPlaying, isFalse);
+        await live.toggle();
+        var notifications = 0;
+        live.addListener(() => notifications++);
+        for (var n = 1; n < 10; n++) {
+          head.value = n;
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(player.releases, 1);
+        expect(notifications, 1);
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(renderer.outputs.map((e) => e.start), [0, 9]);
+      } finally {
+        live.dispose();
+        await tester.pump();
+        head.dispose();
+        await player.dispose();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 20)),
+  );
+
+  testWidgets(
+    'late preview cannot reclaim playback and completed audio rewinds on replay',
+    (tester) async {
+      final head = ValueNotifier<int>(30);
+      final renderer = PreviewRenderer();
+      final player = _PreviewPlayback();
+      final doc = fixture();
+      final live = EditingPlayback(doc, renderer, player, head, 720);
+      try {
+        final delayed = renderer.opening = Completer<void>();
+        final first = live.toggle();
+        expect(live.preparing, isTrue);
+        head.value = 65;
+        renderer.opening = null;
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(live.playing, isTrue);
+        expect(renderer.outputs.last.start, 65);
+        delayed.complete();
+        await first;
+        expect(renderer.outputs.first.releases, 1);
+        expect(player.paths.single, endsWith(".wav"));
+        expect(renderer.resolutions, [720, 720]);
+        await live.pause();
+        player.player.value = player.player.value.copyWith(
+          position: const Duration(seconds: 1),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(head.value, 65);
+        await live.toggle();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(head.value, 89);
+        player.player.value = player.player.value.copyWith(isCompleted: true);
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(head.value, doc.totalFrames);
+        expect(live.active, isFalse);
+        await live.toggle();
+        expect(renderer.outputs.last.start, 0);
+        expect(head.value, 0);
+      } finally {
+        live.dispose();
+        await tester.pump();
+        head.dispose();
+        await player.dispose();
+      }
+      expect(renderer.outputs.every((entry) => entry.releases == 1), isTrue);
+    },
+    timeout: const Timeout(Duration(seconds: 20)),
+  );
+
+  testWidgets(
+    'canvas dialog autoplays, scrubs and closes its live source',
+    (tester) async {
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final app = AppDatabase.forTest(NativeDatabase.memory());
+      final projects = UiProjects(
+        db,
+        MediaLibraryService(
+          app,
+          MediaService(FfmpegRunner()),
+          Directory.systemTemp,
+        ),
+      );
+      final session = EditingSession(projects, 'preview', readOnly: true)
+        ..document = fixture();
+      final controller = EditingController(session);
+      final renderer = PreviewRenderer();
+      final player = _PreviewPlayback();
+      try {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [playbackServiceProvider.overrideWithValue(player)],
+            child: EasyLocalization(
+              supportedLocales: const [Locale('en')],
+              path: 'assets/translations',
+              assetLoader: const TestMergingAssetLoader(),
+              startLocale: const Locale('en'),
+              saveLocale: false,
+              child: Builder(
+                builder: (context) => MaterialApp(
+                  localizationsDelegates: context.revericLocalizationDelegates,
+                  supportedLocales: context.supportedLocales,
+                  locale: context.locale,
+                  home: RevericTheme(
+                    data: RevericThemeData.reveric,
+                    child: EditingPreviewDialog(
+                      controller: controller,
+                      renderer: renderer,
+                      touch: false,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(player.opens, 1);
+        expect(find.byTooltip('Pause'), findsOneWidget);
+        tester.widget<Slider>(find.byType(Slider)).onChanged!(24);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pumpAndSettle();
+        expect(renderer.outputs.last.start, 24);
+        await tester.tap(find.byTooltip('Pause'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Play'), findsOneWidget);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        controller.dispose();
+        session.dispose();
+        await player.dispose();
+        await db.close();
+        await app.close();
+      }
+      expect(renderer.outputs.every((entry) => entry.releases == 1), isTrue);
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  testWidgets(
     'chat uses the displayed frame at a cut and playback reopens after losing its player',
     (tester) async {
       final db = NovelContentDatabase.forTest(NativeDatabase.memory());
@@ -281,7 +443,7 @@ void main() {
       final session = EditingSession(projects, 'editing')..document = fixture();
       final controller = EditingController(session);
       final playback = _PreviewPlayback();
-      final renderer = _PreviewRenderer();
+      final renderer = PreviewRenderer();
       String? caption;
       try {
         await tester.pumpWidget(
@@ -325,6 +487,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(playback.opens, 1);
         expect(controller.playhead.value, 0);
+        expect(renderer.outputs.single.rendered.length, lessThanOrEqualTo(6));
+        playback.player.value = playback.player.value.copyWith(
+          position: const Duration(seconds: 4),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump();
+        expect(controller.playhead.value, 96);
+        expect(find.byType(RawImage), findsWidgets);
         final add = tester.widget<RevericButton>(
           find.widgetWithText(RevericButton, 'Add to chat'),
         );
@@ -337,6 +507,7 @@ void main() {
         expect(controller.playhead.value, 96);
 
         playback.active.value = null;
+        await tester.pump();
         await tester.tap(play);
         await tester.pumpAndSettle();
         expect(playback.opens, 2);
@@ -391,7 +562,7 @@ void main() {
         ),
       };
       final playback = _PreviewPlayback();
-      final renderer = _PreviewRenderer();
+      final renderer = PreviewRenderer();
       final resources = _FakeAssetResources();
       try {
         await tester.pumpWidget(
@@ -428,27 +599,37 @@ void main() {
         await tester.pumpAndSettle();
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pump();
-        expect(resources.opens, [resource]);
-        expect(renderer.stillRequests, [('media/video.mp4', 0)]);
+        expect(resources.opens, isEmpty);
+        expect(renderer.stillRequests, [(controller.doc, 0)]);
 
         // Enter playback (enabled -> false) and advance playhead to clip m2 (frame 96, sourceInUs: 1000000).
         await tester.tap(find.byTooltip('Play'));
         await tester.pumpAndSettle();
+        controller.playhead.value = 72;
         controller.playhead.value = 96;
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        expect(renderer.outputs.map((e) => e.start), [0, 96]);
+        expect(renderer.outputs.first.releases, 1);
 
         // Lose active player (enabled -> true): immediately on this frame, stale pre-playback request must NOT re-open or re-request frame 0.
         resources.opens.clear();
         renderer.stillRequests.clear();
+        final displayed = tester.widget<RawImage>(find.byType(RawImage)).image;
         playback.active.value = null;
         await tester.pump();
+        expect(
+          tester.widget<RawImage>(find.byType(RawImage)).image,
+          same(displayed),
+        );
         expect(resources.opens, isEmpty);
         expect(renderer.stillRequests, isEmpty);
 
-        // After debounce, still frame is requested for the new playhead (m2 at 1000000us).
+        // After debounce, still frame is requested for the new playhead (timeline frame 96).
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pump();
-        expect(renderer.stillRequests, [('media/video.mp4', 1000000)]);
-        expect(resources.opens, [resource]);
+        expect(renderer.stillRequests, [(controller.doc, 96)]);
+        expect(resources.opens, isEmpty);
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -496,7 +677,7 @@ void main() {
             Directory.systemTemp,
           ),
         );
-        final renderer = EditingRenderService(projects, FfmpegRunner());
+        final renderer = PreviewRenderer();
         await db.customStatement(
           "INSERT INTO screenplay_episodes(id,screenplay_id,season_id,episode_number,title,created_at,updated_at) VALUES('episode','script','season',1,'First Dawn',100,200)",
         );

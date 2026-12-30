@@ -5,6 +5,7 @@
 //   lib/shared/utils/storage_paths.dart
 // 遵循的 Rules: .agents/rules/file-access.md
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -41,6 +42,21 @@ class ComposeLibrary {
     'conflict',
     'Compose script changed. Read the latest revision before editing.',
   );
+  static final _publications = StreamController<(String, String)>.broadcast();
+  Stream<String> get publications => _publications.stream
+      .where((item) => item.$1 == _work)
+      .map((item) => item.$2);
+
+  Future<Map<String, Map<String, dynamic>>> latestSummaries(
+    Iterable<String> ids,
+  ) async {
+    final revisions = await _latest();
+    return {
+      for (final id in ids)
+        id: await _summary(id, revisions[id] ?? (throw _missing)),
+    };
+  }
+
   static final _publishing = <String>{};
   static const _maxDiagnostics = 2 * 1024 * 1024;
 
@@ -145,11 +161,24 @@ class ComposeLibrary {
     if (diagnostics is! Map<String, dynamic>) {
       throw const FormatException('Invalid compose diagnostics');
     }
+    final config = diagnostics.remove('script_config');
+    if (config is! Map<String, dynamic>) {
+      throw const ComposeException('invalid_script', 'Missing script_config.');
+    }
     return {
       ...summary,
       'source': await _readText(dir, 'source.js', composeMaxSourceBytes),
+      'config': config,
       'diagnostics': diagnostics,
     };
+  }
+
+  // 只有跨作品导入的脚本需要覆盖源码中的素材 ID。
+  static Map<String, String> assetBindings(Map<String, dynamic> record) {
+    final bindings = (record['diagnostics'] as Map)['asset_bindings'];
+    return bindings == null
+        ? const {}
+        : Map<String, String>.from(bindings as Map);
   }
 
   Future<void> checkBase(String composeId, int expectedRevision) async {
@@ -165,11 +194,8 @@ class ComposeLibrary {
 
   /// 全部定位都在原始版本中完成，避免后续修改意外命中前一条插入的文字。
   /// 调用方校验合成脚本后通过 [publish] 再次核对版本并原子发布。
-  Future<({String name, String source})> preparePatch(
-    String composeId,
-    int expectedRevision,
-    Object? edits,
-  ) async {
+  Future<({String name, String source, Map<String, String> assetBindings})>
+  preparePatch(String composeId, int expectedRevision, Object? edits) async {
     if (edits is! List || edits.isEmpty || edits.length > 128) {
       throw const ComposeException(
         'invalid_argument',
@@ -177,12 +203,8 @@ class ComposeLibrary {
       );
     }
     await checkBase(composeId, expectedRevision);
-    final summary = await _summary(composeId, expectedRevision);
-    final base = await _readText(
-      _revisionDir(composeId, expectedRevision),
-      'source.js',
-      composeMaxSourceBytes,
-    );
+    final record = await read(composeId, revision: expectedRevision);
+    final base = record['source'] as String;
     final changes = <({int index, int start, int end, String text})>[];
     final growth = <({int index, int bytes})>[];
     var remaining = composeMaxSourceBytes - utf8.encode(base).length;
@@ -273,7 +295,11 @@ class ComposeLibrary {
         'The patch must produce a changed, nonempty script.',
       );
     }
-    return (name: summary['name'] as String, source: source);
+    return (
+      name: record['name'] as String,
+      source: source,
+      assetBindings: assetBindings(record),
+    );
   }
 
   Future<Map<String, dynamic>> publish({
@@ -318,7 +344,9 @@ class ComposeLibrary {
       await _root.create(recursive: true);
       final pending = await _root.createTemp('.pending-');
       try {
-        final reportBytes = utf8.encode(jsonEncode(diagnostics));
+        final reportBytes = utf8.encode(
+          jsonEncode({...diagnostics, 'script_config': config.toJson()}),
+        );
         if (reportBytes.length > _maxDiagnostics) {
           throw const ComposeException(
             'invalid_argument',
@@ -340,6 +368,7 @@ class ComposeLibrary {
           'fps': config.fps,
           'duration_frames': config.durationFrames,
           'duration_seconds': config.durationSeconds,
+          'has_audio': ((diagnostics['audio_event_count'] as int?) ?? 0) > 0,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         };
         await File(
@@ -353,6 +382,7 @@ class ComposeLibrary {
           }
           rethrow;
         }
+        _publications.add((_work, id));
         return {
           ...summary,
           'config': config.toJson(),

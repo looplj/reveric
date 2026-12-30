@@ -4,12 +4,18 @@
 //   lib/shared/database/type_converters.dart
 import 'dart:math' as math;
 
+part 'visuals.dart';
+part 'keyframes.dart';
+
 const editingFps = 24;
+const editingFrameRates = {24, 30, 48, 60};
 const editingSampleRate = 48000;
 const editingSamplesPerFrame = editingSampleRate ~/ editingFps;
-double editingSeconds(int frames) => frames / editingFps;
-int editingFrames(int microseconds) => microseconds * editingFps ~/ 1000000;
-int editingMicroseconds(int frames) => (frames * 1000000 / editingFps).round();
+double editingSeconds(int frames, [int fps = editingFps]) => frames / fps;
+int editingFrames(int microseconds, [int fps = editingFps]) =>
+    microseconds * fps ~/ 1000000;
+int editingMicroseconds(int frames, [int fps = editingFps]) =>
+    (frames * 1000000 / fps).round();
 
 /// 轨道角色决定显示名、配色和能放的素材；主轨是唯一的磁吸视频轨。
 abstract final class EditingRole {
@@ -46,13 +52,14 @@ class EditingSource {
   /// 视频是否带音轨；视频片段的原声直接从源文件混音。
   final bool hasAudio;
   Map<String, dynamic> toJson() => {
-    'asset_id': assetId,
+    if (mediaType == 'compose') 'compose_id': assetId else 'asset_id': assetId,
     'media_type': mediaType,
     'duration_us': durationUs,
     'has_audio': hasAudio,
   };
   factory EditingSource.fromJson(Map<String, dynamic> j) => EditingSource(
-    assetId: j['asset_id'] as String,
+    assetId:
+        j[j['media_type'] == 'compose' ? 'compose_id' : 'asset_id'] as String,
     mediaType: j['media_type'] as String,
     durationUs: j['duration_us'] as int,
     hasAudio: j['has_audio'] as bool,
@@ -120,8 +127,14 @@ class EditingTransform {
     this.y = .5,
     this.anchorX = .5,
     this.anchorY = .5,
+    this.rotationDeg = 0,
+    this.flipX = false,
+    this.flipY = false,
+    this.crop,
   });
-  final double scale, x, y, anchorX, anchorY;
+  final double scale, x, y, anchorX, anchorY, rotationDeg;
+  final bool flipX, flipY;
+  final List<double>? crop;
   bool samePlacement(EditingTransform other) =>
       x == other.x &&
       y == other.y &&
@@ -133,12 +146,20 @@ class EditingTransform {
     double? y,
     double? anchorX,
     double? anchorY,
+    double? rotationDeg,
+    bool? flipX,
+    bool? flipY,
+    Object? crop = _keepOrigin,
   }) => EditingTransform(
     scale: scale ?? this.scale,
     x: x ?? this.x,
     y: y ?? this.y,
     anchorX: anchorX ?? this.anchorX,
     anchorY: anchorY ?? this.anchorY,
+    rotationDeg: rotationDeg ?? this.rotationDeg,
+    flipX: flipX ?? this.flipX,
+    flipY: flipY ?? this.flipY,
+    crop: identical(crop, _keepOrigin) ? this.crop : crop as List<double>?,
   );
   Map<String, dynamic> toJson() => {
     'scale': scale,
@@ -146,6 +167,10 @@ class EditingTransform {
     'y': y,
     'anchor_x': anchorX,
     'anchor_y': anchorY,
+    if (rotationDeg != 0) 'rotation_deg': rotationDeg,
+    if (flipX) 'flip_x': true,
+    if (flipY) 'flip_y': true,
+    if (crop != null) 'crop': crop,
   };
   factory EditingTransform.fromJson(Map<String, dynamic> j) => EditingTransform(
     scale: (j['scale'] as num).toDouble(),
@@ -153,6 +178,10 @@ class EditingTransform {
     y: (j['y'] as num).toDouble(),
     anchorX: (j['anchor_x'] as num? ?? .5).toDouble(),
     anchorY: (j['anchor_y'] as num? ?? .5).toDouble(),
+    rotationDeg: (j['rotation_deg'] as num? ?? 0).toDouble(),
+    flipX: j['flip_x'] as bool? ?? false,
+    flipY: j['flip_y'] as bool? ?? false,
+    crop: j['crop'] == null ? null : _vector(j['crop']),
   );
 }
 
@@ -196,24 +225,33 @@ sealed class EditingSourceContent extends EditingContent {
 
   /// 时间线每过一帧消耗 speed 帧源素材；声音变速不变调。图片固定为 1。
   final double speed;
-  int sourceUsAt(int offsetFrames) =>
-      sourceInUs + (editingMicroseconds(offsetFrames) * speed).round();
+  int sourceUsAt(int offsetFrames, [int fps = editingFps]) =>
+      sourceInUs + (editingMicroseconds(offsetFrames, fps) * speed).round();
 
   /// 从入点往后，源素材还能铺满的时间线帧数。
-  int get framesToSourceEnd {
+  int get framesToSourceEnd => framesToSourceEndAt(editingFps);
+  int framesToSourceEndAt(int fps) {
     var frames = editingFrames(
       ((source.durationUs - sourceInUs) / speed).floor(),
+      fps,
     );
-    while (frames > 0 && sourceUsAt(frames) > source.durationUs + 1) {
+    if (sourceUsAt(frames + 1, fps) <= source.durationUs + 1) {
+      frames++;
+    }
+    while (frames > 0 && sourceUsAt(frames, fps) > source.durationUs + 1) {
       frames--;
     }
     return frames;
   }
 
   /// 入点之前的源素材能往前铺的时间线帧数。
-  int get framesFromSourceStart {
-    var frames = editingFrames((sourceInUs / speed).floor());
-    while (frames > 0 && sourceUsAt(-frames) < 0) {
+  int get framesFromSourceStart => framesFromSourceStartAt(editingFps);
+  int framesFromSourceStartAt(int fps) {
+    var frames = editingFrames((sourceInUs / speed).floor(), fps);
+    if (sourceUsAt(-frames - 1, fps) >= 0) {
+      frames++;
+    }
+    while (frames > 0 && sourceUsAt(-frames, fps) < 0) {
       frames--;
     }
     return frames;
@@ -250,10 +288,12 @@ final class EditingVideoContent extends EditingSourceContent {
     this.transform = const EditingTransform(),
     this.opacity = 1,
     this.audioDetached = false,
+    this.compose,
   });
   final EditingTransform transform;
   final double opacity;
   final bool audioDetached;
+  final EditingComposeRef? compose;
   @override
   String get kind => 'video';
   @override
@@ -267,6 +307,7 @@ final class EditingVideoContent extends EditingSourceContent {
     EditingTransform? transform,
     double? opacity,
     bool? audioDetached,
+    Object? compose = _keepOrigin,
   }) => EditingVideoContent(
     source: source ?? this.source,
     sourceInUs: sourceInUs ?? this.sourceInUs,
@@ -277,6 +318,9 @@ final class EditingVideoContent extends EditingSourceContent {
     transform: transform ?? this.transform,
     opacity: opacity ?? this.opacity,
     audioDetached: audioDetached ?? this.audioDetached,
+    compose: identical(compose, _keepOrigin)
+        ? this.compose
+        : compose as EditingComposeRef?,
   );
   @override
   Map<String, dynamic> toJson() => {
@@ -284,6 +328,7 @@ final class EditingVideoContent extends EditingSourceContent {
     'transform': transform.toJson(),
     'opacity': opacity,
     'audio_detached': audioDetached,
+    if (compose != null) 'compose': compose!.toJson(),
   };
   factory EditingVideoContent.fromJson(Map<String, dynamic> j) =>
       EditingVideoContent(
@@ -298,6 +343,9 @@ final class EditingVideoContent extends EditingSourceContent {
         ),
         opacity: (j['opacity'] as num).toDouble(),
         audioDetached: j['audio_detached'] as bool,
+        compose: j['compose'] == null
+            ? null
+            : EditingComposeRef.fromJson(j['compose']),
       );
 }
 
@@ -348,6 +396,7 @@ final class EditingTextContent extends EditingContent {
     required this.text,
     this.style = 'subtitle',
     this.transform = bottom,
+    this.appearance = const {},
     this.opacity = 1,
   });
   static const styles = ['subtitle', 'title'];
@@ -355,6 +404,7 @@ final class EditingTextContent extends EditingContent {
   /// 底部居中，文字块下沿留出 9% 边距。
   static const bottom = EditingTransform(y: .91, anchorY: 1);
   final String text, style;
+  final Map<String, dynamic> appearance;
 
   /// scale 是相对样式基准字号的倍数；多行文字按 anchorX 对齐。
   final EditingTransform transform;
@@ -364,11 +414,13 @@ final class EditingTextContent extends EditingContent {
   EditingTextContent copyWith({
     String? text,
     String? style,
+    Map<String, dynamic>? appearance,
     EditingTransform? transform,
     double? opacity,
   }) => EditingTextContent(
     text: text ?? this.text,
     style: style ?? this.style,
+    appearance: appearance == null ? this.appearance : _appearance(appearance),
     transform: transform ?? this.transform,
     opacity: opacity ?? this.opacity,
   );
@@ -377,6 +429,7 @@ final class EditingTextContent extends EditingContent {
     'kind': kind,
     'text': text,
     'style': style,
+    if (appearance.isNotEmpty) 'appearance': appearance,
     'transform': transform.toJson(),
     'opacity': opacity,
   };
@@ -384,6 +437,7 @@ final class EditingTextContent extends EditingContent {
       EditingTextContent(
         text: j['text'] as String,
         style: j['style'] as String,
+        appearance: _appearance(j['appearance'] ?? const {}),
         transform: j['transform'] == null
             // 早期工程只存 top/center/bottom，按当时的版面换算成等价锚点。
             ? switch (j['position']) {
@@ -407,17 +461,35 @@ class EditingClip {
     required this.content,
     this.name = '',
     this.origin,
+    this.effects = const [],
+    this.blendMode = "srcOver",
+    this.colorGrade = const {},
+    this.keyframes = const {},
   });
   final String id, trackId, name;
   final int startFrame, durationFrames;
   final EditingOrigin? origin;
   final EditingContent content;
+  final String blendMode;
+  final List<EditingComposeRef> effects;
+  final Map<String, double> colorGrade;
+  final Map<String, List<EditingKeyframe>> keyframes;
+  double valueAt(String property, int localFrame, double fallback) {
+    final points = keyframes[property];
+    if (points == null) {
+      return fallback;
+    }
+    final range = EditingKeyframe.limits[property]!;
+    return EditingKeyframe.sample(points, localFrame).clamp(range.$1, range.$2);
+  }
+
   int get endFrame => startFrame + durationFrames;
   EditingSourceContent? get media => switch (content) {
     EditingSourceContent media => media,
     EditingTextContent() => null,
   };
-  int? get sourceEndUs => media?.sourceUsAt(durationFrames);
+  int? get sourceEndUs => sourceEndUsAt(editingFps);
+  int? sourceEndUsAt(int fps) => media?.sourceUsAt(durationFrames, fps);
   EditingClip copyWith({
     String? id,
     String? trackId,
@@ -426,6 +498,10 @@ class EditingClip {
     int? durationFrames,
     EditingContent? content,
     Object? origin = _keepOrigin,
+    String? blendMode,
+    List<EditingComposeRef>? effects,
+    Map<String, double>? colorGrade,
+    Map<String, List<EditingKeyframe>>? keyframes,
   }) => EditingClip(
     id: id ?? this.id,
     trackId: trackId ?? this.trackId,
@@ -433,6 +509,10 @@ class EditingClip {
     startFrame: startFrame ?? this.startFrame,
     durationFrames: durationFrames ?? this.durationFrames,
     content: content ?? this.content,
+    blendMode: blendMode ?? this.blendMode,
+    effects: effects ?? this.effects,
+    colorGrade: colorGrade ?? this.colorGrade,
+    keyframes: keyframes ?? this.keyframes,
     origin: identical(origin, _keepOrigin)
         ? this.origin
         : origin as EditingOrigin?,
@@ -445,6 +525,10 @@ class EditingClip {
     'duration_frames': durationFrames,
     'origin': origin?.toJson(),
     'content': content.toJson(),
+    if (blendMode != 'srcOver') 'blend_mode': blendMode,
+    if (effects.isNotEmpty) 'effects': effects.map((e) => e.toJson()).toList(),
+    if (colorGrade.isNotEmpty) 'color_grade': colorGrade,
+    if (keyframes.isNotEmpty) 'keyframes': EditingKeyframe.encode(keyframes),
   };
   factory EditingClip.fromJson(Map<String, dynamic> j) => EditingClip(
     id: j['id'] as String,
@@ -456,6 +540,12 @@ class EditingClip {
         ? null
         : EditingOrigin.fromJson(j['origin'] as Map<String, dynamic>),
     content: EditingContent.fromJson(j['content'] as Map<String, dynamic>),
+    blendMode: j['blend_mode'] as String? ?? 'srcOver',
+    effects: List.unmodifiable(
+      (j['effects'] as List? ?? const []).map(EditingComposeRef.fromJson),
+    ),
+    colorGrade: _numbers(j['color_grade']),
+    keyframes: EditingKeyframe.decode(j['keyframes']),
   );
 }
 
@@ -464,8 +554,22 @@ class EditingDocument {
     required this.ratio,
     required List<EditingTrack> tracks,
     required List<EditingClip> clips,
+    this.fps = editingFps,
+    List<EditingTransition> transitions = const [],
+    List<EditingRangeEffect> effects = const [],
+    List<EditingMarker> markers = const [],
+    Map<String, double> colorGrade = const {},
   }) : tracks = List.unmodifiable(tracks),
-       clips = List.unmodifiable(clips);
+       clips = List.unmodifiable(clips),
+       transitions = List.unmodifiable(transitions),
+       effects = List.unmodifiable(effects),
+       markers = List.unmodifiable(markers),
+       colorGrade = Map.unmodifiable(colorGrade);
+  final int fps;
+  final List<EditingTransition> transitions;
+  final List<EditingRangeEffect> effects;
+  final Map<String, double> colorGrade;
+  final List<EditingMarker> markers;
   final String ratio;
   final List<EditingTrack> tracks;
   final List<EditingClip> clips;
@@ -497,14 +601,28 @@ class EditingDocument {
     String? ratio,
     List<EditingTrack>? tracks,
     List<EditingClip>? clips,
+    int? fps,
+    List<EditingTransition>? transitions,
+    List<EditingRangeEffect>? effects,
+    List<EditingMarker>? markers,
+    Map<String, double>? colorGrade,
   }) => EditingDocument(
     ratio: ratio ?? this.ratio,
     tracks: tracks ?? this.tracks,
     clips: clips ?? this.clips,
+    fps: fps ?? this.fps,
+    transitions: transitions ?? this.transitions,
+    effects: effects ?? this.effects,
+    markers: markers ?? this.markers,
+    colorGrade: colorGrade ?? this.colorGrade,
   );
 
   /// 自上而下：字幕 T1、叠加 V2、主轨 V1、对白 A1、音效 A2、音乐 A3。
-  factory EditingDocument.empty(String ratio) => EditingDocument(
+  factory EditingDocument.empty(
+    String ratio, {
+    int fps = editingFps,
+  }) => EditingDocument(
+    fps: fps,
     ratio: ratio,
     tracks: const [
       EditingTrack(
@@ -534,7 +652,12 @@ class EditingDocument {
   Map<String, dynamic> toJson() => {
     'format': 'reveric.editing',
     'version': 1,
-    'fps': editingFps,
+    'fps': fps,
+    if (transitions.isNotEmpty)
+      'transitions': transitions.map((t) => t.toJson()).toList(),
+    if (effects.isNotEmpty) 'effects': effects.map((e) => e.toJson()).toList(),
+    if (markers.isNotEmpty) 'markers': markers.map((m) => m.toJson()).toList(),
+    if (colorGrade.isNotEmpty) 'color_grade': colorGrade,
     'ratio': ratio,
     'tracks': tracks.map((t) => t.toJson()).toList(),
     'clips': clips.map((c) => c.toJson()).toList(),
@@ -542,11 +665,22 @@ class EditingDocument {
   factory EditingDocument.fromJson(Map<String, dynamic> j) {
     if (j['format'] != 'reveric.editing' ||
         j['version'] != 1 ||
-        j['fps'] != editingFps) {
+        !editingFrameRates.contains(j['fps'])) {
       throw const FormatException('Unsupported editing document');
     }
     final doc = EditingDocument(
       ratio: j['ratio'] as String,
+      fps: j['fps'] as int,
+      transitions: (j['transitions'] as List? ?? const [])
+          .map((t) => EditingTransition.fromJson(_fields(t)))
+          .toList(),
+      effects: (j['effects'] as List? ?? const [])
+          .map((e) => EditingRangeEffect.fromJson(_fields(e)))
+          .toList(),
+      markers: (j['markers'] as List? ?? const [])
+          .map(EditingMarker.fromJson)
+          .toList(),
+      colorGrade: _numbers(j['color_grade']),
       tracks: (j['tracks'] as List)
           .map((t) => EditingTrack.fromJson(t as Map<String, dynamic>))
           .toList(),
@@ -566,6 +700,16 @@ class EditingDocument {
 
     void placement(EditingTransform t, double opacity) {
       bool unit(double n) => n >= 0 && n <= 1;
+      require(t.rotationDeg.isFinite, 'Invalid rotation');
+      final crop = t.crop;
+      require(
+        crop == null ||
+            (crop.length == 4 &&
+                crop.every(unit) &&
+                crop[0] < crop[2] &&
+                crop[1] < crop[3]),
+        'Invalid crop rectangle',
+      );
       require(
         t.scale.isFinite && t.scale > 0,
         'Invalid scale ${t.scale}: must be positive',
@@ -602,6 +746,29 @@ class EditingDocument {
         'Invalid track order',
       );
     }
+    require(editingFrameRates.contains(fps), 'Invalid frame rate');
+    _validateGrade(colorGrade);
+    require(
+      markers.every((m) => m.frame >= 0 && m.kind.isNotEmpty),
+      'Invalid marker',
+    );
+    require(
+      effects.map((e) => e.id).toSet().length == effects.length,
+      'Duplicate range effect',
+    );
+    for (final e in effects) {
+      require(
+        e.id.isNotEmpty && e.startFrame >= 0 && e.durationFrames > 0,
+        'Invalid range effect',
+      );
+      e.compose.validate(e.durationFrames);
+    }
+    final joins = {for (final t in transitions) (t.fromClipId, t.toClipId): t};
+    require(
+      joins.length == transitions.length &&
+          transitions.map((t) => t.id).toSet().length == transitions.length,
+      'Duplicate transition',
+    );
     for (final t in tracks) {
       require(t.id.isNotEmpty, 'Invalid track: id must be nonempty');
       require(
@@ -611,14 +778,54 @@ class EditingDocument {
       );
       final ordered = clips.where((c) => c.trackId == t.id).toList()
         ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+      var windowEnd = 0;
       for (var i = 1; i < ordered.length; i++) {
+        final a = ordered[i - 1], b = ordered[i];
+        final tr = joins.remove((a.id, b.id));
+        if (tr != null) {
+          tr.validate(a, b, fps);
+          final start = tr.startAt(b);
+          require(start >= windowEnd, 'Overlapping transition windows');
+          windowEnd = start + tr.durationFrames;
+          continue;
+        }
         require(
           ordered[i - 1].endFrame <= ordered[i].startFrame,
           'Overlapping clips',
         );
       }
     }
+    require(joins.isEmpty, 'Transition must join adjacent clips');
     for (final c in clips) {
+      require(
+        const {
+          'srcOver',
+          'screen',
+          'multiply',
+          'overlay',
+          'plus',
+          'softLight',
+          'hardLight',
+          'darken',
+          'lighten',
+          'difference',
+        }.contains(c.blendMode),
+        'Invalid blend mode',
+      );
+      _validateGrade(c.colorGrade);
+      EditingKeyframe.validate(c.keyframes, c.durationFrames);
+      if (c.content is EditingAudioContent) {
+        require(
+          c.keyframes.keys.every((k) => k == 'gain_db') &&
+              c.effects.isEmpty &&
+              c.colorGrade.isEmpty &&
+              c.blendMode == 'srcOver',
+          'Audio only supports gain keyframes',
+        );
+      }
+      for (final ref in c.effects) {
+        ref.validate(c.durationFrames);
+      }
       require(
         c.id.isNotEmpty && tracks.any((t) => t.id == c.trackId),
         'Missing track',
@@ -627,6 +834,8 @@ class EditingDocument {
       final content = c.content;
       require(content.kind == track(c.trackId).kind, 'Wrong track type');
       if (content is EditingTextContent) {
+        require(!c.keyframes.containsKey('gain_db'), 'Text has no gain');
+        _appearance(content.appearance);
         require(
           EditingTextContent.styles.contains(content.style),
           'Invalid text style ${content.style}. '
@@ -660,13 +869,17 @@ class EditingDocument {
       require(
         source.mediaType == 'image'
             ? media.sourceInUs == 0
-            : c.sourceEndUs! <= source.durationUs + 1,
+            : c.sourceEndUsAt(fps)! <= source.durationUs + 1,
         'Source interval exceeds media',
       );
       if (media is EditingVideoContent) {
         final transform = media.transform;
+        media.compose?.validate(c.durationFrames);
         require(
-          ['video', 'image'].contains(source.mediaType),
+          ['video', 'image', 'compose'].contains(source.mediaType) &&
+              (media.compose != null) == (source.mediaType == 'compose') &&
+              (media.compose == null ||
+                  media.compose!.composeId == source.assetId),
           'Invalid video source',
         );
         placement(transform, media.opacity);

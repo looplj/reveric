@@ -158,7 +158,8 @@ VIDEO_API int reveric_video_open(VideoEncoder **out, const char *path, int width
   }
   *out = NULL;
   // 仅接收导出目录下的绝对路径，避免 libav 将字符串解释为协议地址。
-  if (!path || !*path || width < 2 || height < 2 || width > 3840 ||
+  if (!path || !*path || width < 2 || height < 2 ||
+      (width > 3840 && (width > 5040 || height > 2160)) ||
       height > 3840 || (width & 1) || (height & 1) || fps < 1 || fps > 60) {
     return AVERROR(EINVAL);
   }

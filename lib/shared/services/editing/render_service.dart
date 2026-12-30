@@ -1,9 +1,10 @@
-// 职责: 复用分块合成规则生成完整时间线预览与指定帧检查拼图。
+// 职责: 为剪辑时间线提供实时播放、文件渲染、单帧及音频检查。
 // 关联文件:
 //   lib/shared/models/editing/document.dart
 //   lib/shared/services/editing/service.dart
 //   lib/shared/services/production/ffmpeg_runner.dart
-//   lib/shared/services/production/media_service.dart
+//   lib/shared/services/editing/render_task.dart
+//   lib/shared/services/editing/timeline_evaluator.dart
 // 遵循的 Rules:
 //   .agents/rules/file-access.md
 //   .agents/rules/service-naming.md
@@ -11,7 +12,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data' show Float32List;
+import 'dart:ui' as ui;
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import '../../logger/app_logger.dart';
@@ -19,14 +23,25 @@ import '../../utils/random_id.dart';
 import '../../models/editing/document.dart';
 import '../../models/production/settings.dart';
 import '../../models/production/media.dart';
-import '../production/bundled_font.dart';
+import '../compose/canvas_renderer.dart';
+import '../compose/draw_list.dart';
+import '../compose/frame_decoder.dart';
+import '../compose/video_encoder.dart';
+import '../production/runtime.dart';
 import '../production/ffmpeg_runner.dart';
 import '../production/media_service.dart';
 import '../production/contact_sheet.dart';
 import '../production/audio_inspection.dart';
 import '../production/frame_capture.dart';
+import '../remote_access/playback.dart' show RemoteMediaProxy;
 import 'service.dart';
 import 'disk_space.dart';
+import 'compose_bridge.dart';
+import 'compose_sources.dart';
+import 'timeline_evaluator.dart';
+
+part 'render_task.dart';
+part 'live_preview.dart';
 
 final _log = AppLogger.forModule('EditingRender');
 
@@ -62,6 +77,11 @@ class EditingInsufficientSpace implements Exception {
 
 /// 一次工作台预览或独立任务使用一条渲染队列。调用方持有并释放生成的媒体。
 abstract interface class EditingRenderer {
+  Future<EditingLivePreview> openPreview(
+    EditingDocument document,
+    int start, {
+    int resolution = 480,
+  });
   Future<void> get whenIdle;
   Future<void> dispose();
 
@@ -118,10 +138,50 @@ abstract interface class EditingRenderer {
   });
 }
 
+typedef _OpenEncoder =
+    Future<ComposeVideoEncoder> Function(
+      File output,
+      (int, int) size,
+      int fps,
+      int crf,
+      MediaCancellation token,
+    );
+
 class EditingRenderService implements EditingRenderer {
-  EditingRenderService(this.projects, this.runner);
+  EditingRenderService(this.projects, this.runner)
+    : _openEncoder = _nativeEncoder;
+  @visibleForTesting
+  EditingRenderService.withEncoder(
+    this.projects,
+    this.runner,
+    this._openEncoder,
+  );
+
+  final _OpenEncoder _openEncoder;
+
+  static Future<ComposeVideoEncoder> _nativeEncoder(
+    File output,
+    (int, int) size,
+    int fps,
+    int crf,
+    MediaCancellation token,
+  ) async {
+    await initializeMediaRuntime();
+    return ComposeVideoEncoder.open(
+      file: output,
+      width: size.$1,
+      height: size.$2,
+      fps: fps,
+      crf: crf,
+      cancellation: token,
+    );
+  }
+
   final EditingService projects;
   final FfmpegRunner runner;
+  final _live = <_LivePreview>{};
+  final _opening = <Future<void>>{};
+  Future<void>? _disposing;
   Future<void> _tail = Future.value();
   @override
   Future<void> get whenIdle => _tail;
@@ -168,6 +228,69 @@ class EditingRenderService implements EditingRenderer {
   }
 
   @override
+  Future<EditingLivePreview> openPreview(
+    EditingDocument document,
+    int start, {
+    int resolution = 480,
+  }) async {
+    if (_disposing != null) {
+      throw StateError('Renderer disposed');
+    }
+    final opened = Completer<void>();
+    _opening.add(opened.future);
+    try {
+      final preview = await _openPreview(document, start, resolution);
+      _live.add(preview);
+      if (_disposing != null) {
+        await preview.dispose();
+        throw StateError('Renderer disposed during preview startup');
+      }
+      return preview;
+    } finally {
+      _opening.remove(opened.future);
+      opened.complete();
+    }
+  }
+
+  Future<_LivePreview> _openPreview(
+    EditingDocument document,
+    int start,
+    int resolution,
+  ) async {
+    document.validate();
+    RangeError.checkValueInInterval(start, 0, document.totalFrames - 1);
+    if (!const {360, 480, 720, 1080}.contains(resolution)) {
+      throw ArgumentError.value(resolution, 'resolution');
+    }
+    final doc = await projects.pinCompose(document);
+    final temp = await Directory.systemTemp.createTemp('reveric_playback_');
+    final task = _RenderTask(doc, projects, runner, temp, MediaCancellation());
+    try {
+      final scripts = doc.scripts.isEmpty
+          ? null
+          : EditingScripts(projects.composeLibrary);
+      await task.open(scripts: scripts);
+      final preview = _LivePreview(
+        task,
+        start,
+        resolution,
+        scripts,
+        _live.remove,
+      );
+      try {
+        await preview.serve();
+        return preview;
+      } catch (_) {
+        await task.dispose();
+        rethrow;
+      }
+    } catch (_) {
+      await temp.delete(recursive: true);
+      rethrow;
+    }
+  }
+
+  @override
   Future<EncodedMedia> render(
     EditingDocument document, {
     required MediaCancellation cancellation,
@@ -186,7 +309,7 @@ class EditingRenderService implements EditingRenderer {
     final result = _tail.then((_) async {
       _check(cancellation);
       return _render(
-        document,
+        await projects.pinCompose(document),
         (
           resolution: resolution,
           subtitles: subtitles,
@@ -266,32 +389,25 @@ class EditingRenderService implements EditingRenderer {
         throw StateError('Empty timeline');
       }
       RangeError.checkValueInInterval(frame, 0, document.totalFrames - 1);
-      await projects.verify(document, cancellation);
+      final pinned = await projects.pinCompose(document);
       final size = ProductionSettings.dimensions(document.ratio, resolution);
       final temporary = await Directory.systemTemp.createTemp(
         'reveric_editing_poster_',
       );
       try {
-        await _block(
-          document,
-          (
-            start: frame,
-            count: 1,
-            size: size,
-            subtitles: EditingSubtitles.burn,
-          ),
+        final task = _RenderTask(
+          pinned,
+          projects,
+          runner,
           temporary,
           cancellation,
-          (_, _) {},
-          part: EditingRenderPart.video,
         );
-        return await captureMediaFrame(
-          runner,
-          '${temporary.path}/video.mp4',
-          File('${temporary.path}/frame.png'),
-          cancellation,
-          detailMaxSide: resolution == '480p' ? null : contactSheetMaxSide,
-        );
+        await task.open();
+        try {
+          return await task.still(frame, size);
+        } finally {
+          await task.dispose();
+        }
       } catch (error, stack) {
         if (!cancellation.cancelled) {
           _log.error('Frame $frame failed', error: error, stackTrace: stack);
@@ -330,28 +446,21 @@ class EditingRenderService implements EditingRenderer {
       start,
       end,
       cancellation,
-      inspectClip: (clip, file) async {
+      inspectClip: (clip, first, bytes) {
         if (clipId != null && clip.id != clipId) {
           return;
         }
-        final bytes = await file.readAsBytes();
-        final first = math.max(start, clip.startFrame);
-        final last = math.min(end, clip.endFrame);
-        final bytesPerFrame = editingSamplesPerFrame * 8;
-        final interval = InspectionAudio(
-          Uint8List.sublistView(
-            bytes,
-            (first - start) * bytesPerFrame,
-            (last - start) * bytesPerFrame,
-          ),
-        );
+        final interval = InspectionAudio(bytes);
         clips.add({
           'clip_id': clip.id,
           'track_id': clip.trackId,
-          'asset_id': clip.media!.source.assetId,
+          if (clip.media!.source.mediaType == 'compose')
+            'compose_id': clip.media!.source.assetId
+          else
+            'asset_id': clip.media!.source.assetId,
           ...interval.levels(
             origin: first,
-            samplesPerUnit: editingSamplesPerFrame,
+            samplesPerUnit: editingSampleRate ~/ document.fps,
             window: 1,
             unit: 'frame',
           ),
@@ -395,19 +504,20 @@ class EditingRenderService implements EditingRenderer {
     if (start < 0 ||
         end <= start ||
         end > document.totalFrames ||
-        end - start > maxSeconds * editingFps) {
+        end - start > maxSeconds * document.fps) {
       throw FormatException(
         'Expected a timeline interval of at most $maxSeconds seconds.',
       );
     }
     if (clipId != null &&
-        !document.clips.any(
-          (clip) =>
-              clip.id == clipId &&
-              clip.startFrame < end &&
-              clip.endFrame > start &&
-              _hasAudio(document.track(clip.trackId), clip.content),
-        )) {
+        !document.clips.any((clip) {
+          if (clip.id != clipId ||
+              !_hasAudio(document.track(clip.trackId), clip.content)) {
+            return false;
+          }
+          final window = EditingAudioWindow(document, clip);
+          return window.first < end && window.end > start;
+        })) {
       throw const FormatException(
         'clip_id must contribute audio in the selected interval.',
       );
@@ -420,58 +530,81 @@ class EditingRenderService implements EditingRenderer {
     int end,
     MediaCancellation cancellation, {
     String? soloClipId,
-    Future<void> Function(EditingClip clip, File pcm)? inspectClip,
+    void Function(EditingClip clip, int first, Uint8List pcm)? inspectClip,
   }) async {
     _check(cancellation);
     final dir = await Directory.systemTemp.createTemp('reveric_editing_audio_');
     try {
-      await _block(
-        soloClipId == null
-            ? document
-            : document.copyWith(
-                clips: document.clips
-                    .where((clip) => clip.id == soloClipId)
-                    .toList(),
-              ),
-        (
-          start: start,
-          count: end - start,
-          size: (0, 0),
-          subtitles: EditingSubtitles.none,
-        ),
+      final task = _RenderTask(
+        await projects.pinCompose(document),
+        projects,
+        runner,
         dir,
         cancellation,
-        (_, _) {},
-        part: EditingRenderPart.audio,
-        inspectClip: inspectClip,
       );
-      final limited = File('${dir.path}/limited.f32');
-      await runner.execute(
-        [
-          '-f',
-          'f32le',
-          '-ar',
-          '$editingSampleRate',
-          '-ac',
-          '2',
-          '-i',
-          '${dir.path}/audio.f32',
-          '-af',
-          _masterLimiter,
-          if (inspectClip == null) ...['-ar', '$audioPreviewRate'],
-          '-f',
-          inspectClip == null ? 's16le' : 'f32le',
-          limited.path,
-        ],
-        probe: false,
-        cancellation: cancellation,
-      );
-      _check(cancellation);
-      return await limited.readAsBytes();
+      await task.open();
+      try {
+        return await _mixInterval(
+          task,
+          dir,
+          start,
+          end,
+          soloClipId: soloClipId,
+          inspectClip: inspectClip,
+        );
+      } finally {
+        await task.dispose();
+      }
     } finally {
       cancellation.onProgress = null;
       await dir.delete(recursive: true);
     }
+  }
+
+  static Future<Uint8List> _mixInterval(
+    _RenderTask task,
+    Directory dir,
+    int start,
+    int end, {
+    String? soloClipId,
+    void Function(EditingClip clip, int first, Uint8List pcm)? inspectClip,
+  }) async {
+    task._check();
+    await task.mix(
+      (
+        start: start,
+        count: end - start,
+        size: (0, 0),
+        subtitles: EditingSubtitles.none,
+      ),
+      dir,
+      (_) {},
+      soloClipId: soloClipId,
+      inspectClip: inspectClip,
+    );
+    final limited = File('${dir.path}/limited.f32');
+    await task.runner.execute(
+      [
+        '-f',
+        'f32le',
+        '-ar',
+        '$editingSampleRate',
+        '-ac',
+        '2',
+        '-i',
+        '${dir.path}/audio.f32',
+        '-af',
+        _masterLimiter,
+        if (inspectClip == null) ...['-ar', '$audioPreviewRate'],
+        '-f',
+        inspectClip == null ? 's16le' : 'f32le',
+        limited.path,
+      ],
+      probe: false,
+      cancellation: task.token,
+    );
+    task._check();
+    return await limited.readAsBytes();
   }
 
   @override
@@ -489,7 +622,7 @@ class EditingRenderService implements EditingRenderer {
     final result = _tail.then((_) async {
       document.validate();
       _check(cancellation);
-      await projects.verify(document, cancellation);
+      final pinned = await projects.pinCompose(document);
       final size = ProductionSettings.dimensions(
         document.ratio,
         positions.length == 1 ? '1080p' : '480p',
@@ -499,32 +632,21 @@ class EditingRenderService implements EditingRenderer {
       );
       final captures = <Uint8List>[];
       try {
-        for (var i = 0; i < positions.length; i++) {
-          _check(cancellation);
-          final block = await temporary.createTemp('frame-');
-          await _block(
-            document,
-            (
-              start: positions[i],
-              count: 1,
-              size: size,
-              subtitles: EditingSubtitles.burn,
-            ),
-            block,
-            cancellation,
-            (stage, value) => progress(stage, (i + value) / positions.length),
-            part: EditingRenderPart.video,
-          );
-          captures.add(
-            await captureMediaFrame(
-              runner,
-              '${block.path}/video.mp4',
-              File('${block.path}/frame.png'),
-              cancellation,
-              detailMaxSide: positions.length == 1 ? contactSheetMaxSide : null,
-            ),
-          );
-          await block.delete(recursive: true);
+        final task = _RenderTask(
+          pinned,
+          projects,
+          runner,
+          temporary,
+          cancellation,
+        );
+        await task.open();
+        try {
+          for (final (index, frame) in positions.indexed) {
+            captures.add(await task.still(frame, size));
+            progress('render', (index + 1) / positions.length);
+          }
+        } finally {
+          await task.dispose();
         }
         _check(cancellation);
         return await composeContactSheet(
@@ -534,7 +656,7 @@ class EditingRenderService implements EditingRenderer {
               {
                 'label': 'F$frame',
                 'frame': frame,
-                'timestamp_ms': editingMicroseconds(frame) / 1000,
+                'timestamp_ms': editingMicroseconds(frame, document.fps) / 1000,
               },
           ],
           size.$1,
@@ -576,7 +698,7 @@ class EditingRenderService implements EditingRenderer {
   /// 字幕轨上字幕样式的片段按时间顺序写成 SRT。
   static String srt(EditingDocument doc) {
     String time(int frame) {
-      final ms = (frame * 1000 / editingFps).round();
+      final ms = (frame * 1000 / doc.fps).round();
       String two(int v) => v.toString().padLeft(2, '0');
       return '${two(ms ~/ 3600000)}:${two(ms ~/ 60000 % 60)}:${two(ms ~/ 1000 % 60)},${(ms % 1000).toString().padLeft(3, '0')}';
     }
@@ -599,9 +721,57 @@ class EditingRenderService implements EditingRenderer {
     EditingRenderPart? part,
   }) {
     final clips = <Map<String, dynamic>>[];
+    final neighbors = <String>{};
+    final joins = <Map<String, dynamic>>[];
+    final dependencies = <String, String?>{};
+    void depend(EditingComposeRef ref) {
+      if (ref.enabled) {
+        final key = 'compose:${ref.composeId}.${ref.revision}';
+        dependencies[key] = sourceFingerprints[key];
+      }
+    }
+
+    final effects = <Map<String, dynamic>>[];
+    if (part != EditingRenderPart.audio) {
+      for (final e in doc.effects) {
+        if (e.startFrame < start + count &&
+            e.endFrame > start &&
+            e.compose.enabled) {
+          effects.add(e.toJson());
+          depend(e.compose);
+        }
+      }
+    }
+    final byId = {for (final c in doc.clips) c.id: c};
+    for (final t in doc.transitions) {
+      final first = t.startAt(byId[t.toClipId]!);
+      if (first >= start + count || first + t.durationFrames <= start) {
+        continue;
+      }
+      if (part != EditingRenderPart.audio && t.compose != null) {
+        depend(t.compose!);
+      }
+      neighbors.addAll([t.fromClipId, t.toClipId]);
+      joins.add(
+        part == EditingRenderPart.audio
+            ? {
+                'from': t.fromClipId,
+                'to': t.toClipId,
+                'first': first,
+                'duration': t.durationFrames,
+                'mode': t.timeMode,
+                'crossfade': t.audioCrossfade,
+              }
+            : t.toJson(),
+      );
+    }
     final active =
         doc.clips
-            .where((c) => c.startFrame < start + count && c.endFrame > start)
+            .where(
+              (c) =>
+                  neighbors.contains(c.id) ||
+                  (c.startFrame < start + count && c.endFrame > start),
+            )
             .toList()
           ..sort((a, b) => a.id.compareTo(b.id));
     for (final clip in active) {
@@ -617,6 +787,12 @@ class EditingRenderService implements EditingRenderer {
       if (part == EditingRenderPart.audio && !_hasAudio(track, content)) {
         continue;
       }
+      if (content case EditingVideoContent(:final compose?)) {
+        depend(compose);
+      }
+      if (part != EditingRenderPart.audio) {
+        clip.effects.forEach(depend);
+      }
       final properties = content.toJson();
       if (part == EditingRenderPart.video) {
         properties.remove('gain_db');
@@ -630,6 +806,17 @@ class EditingRenderService implements EditingRenderer {
         'start': clip.startFrame,
         'duration': clip.durationFrames,
         'content': properties,
+        if (part != EditingRenderPart.audio) ...{
+          'effects': clip.effects.map((e) => e.toJson()).toList(),
+          'grade': clip.colorGrade,
+          'blend': clip.blendMode,
+        },
+        'keyframes': EditingKeyframe.encode({
+          for (final e in clip.keyframes.entries)
+            if (part == null ||
+                (e.key == 'gain_db') == (part == EditingRenderPart.audio))
+              e.key: e.value,
+        }),
         if (clip.media != null)
           'sourceFingerprint': sourceFingerprints[clip.media!.source.assetId],
         'track': {
@@ -646,13 +833,18 @@ class EditingRenderService implements EditingRenderer {
         .convert(
           utf8.encode(
             jsonEncode({
-              'renderer': 7,
+              'renderer': 8,
+              'fps': doc.fps,
+              'transitions': joins,
+              'dependencies': dependencies,
               'part': part?.name,
               'start': start,
               'count': count,
               if (part != EditingRenderPart.audio) ...{
                 'size': [size.$1, size.$2],
                 'subtitles': subtitles,
+                'grade': doc.colorGrade,
+                'effects': effects,
               },
               'clips': clips,
             }),
@@ -665,7 +857,8 @@ class EditingRenderService implements EditingRenderer {
       switch (content) {
         EditingVideoContent() =>
           !track.hidden &&
-              content.source.mediaType == 'video' &&
+              content.source.mediaType != 'image' &&
+              (content.compose?.enabled ?? true) &&
               content.source.hasAudio &&
               !content.audioDetached,
         EditingAudioContent() => !track.muted,
@@ -690,9 +883,16 @@ class EditingRenderService implements EditingRenderer {
       throw StateError('Empty timeline');
     }
     progress('verify', 0);
-    await projects.verify(doc, token);
+    final scripts = doc.scripts.isEmpty
+        ? null
+        : EditingScripts(projects.composeLibrary);
+    if (scripts == null) {
+      await projects.verify(doc, token);
+    } else {
+      await projects.verifyWithScripts(doc, token, scripts: scripts);
+    }
     final fingerprints = preview
-        ? await projects.fingerprints(doc, token)
+        ? await projects.fingerprints(doc, token, scripts: scripts)
         : const <String, String>{};
     _check(token);
     final size = ProductionSettings.dimensions(
@@ -705,7 +905,7 @@ class EditingRenderService implements EditingRenderer {
     try {
       final cache = preview ? await _cacheDirectory() : null;
       // Float stereo PCM plus retained/copy video and one layer's scratch space.
-      final seconds = editingSeconds(doc.totalFrames);
+      final seconds = editingSeconds(doc.totalFrames, doc.fps);
       final requiredBytes =
           ((seconds * (editingSampleRate * 8 * 2 + size.$1 * size.$2 * .5) +
                       size.$1 * size.$2 * 120 * 2) *
@@ -716,6 +916,8 @@ class EditingRenderService implements EditingRenderer {
       }
       final videos = <File>[];
       final audio = File('${temporary.path}/audio.f32');
+      final task = _RenderTask(doc, projects, runner, temporary, token);
+      await task.open(scripts: scripts);
       final sink = audio.openWrite();
       try {
         for (var start = 0; start < doc.totalFrames; start += chunkFrames) {
@@ -734,9 +936,10 @@ class EditingRenderService implements EditingRenderer {
           );
           if (cache == null) {
             final block = await temporary.createTemp('block-');
-            await _block(doc, range, block, token, report);
+            await _block(task, range, block, token, report);
             await File('${block.path}/video.mp4').rename(video.path);
             await sink.addStream(File('${block.path}/audio.f32').openRead());
+            await block.delete(recursive: true);
           } else {
             final pcm = File('${temporary.path}/part.f32');
             for (final part in EditingRenderPart.values) {
@@ -750,7 +953,7 @@ class EditingRenderService implements EditingRenderer {
                 part: part,
               );
               await _previewPart(
-                doc,
+                task,
                 range,
                 cache,
                 key,
@@ -768,7 +971,7 @@ class EditingRenderService implements EditingRenderer {
         }
         await sink.flush();
       } finally {
-        await sink.close();
+        await Future.wait([sink.close(), task.dispose()]);
       }
       if (cache != null) {
         await _evict(cache);
@@ -807,10 +1010,9 @@ class EditingRenderService implements EditingRenderer {
         'assemble',
         .85 +
             .1 *
-                (d.inMicroseconds / editingMicroseconds(doc.totalFrames)).clamp(
-                  0,
-                  1,
-                ),
+                (d.inMicroseconds /
+                        editingMicroseconds(doc.totalFrames, doc.fps))
+                    .clamp(0, 1),
       );
       await runner.execute(
         [
@@ -840,7 +1042,11 @@ class EditingRenderService implements EditingRenderer {
           position == null ? '0:v:0' : '[marked]',
           '-map',
           '1:a:0',
-          if (position == null) ...['-c:v', 'copy'] else ..._videoEncoding(),
+          if (position == null) ...[
+            '-c:v',
+            'copy',
+          ] else
+            ..._videoEncoding(doc.fps),
           '-af',
           _masterLimiter,
           '-c:a',
@@ -859,7 +1065,7 @@ class EditingRenderService implements EditingRenderer {
         output.path,
         cancellation: token,
       );
-      _validate(info, size, doc.totalFrames, audio: true);
+      _validate(info, size, doc.totalFrames, doc.fps, audio: true);
       // 预览马上就会被播放器读到，不再额外整片解码一遍。
       if (!preview) {
         await runner.execute(
@@ -881,7 +1087,7 @@ class EditingRenderService implements EditingRenderer {
   }
 
   Future<void> _previewPart(
-    EditingDocument doc,
+    _RenderTask task,
     _BlockRange range,
     Directory cache,
     String key,
@@ -908,7 +1114,7 @@ class EditingRenderService implements EditingRenderer {
     final block = await cache.createTemp('.block-');
     try {
       await _block(
-        doc,
+        task,
         range,
         block,
         token,
@@ -925,326 +1131,51 @@ class EditingRenderService implements EditingRenderer {
     }
   }
 
-  static List<String> _videoEncoding({bool preview = false}) => [
+  static List<String> _videoEncoding(int fps) => [
     '-c:v',
     'libx264',
     '-preset',
-    preview ? 'ultrafast' : 'veryfast',
+    'veryfast',
     '-crf',
-    preview ? '23' : '20',
+    '20',
     '-pix_fmt',
     'yuv420p',
     '-video_track_timescale',
-    '${editingFps * 1000}',
+    '${fps * 1000}',
   ];
-
-  /// 预览块使用最快档编码。
-  List<String> _videoOutput(
-    (int, int) size,
-    int count,
-    String path, {
-    bool preview = false,
-  }) => [
-    '-an',
-    ..._videoEncoding(preview: preview),
-    '-r',
-    '$editingFps',
-    '-frames:v',
-    '$count',
-    '-g',
-    '120',
-    '-keyint_min',
-    '120',
-    '-sc_threshold',
-    '0',
-    '-bf',
-    '0',
-    '-flags',
-    '+cgop',
-    path,
-  ];
-
-  /// 滤镜参数里的路径：统一正斜杠并转义冒号（Windows 盘符）。
-  static String _filterPath(String path) =>
-      path.replaceAll('\\', '/').replaceAll(':', '\\:').replaceAll("'", '');
-
-  /// 按画面宽度折行；中日韩字符按一个字宽、其他按半个字宽估算。
-  static List<String> _wrap(String text, double limit) {
-    final lines = <String>[];
-    for (final paragraph in text.trim().split('\n')) {
-      var line = StringBuffer();
-      var width = 0.0;
-      for (final rune in paragraph.runes) {
-        final w = rune < 0x2E80 ? .55 : 1.0;
-        if (width + w > limit && line.isNotEmpty) {
-          lines.add(line.toString());
-          line = StringBuffer();
-          width = 0;
-        }
-        line.writeCharCode(rune);
-        width += w;
-      }
-      lines.add(line.toString());
-    }
-    return lines.where((l) => l.trim().isNotEmpty).toList();
-  }
 
   Future<void> _block(
-    EditingDocument doc,
+    _RenderTask task,
     _BlockRange range,
     Directory dir,
     MediaCancellation token,
     EditingProgress progress, {
     EditingRenderPart? part,
     bool preview = false,
-    Future<void> Function(EditingClip clip, File pcm)? inspectClip,
   }) async {
-    final (:start, :count, :size, :subtitles) = range;
-    final includeVideo = part != EditingRenderPart.audio;
-    final includeAudio = part != EditingRenderPart.video;
-    final seconds = editingSeconds(count);
-    var video = '${dir.path}/base.mp4';
-    var audio = '${dir.path}/base.f32';
-    Future<void> run(List<String> args) =>
-        runner.execute(args, probe: false, cancellation: token);
-    if (includeVideo) {
-      await run([
-        '-y',
-        '-f',
-        'lavfi',
-        '-i',
-        'color=c=black:s=${size.$1}x${size.$2}:r=$editingFps:d=$seconds',
-        ..._videoOutput(size, count, video, preview: preview),
-      ]);
-    }
-    if (includeAudio) {
-      await run([
-        '-y',
-        '-f',
-        'lavfi',
-        '-i',
-        'anullsrc=r=$editingSampleRate:cl=stereo',
-        '-af',
-        'atrim=end_sample=${count * editingSamplesPerFrame}',
-        '-f',
-        'f32le',
-        audio,
-      ]);
-    }
-    // 画面自下而上叠：视频轨按层级，字幕最后压在最上面；音频顺序不影响混音。
-    int rank(EditingTrack t) => switch (t.kind) {
-      'video' => t.order,
-      'text' => 1000 + t.order,
-      _ => 2000 + t.order,
-    };
-    final clips =
-        doc.clips
-            .where((c) => c.startFrame < start + count && c.endFrame > start)
-            .toList()
-          ..sort(
-            (a, b) => rank(
-              doc.track(a.trackId),
-            ).compareTo(rank(doc.track(b.trackId))),
-          );
-    for (var i = 0; i < clips.length; i++) {
-      _check(token);
-      final c = clips[i];
-      final content = c.content;
-      final media = c.media;
-      final track = doc.track(c.trackId);
-      final mixAudio = includeAudio && _hasAudio(track, content);
-      final drawVideo =
-          includeVideo && !track.hidden && content is! EditingAudioContent;
-      if (!mixAudio && !drawVideo) {
-        continue;
-      }
-      final first = math.max(start, c.startFrame);
-      final frames = math.min(start + count, c.endFrame) - first;
-      final elapsed = first - c.startFrame;
-      final delay = first - start;
-      // FFmpeg 由时间戳换算出的 t 可能比整帧秒数小一点浮点误差，
-      // 两端都按半帧取界，否则片段首帧会被漏掉而露出底下的黑底。
-      final window =
-          'between(t,${editingSeconds(delay) - 1 / (2 * editingFps)},${editingSeconds(delay + frames) - 1 / (2 * editingFps)})';
-      token.onProgress = (d) => progress(
-        'render',
-        (i + (d.inMicroseconds / 1000000 / seconds).clamp(0, 1)) /
-            (clips.length + 1),
+    if (part != EditingRenderPart.audio) {
+      final output = File('${dir.path}/video.mp4');
+      await task.encode(
+        _openEncoder,
+        range,
+        output,
+        preview,
+        (fraction) =>
+            progress('render', part == null ? fraction * .85 : fraction),
       );
-      // 淡入淡出按片段内帧号计算，跨块时从已过去的帧数接着算。
-      String fade(String n, int samplesPerFrame) {
-        final scale = samplesPerFrame;
-        final fadeIn = media!.fadeInFrames == 0
-            ? '1'
-            : 'min(1,($n+${elapsed * scale})/${media.fadeInFrames * scale})';
-        final fadeOut = media.fadeOutFrames == 0
-            ? '1'
-            : 'min(1,(${(c.durationFrames - elapsed) * scale}-$n)/${media.fadeOutFrames * scale})';
-        return '$fadeIn*$fadeOut';
-      }
-
-      Future<void> mix(String path, double inputStart) async {
-        final next = '${dir.path}/mix-$i.f32';
-        final stem = File('${dir.path}/stem-$i.f32');
-        final tap = inspectClip == null
-            ? '[a];'
-            : ',asplit[a][tap];[tap]apad,atrim=end_sample=${count * editingSamplesPerFrame}[stem];';
-        final envelope =
-            '${math.pow(10, media!.gainDb / 20)}*${fade('n', editingSamplesPerFrame)}';
-        await run([
-          '-y',
-          '-f',
-          'f32le',
-          '-ar',
-          '$editingSampleRate',
-          '-ac',
-          '2',
-          '-i',
-          audio,
-          '-ss',
-          '$inputStart',
-          '-i',
-          path,
-          '-filter_complex',
-          '[1:a:0]asetpts=PTS-STARTPTS,aresample=$editingSampleRate,aformat=sample_fmts=flt:channel_layouts=stereo,'
-              '${_tempo(media.speed)}apad,atrim=end_sample=${frames * editingSamplesPerFrame},aeval=\'val(0)*$envelope|val(1)*$envelope\','
-              'adelay=${delay * editingSamplesPerFrame}S:all=1$tap[0:a][a]amix=inputs=2:duration=first:normalize=0,'
-              'atrim=end_sample=${count * editingSamplesPerFrame}[out]',
-          '-map',
-          '[out]',
-          '-f',
-          'f32le',
-          next,
-          if (inspectClip != null) ...[
-            '-map',
-            '[stem]',
-            '-f',
-            'f32le',
-            stem.path,
-          ],
-        ]);
-        if (inspectClip != null) {
-          await inspectClip(c, stem);
-          await stem.delete();
-        }
-        await File(audio).delete();
-        audio = next;
-      }
-
-      if (content is EditingTextContent) {
-        if (!burns(track, c, subtitles)) {
-          continue;
-        }
-        final title = content.style == 'title';
-        final transform = content.transform;
-        final short = math.min(size.$1, size.$2);
-        final fontSize = math.max(
-          1,
-          (short * (title ? .075 : .05) * transform.scale).round(),
-        );
-        final lineHeight = fontSize * 1.4;
-        final lines = _wrap(content.text, size.$1 * .84 / fontSize);
-        final block = lines.length * lineHeight;
-        // 锚点按文字块定位；每行按 anchorX 对齐，左/中/右对齐无需知道整块宽度。
-        final left = (size.$1 * transform.x).round();
-        final top = size.$2 * transform.y - block * transform.anchorY;
-        final opacity = content.opacity;
-        final font = _filterPath(await bundledFontFile());
-        final filters = <String>[];
-        for (var j = 0; j < lines.length; j++) {
-          final file = File('${dir.path}/text-$i-$j.txt');
-          await file.writeAsString(lines[j]);
-          filters.add(
-            "drawtext=fontfile='$font':textfile='${_filterPath(file.path)}':"
-            'expansion=none:fontsize=$fontSize:fontcolor=white@$opacity:'
-            'borderw=${math.max(1, fontSize ~/ 18)}:'
-            'bordercolor=black@${.6 * opacity}:'
-            'shadowcolor=black@${.5 * opacity}:shadowx=0:shadowy=1:'
-            'x=$left-text_w*${transform.anchorX}:'
-            'y=${(top + j * lineHeight).round()}:'
-            "enable='$window'",
-          );
-        }
-        final next = '${dir.path}/layer-$i.mp4';
-        await run([
-          '-y',
-          '-i',
-          video,
-          '-vf',
-          filters.join(','),
-          ..._videoOutput(size, count, next, preview: preview),
-        ]);
-        await File(video).delete();
-        video = next;
-        continue;
-      }
-      final source = media!.source;
-      final path = projects.library.resolvePath(
-        await projects.sourcePath(source.assetId),
-      );
-      final inputStart = media.sourceUsAt(elapsed) / 1000000;
-      if (drawVideo && content is EditingVideoContent) {
-        final next = '${dir.path}/layer-$i.mp4';
-        final w = math.max(
-          2,
-          (size.$1 * content.transform.scale / 2).round() * 2,
-        );
-        final h = math.max(
-          2,
-          (size.$2 * content.transform.scale / 2).round() * 2,
-        );
-        // 图层框的锚点落在归一化坐标上，素材在框内等比居中。
-        final t = content.transform;
-        final position =
-            'x=W*${t.x}-$w*${t.anchorX}+($w-w)/2:'
-            'y=H*${t.y}-$h*${t.anchorY}+($h-h)/2';
-        final alpha = media.fadeInFrames == 0 && media.fadeOutFrames == 0
-            ? 'colorchannelmixer=aa=${content.opacity}'
-            : "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':"
-                  "a='alpha(X,Y)*${content.opacity}*${fade('N', 1)}'";
-        await run([
-          '-y',
-          '-i',
-          video,
-          if (source.mediaType == 'image') ...[
-            '-loop',
-            '1',
-          ] else ...[
-            '-ss',
-            '$inputStart',
-          ],
-          '-i',
-          path,
-          '-filter_complex',
-          '[1:v:0]setpts=(PTS-STARTPTS)/${media.speed},fps=$editingFps,trim=end_frame=$frames,'
-              'scale=$w:$h:force_original_aspect_ratio=decrease,setsar=1,format=rgba,'
-              '$alpha,setpts=PTS+$delay/$editingFps/TB[fg];'
-              '[0:v][fg]overlay=$position:'
-              "eof_action=pass:repeatlast=0:enable='$window'[v]",
-          '-map',
-          '[v]',
-          ..._videoOutput(size, count, next, preview: preview),
-        ]);
-        await File(video).delete();
-        video = next;
-      }
-      if (mixAudio) {
-        await mix(path, inputStart);
-      }
-    }
-    if (includeVideo) {
-      final output = await File(video).rename('${dir.path}/video.mp4');
       final info = await projects.library.media.probe(
         output.path,
         cancellation: token,
       );
-      _validate(info, size, count, audio: false);
+      _validate(info, range.size, range.count, task.document.fps, audio: false);
     }
-    if (includeAudio) {
-      final output = await File(audio).rename('${dir.path}/audio.f32');
-      if (await output.length() != count * editingSamplesPerFrame * 2 * 4) {
-        throw const MediaException(MediaFailure.encoding_failed);
-      }
+    if (part != EditingRenderPart.video) {
+      await task.mix(
+        range,
+        dir,
+        (fraction) =>
+            progress('render', part == null ? .85 + fraction * .15 : fraction),
+      );
     }
   }
 
@@ -1269,18 +1200,20 @@ class EditingRenderService implements EditingRenderer {
   void _validate(
     MediaInfo info,
     (int, int) size,
-    int frames, {
+    int frames,
+    int fps, {
     required bool audio,
   }) {
     if (info.width != size.$1 ||
         info.height != size.$2 ||
-        info.frameRate != editingFps ||
+        info.frameRate != fps ||
         info.videoCodec != 'h264' ||
         info.pixelFormat != 'yuv420p' ||
         info.frameCount != frames ||
-        info.timeBase != '1/${editingFps * 1000}' ||
-        (info.duration.inMicroseconds - editingMicroseconds(frames)).abs() >
-            1000000 / editingFps ||
+        info.timeBase != '1/${fps * 1000}' ||
+        (info.duration.inMicroseconds - editingMicroseconds(frames, fps))
+                .abs() >
+            1000000 / fps ||
         (audio && (!info.hasAudio || info.audioCodec != 'aac'))) {
       throw const MediaException(MediaFailure.encoding_failed);
     }
@@ -1344,8 +1277,14 @@ class EditingRenderService implements EditingRenderer {
   }
 
   @override
-  Future<void> dispose() async {
-    await _preview?.cancel();
-    await _tail;
+  Future<void> dispose() => _disposing ??= _dispose();
+
+  Future<void> _dispose() async {
+    await Future.wait([
+      ?_preview?.cancel(),
+      _tail,
+      ..._opening,
+      for (final preview in _live) preview.dispose(),
+    ]);
   }
 }

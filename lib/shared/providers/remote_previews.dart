@@ -77,6 +77,7 @@ final directorPreviewDocumentProvider = StreamProvider.autoDispose
 typedef NodePoster = ({
   String title,
   int? frames,
+  int? fps,
   int version,
   Future<Uint8List> Function()? read,
 });
@@ -94,8 +95,10 @@ final productionNodePosterProvider = Provider.autoDispose
         String title,
         int version,
         int? frames,
-        bool hasFrame,
-      ) => (
+        bool hasFrame, [
+        int? fps,
+      ]) => (
+        fps: fps,
         title: title,
         frames: frames,
         version: version,
@@ -112,7 +115,13 @@ final productionNodePosterProvider = Provider.autoDispose
           row,
         ) {
           final frames = row.document.totalFrames;
-          return poster(row.title, row.version, frames, frames > 0);
+          return poster(
+            row.title,
+            row.version,
+            frames,
+            frames > 0,
+            row.document.fps,
+          );
         });
       }
       return ref

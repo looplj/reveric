@@ -176,6 +176,7 @@ const _runActionKeys = <(String, String), String>{
   ('editing', 'redo'): LocaleKeys.commonRedo,
   ('editing', 'preview'): LocaleKeys.toolRunEditingPreview,
   ('editing', 'frames'): LocaleKeys.toolRunEditingFrames,
+  ('editing', 'analyze_beats'): LocaleKeys.toolRunEditingAnalyzeBeats,
   ('editing', 'inspect_audio'): LocaleKeys.toolRunEditingInspectAudio,
   ('editing', 'visualize_audio'): LocaleKeys.toolRunEditingVisualizeAudio,
   ('editing', 'listen_audio'): LocaleKeys.toolRunEditingListenAudio,

@@ -216,7 +216,7 @@ class EditingExportDialog extends HookWidget {
         .where((t) => t.kind == 'audio' && !t.muted)
         .length;
     final spec =
-        'MP4 · ${size.$1}×${size.$2} · $editingFps fps · ${editingTimecode(document.totalFrames)}';
+        'MP4 · ${size.$1}×${size.$2} · ${document.fps} fps · ${editingTimecode(document.totalFrames, document.fps)}';
 
     Widget notice(String icon, String text, {Color? color}) => Container(
       margin: const EdgeInsets.only(top: RevericSpacing.sm),
@@ -509,7 +509,7 @@ class EditingExportDialog extends HookWidget {
                       style: typo.uiMedium.copyWith(color: colors.textPrimary),
                     ),
                     Text(
-                      '${savedPath.value} · ${size.$1}×${size.$2} · $editingFps fps · ${editingTimecode(document.totalFrames)}',
+                      '${savedPath.value} · ${size.$1}×${size.$2} · ${document.fps} fps · ${editingTimecode(document.totalFrames, document.fps)}',
                       style: typo.uiTiny.copyWith(color: colors.textMuted),
                     ),
                     if (subtitles.value == EditingSubtitles.srt)

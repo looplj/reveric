@@ -27,6 +27,8 @@ import 'package:reveric/shared/providers/remote_previews.dart';
 import 'package:reveric/shared/providers/storyboard.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/editing/service.dart';
+import '../../../helpers/host_editing_renderer.dart';
 import 'package:reveric/shared/services/production/editing_output_orchestrator.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
@@ -43,6 +45,19 @@ import 'package:reveric/shared/services/storyboard/service.dart';
 const _bin = String.fromEnvironment('FFMPEG_TEST_BIN');
 
 class _Http extends HttpOverrides {}
+
+class _HostEditing extends Fake implements CanvasEditing {
+  _HostEditing(this.projects, this.runner);
+  @override
+  final EditingService projects;
+  final FfmpegRunner runner;
+
+  @override
+  HostEditingRenderer openRenderer(EditingRef target) {
+    expect(target.work, projects.work);
+    return HostEditingRenderer(projects, runner);
+  }
+}
 
 class _Renderer implements FrameRenderer {
   String? camera;
@@ -113,6 +128,10 @@ void main() {
       'work',
     );
     board = (work: remote, canvasId: (await service.ensureCanvas('')).id);
+    final editing = _HostEditing(
+      LocalCanvasEditing(service, runner: runner).projects,
+      runner,
+    );
     final desktop = ProviderContainer(
       overrides: [
         storyboardServiceProvider(
@@ -121,14 +140,9 @@ void main() {
         productionCanvasServiceProvider(
           work,
         ).overrideWith((_) async => service),
-        canvasEditingProvider(
-          service,
-        ).overrideWithValue(LocalCanvasEditing(service, runner: runner)),
+        canvasEditingProvider(service).overrideWithValue(editing),
         editingRendererProvider.overrideWith((ref, target) async {
-          final r = LocalCanvasEditing(
-            service,
-            runner: runner,
-          ).openRenderer(target);
+          final r = editing.openRenderer(target);
           ref.onDispose(r.dispose);
           return r;
         }),

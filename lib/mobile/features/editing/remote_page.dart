@@ -97,6 +97,7 @@ class RemoteEditingPage extends HookConsumerWidget {
           }
           final frame = position.value.clamp(0, total - 1);
           return RemoteFramePreview(
+            fps: doc.fps,
             image: RemoteImage(
               ref.watch(remoteClientProvider(target.work.source)),
               editingFrame,
@@ -114,6 +115,7 @@ class RemoteEditingPage extends HookConsumerWidget {
                 builder: (_) => _Movie(
                   request: (target: project, version: snapshot.version),
                   start: frame,
+                  fps: doc.fps,
                 ),
               ),
             ),
@@ -131,9 +133,9 @@ class RemoteEditingPage extends HookConsumerWidget {
 }
 
 class _Movie extends ConsumerWidget {
-  const _Movie({required this.request, required this.start});
+  const _Movie({required this.request, required this.start, required this.fps});
   final EditingPlayback request;
-  final int start;
+  final int start, fps;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -146,7 +148,7 @@ class _Movie extends ConsumerWidget {
           path: uri.toString(),
           type: 'video',
           origin: PreviewOrigin.proxy,
-          startAt: Duration(microseconds: editingMicroseconds(start)),
+          startAt: Duration(microseconds: editingMicroseconds(start, fps)),
         ),
       );
     }
@@ -208,7 +210,7 @@ class _Tracks extends HookWidget {
       padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.md),
       children: [
         Text(
-          '${context.t(LocaleKeys.editingTracks)}  ·  ${document.ratio}  ·  ${editingTimecode(total)}',
+          '${context.t(LocaleKeys.editingTracks)}  ·  ${document.ratio}  ·  ${editingTimecode(total, document.fps)}',
           style: typo.uiSemibold,
         ),
         for (final row in tracks)
@@ -312,10 +314,11 @@ class _Tracks extends HookWidget {
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              '${editingTimecode(clip.startFrame)} – ${editingTimecode(clip.endFrame)}',
+              '${editingTimecode(clip.startFrame, document.fps)} – ${editingTimecode(clip.endFrame, document.fps)}',
             ),
             onTap: () => onSeek(clip.startFrame),
-            trailing: clip.content is EditingSourceContent
+            trailing:
+                clip.media != null && clip.media!.source.mediaType != "compose"
                 ? RevericIconButton(
                     icon: RevericIcons.play_circle_outline,
                     tooltip: context.t(LocaleKeys.commonPreview),
@@ -334,7 +337,10 @@ class _Tracks extends HookWidget {
                               assetId: source.source.assetId,
                             ),
                             startAt: Duration(
-                              microseconds: source.sourceUsAt(offset),
+                              microseconds: source.sourceUsAt(
+                                offset,
+                                document.fps,
+                              ),
                             ),
                           ),
                         ),

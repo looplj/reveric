@@ -23,6 +23,7 @@ import '../../../shared/components/reveric_placeholder.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/models/editing/document.dart' show editingFps;
 import '../../../shared/widgets/editing/support.dart';
 import '../../widgets/workspace_header.dart';
 
@@ -63,8 +64,10 @@ class RemoteFramePreview extends StatelessWidget {
     required this.onSeek,
     required this.details,
     this.onPlay,
+    this.fps = editingFps,
   });
   final ImageProvider image;
+  final int fps;
   final ({int current, int last}) frame;
   final ValueChanged<int> onSeek;
   final Widget details;
@@ -113,7 +116,12 @@ class RemoteFramePreview extends StatelessWidget {
                       ),
                     ),
                   ),
-                  _Scrubber(frame: frame, onSeek: onSeek, onPlay: onPlay),
+                  _Scrubber(
+                    frame: frame,
+                    fps: fps,
+                    onSeek: onSeek,
+                    onPlay: onPlay,
+                  ),
                 ],
               ),
             ),
@@ -130,7 +138,9 @@ class _Scrubber extends HookWidget {
     required this.frame,
     required this.onSeek,
     required this.onPlay,
+    required this.fps,
   });
+  final int fps;
   final ({int current, int last}) frame;
   final ValueChanged<int> onSeek;
   final VoidCallback? onPlay;
@@ -174,7 +184,7 @@ class _Scrubber extends HookWidget {
         Padding(
           padding: const EdgeInsets.only(right: RevericSpacing.md),
           child: Text(
-            editingTimecode(current),
+            editingTimecode(current, fps),
             style: RevericTheme.typographyOf(context).uiSmall,
           ),
         ),

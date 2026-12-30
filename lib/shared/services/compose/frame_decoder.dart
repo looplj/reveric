@@ -24,6 +24,13 @@ import 'draw_list.dart';
 
 final _log = AppLogger.forModule('ComposeDecode');
 
+class _StreamCursor {
+  _StreamCursor(this.decoder, this.frame);
+  final ContinuousDecoder decoder;
+  int frame;
+  double? time;
+}
+
 class _SourceMeta {
   const _SourceMeta({
     required this.file,
@@ -80,10 +87,8 @@ class ComposeFrameDecoder {
   final Map<String, double> _previousEnd = {};
   final Map<String, int> _seeks = {};
   final Set<String> _failedStreams = {};
-  ContinuousDecoder? _stream;
-  String? _streamKey;
-  int _streamFrame = -1;
-  double? _streamTime;
+  final _streams = <String, _StreamCursor>{};
+  static final _streamLimit = Platform.isIOS ? 2 : 3;
   int _cachedBytes = 0;
   static final _maxBytes =
       (Platform.isAndroid || Platform.isIOS ? 128 : 384) * 1024 * 1024;
@@ -429,9 +434,11 @@ class ComposeFrameDecoder {
     Map<String, List<double>> requests,
     MediaCancellation cancellation,
   ) async {
-    if (_streamKey != null && !requests.containsKey(_streamKey)) {
-      // 已切到另一段素材，释放暂停在写端的会话，让新来源接管连续读。
-      await _closeStream();
+    // 从上一批保留仍在同帧使用的解码器，避免转场两侧反复 seek。
+    for (final key in _streams.keys.toList()) {
+      if (!requests.containsKey(key)) {
+        await _closeStream(key);
+      }
     }
     // 批次内已有的纹理全部移到 LRU 末尾，缺失帧入库只会淘汰旧批次。
     for (final entry in requests.entries) {
@@ -482,9 +489,7 @@ class ComposeFrameDecoder {
             (first < previous - 1 / meta.fps || first - previous > 2);
         if (seek) {
           _seeks[sourceKey] = (_seeks[sourceKey] ?? 0) + 1;
-          if (_streamKey == sourceKey) {
-            await _closeStream();
-          }
+          await _closeStream(sourceKey);
         }
         // 多次跳剪的长 GOP 素材才值得预转码，单次短引用不承担整片成本。
         if ((_seeks[sourceKey] ?? 0) >= 2 &&
@@ -494,9 +499,7 @@ class ComposeFrameDecoder {
                 meta.codecName == 'av1' ||
                 meta.codecName == 'vp9' ||
                 meta.pixFmt.contains('10'))) {
-          if (_streamKey == sourceKey) {
-            await _closeStream();
-          }
+          await _closeStream(sourceKey);
           _proxies[sourceKey] = await _buildIntraProxy(meta.file, cancellation);
         } else if (await _tryContinuous(
           sourceKey,
@@ -590,13 +593,8 @@ class ComposeFrameDecoder {
     }
   }
 
-  Future<void> _closeStream() async {
-    final stream = _stream;
-    _streamKey = null;
-    _stream = null;
-    _streamTime = null;
-    _streamFrame = -1;
-    await stream?.close();
+  Future<void> _closeStream(String key) async {
+    await _streams.remove(key)?.decoder.close();
   }
 
   // 半帧边界取较早一帧，避免倍频时相邻源帧交替长短。只在传给 FFmpeg 时舍入秒数。
@@ -620,8 +618,7 @@ class ComposeFrameDecoder {
     if (count == null ||
         !(Platform.isMacOS || Platform.isIOS) ||
         (meta.codecName != 'hevc' && meta.codecName != 'h264') ||
-        _failedStreams.contains(key) ||
-        (_streamKey != null && _streamKey != key)) {
+        _failedStreams.contains(key)) {
       return false;
     }
     final targets = <int, List<double>>{};
@@ -629,24 +626,28 @@ class ComposeFrameDecoder {
       final frame = _frameAt(t, meta);
       targets.putIfAbsent(frame, () => []).add(t);
     }
+    var cursor = _streams[key];
     final first = targets.keys.first;
     final last = targets.keys.last;
     // 不让稀疏抽帧引发长距离顺序读取。一个会话仅保留 FIFO 和本次目标帧。
     if (last - first + 1 > targets.length * 4 ||
-        first < _streamFrame ||
-        (_streamTime != null &&
-            first == _streamFrame &&
-            getCached(key, _streamTime!) == null)) {
-      await _closeStream();
+        (cursor != null &&
+            (first < cursor.frame ||
+                (first == cursor.frame &&
+                    getCached(key, cursor.time!) == null)))) {
+      await _closeStream(key);
       return false;
     }
-    if (_stream == null && targets.length < 4) {
+    if (cursor == null && targets.length < 4) {
       return false;
     }
     try {
-      if (_stream == null) {
+      if (cursor == null) {
         // 向前留四分之一帧，避免微秒舍入把精确边界后的首帧跳过。
-        _stream = await ContinuousDecoder.open([
+        if (_streams.length >= _streamLimit) {
+          await _closeStream(_streams.keys.first);
+        }
+        final decoder = await ContinuousDecoder.open([
           if (meta.codecName == 'hevc') ..._hwAccelArgs(),
           if (first > 0) ...['-ss', _seek(first, meta.fps)],
           '-i',
@@ -663,20 +664,21 @@ class ComposeFrameDecoder {
           '-f',
           'rawvideo',
         ]);
-        _streamKey = key;
-        _streamFrame = first - 1;
+        cursor = _StreamCursor(decoder, first - 1);
       }
+      _streams.remove(key);
+      _streams[key] = cursor;
       for (final entry in targets.entries) {
         if (token.cancelled) {
           throw const MediaException(MediaFailure.cancelled);
         }
         final ui.Image image;
-        if (entry.key == _streamFrame) {
-          image = getCached(key, _streamTime!)!.clone();
+        if (entry.key == cursor.frame) {
+          image = getCached(key, cursor.time!)!.clone();
         } else {
-          final rgba = await _stream!.read(
+          final rgba = await cursor.decoder.read(
             meta.width * meta.height * 4,
-            entry.key - _streamFrame - 1,
+            entry.key - cursor.frame - 1,
             token,
           );
           image = await _rgbaToImage(rgba, meta.width, meta.height);
@@ -688,12 +690,12 @@ class ComposeFrameDecoder {
             _putCached(cacheKey, i == 0 ? image : image.clone());
           }
         }
-        _streamTime = entry.value.last;
-        _streamFrame = entry.key;
+        cursor.time = entry.value.last;
+        cursor.frame = entry.key;
       }
       return true;
     } catch (error, trace) {
-      await _closeStream();
+      await _closeStream(key);
       if (token.cancelled) {
         throw const MediaException(MediaFailure.cancelled);
       }
@@ -900,6 +902,6 @@ class ComposeFrameDecoder {
     }
     _cache.clear();
     _cachedBytes = 0;
-    await _closeStream();
+    await Future.wait(_streams.keys.toList().map(_closeStream));
   }
 }

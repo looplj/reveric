@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:collection/collection.dart';
 import 'package:uuid/uuid.dart';
 import '../../models/editing/document.dart';
+import 'compose_sources.dart';
 
 abstract final class EditingCommands {
   /// 新片段默认用整段素材；图片默认 3 秒。位置由调用方按轨道规则决定。
@@ -13,29 +14,40 @@ abstract final class EditingCommands {
     EditingSource source,
     EditingTrack track, {
     int frame = 0,
+    int fps = editingFps,
+    EditingComposeRef? compose,
     String name = '',
     EditingOrigin? origin,
-  }) => EditingClip(
-    id: const Uuid().v4(),
-    trackId: track.id,
-    origin: origin,
-    content: switch (track.kind) {
-      'video' => EditingVideoContent(source: source),
-      'audio' => EditingAudioContent(source: source),
-      _ => throw StateError('Wrong track type'),
-    },
-    startFrame: frame,
-    durationFrames: source.mediaType == 'image'
-        ? editingFps * 3
-        : editingFrames(source.durationUs),
-    name: name,
-  );
+  }) {
+    final duration = source.mediaType == 'image'
+        ? fps * 3
+        : editingFrames(source.durationUs, fps);
+    if (duration < 1) {
+      throw const FormatException('Media shorter than one project frame');
+    }
+    return EditingClip(
+      id: const Uuid().v4(),
+      trackId: track.id,
+      origin: origin,
+      content: switch (track.kind) {
+        'video' => EditingVideoContent(source: source, compose: compose),
+        'audio' => EditingAudioContent(source: source),
+        _ => throw StateError('Wrong track type'),
+      },
+      startFrame: frame,
+      durationFrames: duration,
+      name: name,
+    );
+  }
 
   static void _policy(EditingDocument doc) {
     doc.validate();
+    final overlaps = {
+      for (final t in doc.transitions) t.toClipId: t.overlapFrames,
+    };
     var next = 0;
     for (final clip in doc.mainClips) {
-      if (clip.startFrame != next) {
+      if (clip.startFrame != next - (overlaps[clip.id] ?? 0)) {
         throw const FormatException('Main track is not contiguous');
       }
       next = clip.endFrame;
@@ -43,8 +55,8 @@ abstract final class EditingCommands {
     for (final clip in doc.clips) {
       final content = clip.content;
       final (scale, max) = switch (content) {
-        EditingVideoContent(:final transform) => (transform.scale, 1),
-        EditingTextContent(:final transform) => (transform.scale, 2),
+        EditingVideoContent(:final transform) => (transform.scale, 4),
+        EditingTextContent(:final transform) => (transform.scale, 4),
         EditingAudioContent() => (1.0, 1),
       };
       if (scale < .2 || scale > max) {
@@ -85,6 +97,9 @@ abstract final class EditingCommands {
     _policy(next);
     return next;
   }
+
+  static EditingDocument addVideoTrack(EditingDocument doc) =>
+      _addTrack(doc, 'video', EditingRole.overlay);
 
   static EditingDocument addAudioTrack(EditingDocument doc) =>
       _addTrack(doc, 'audio', EditingRole.audio);
@@ -186,8 +201,18 @@ abstract final class EditingCommands {
       }
     }
     final ids = affected.map((c) => c.id).toSet();
+    final all = [
+      ...doc.clips.where((c) => !ids.contains(c.id)),
+      ...replacements,
+    ];
+    final retained = all.map((c) => c.id).toSet();
     final next = doc.copyWith(
-      clips: [...doc.clips.where((c) => !ids.contains(c.id)), ...replacements],
+      clips: all,
+      transitions: [
+        for (final t in doc.transitions)
+          if (retained.contains(t.fromClipId) && retained.contains(t.toClipId))
+            t,
+      ],
     );
     _policy(next);
     return next;
@@ -200,7 +225,13 @@ abstract final class EditingCommands {
   ) {
     var frame = 0;
     final placed = <EditingClip>[];
+    final joins = {
+      for (final t in doc.transitions) (t.fromClipId, t.toClipId): t,
+    };
     for (final c in ordered) {
+      if (placed.isNotEmpty) {
+        frame -= joins[(placed.last.id, c.id)]?.overlapFrames ?? 0;
+      }
       placed.add(c.copyWith(startFrame: frame, trackId: doc.mainTrack.id));
       frame += c.durationFrames;
     }
@@ -271,19 +302,21 @@ abstract final class EditingCommands {
     EditingDocument doc,
     String id,
     int start,
-    int end,
-  ) {
+    int end, {
+    EditingParameterSchemas schemas = const {},
+  }) {
     final c = _clip(doc, id);
     final delta = start - c.startFrame;
     final duration = end - start;
-    final media = c.media;
-    final next = c.copyWith(
+    final window = _window(c, delta, duration, schemas);
+    final media = window.media;
+    final next = window.copyWith(
       startFrame: start,
       durationFrames: duration,
       content: media?.copyWith(
         sourceInUs: media.source.mediaType == 'image'
             ? 0
-            : media.sourceUsAt(delta),
+            : media.sourceUsAt(delta, doc.fps),
         fadeInFrames: math.min(media.fadeInFrames, math.max(0, duration)),
         fadeOutFrames: math.min(
           media.fadeOutFrames,
@@ -296,35 +329,54 @@ abstract final class EditingCommands {
         : _change(doc, [c], [next]);
   }
 
-  static EditingDocument split(EditingDocument doc, String id, int frame) {
+  static EditingDocument split(
+    EditingDocument doc,
+    String id,
+    int frame, {
+    EditingParameterSchemas schemas = const {},
+  }) {
     final c = _clip(doc, id);
     final left = frame - c.startFrame;
     if (left <= 0 || left >= c.durationFrames) {
       throw StateError('Split outside clip');
     }
-    final media = c.media;
+    final first = _window(c, 0, left, schemas),
+        second = _window(c, left, c.durationFrames - left, schemas);
+    final firstMedia = first.media, media = second.media;
     final parts = [
-      c.copyWith(
+      first.copyWith(
         durationFrames: left,
-        content: media?.copyWith(
-          fadeInFrames: math.min(left, media.fadeInFrames),
+        content: firstMedia?.copyWith(
+          fadeInFrames: math.min(left, firstMedia.fadeInFrames),
           fadeOutFrames: 0,
         ),
       ),
-      c.copyWith(
+      second.copyWith(
         id: const Uuid().v4(),
         startFrame: frame,
         durationFrames: c.durationFrames - left,
         content: media?.copyWith(
           sourceInUs: media.source.mediaType == 'image'
               ? 0
-              : media.sourceUsAt(left),
+              : media.sourceUsAt(left, doc.fps),
           fadeInFrames: 0,
           fadeOutFrames: math.min(c.durationFrames - left, media.fadeOutFrames),
         ),
       ),
     ];
-    return _change(doc, [c], parts);
+    final linked = doc.copyWith(
+      transitions: [
+        for (final t in doc.transitions)
+          if (t.fromClipId == id)
+            EditingTransition.fromJson({
+              ...t.toJson(),
+              'from_clip_id': parts.last.id,
+            })
+          else
+            t,
+      ],
+    );
+    return _change(linked, [c], parts);
   }
 
   /// 删除主轨片段时后面的片段前移补齐。
@@ -360,7 +412,14 @@ abstract final class EditingCommands {
           next.samePlacement(before) &&
           _sameBox(before, autoPlacement(before.scale))) {
         clip = clip.copyWith(
-          content: content.copyWith(transform: autoPlacement(next.scale)),
+          content: content.copyWith(
+            transform: autoPlacement(next.scale).copyWith(
+              rotationDeg: next.rotationDeg,
+              flipX: next.flipX,
+              flipY: next.flipY,
+              crop: next.crop,
+            ),
+          ),
         );
       }
     }
@@ -387,7 +446,7 @@ abstract final class EditingCommands {
     final content = media.copyWith(speed: speed);
     final duration = math.min(
       math.max(1, (c.durationFrames * media.speed / speed).round()),
-      content.framesToSourceEnd,
+      content.framesToSourceEndAt(doc.fps),
     );
     if (duration < 1) {
       throw StateError('No source left after the clip start');
@@ -405,11 +464,13 @@ abstract final class EditingCommands {
       }
     }
     final fadeIn = math.min(media.fadeInFrames, duration);
+    final resized = _rescale(c, duration);
     return update(
       doc,
-      c.copyWith(
+      resized.copyWith(
         durationFrames: duration,
-        content: content.copyWith(
+        content: resized.media!.copyWith(
+          speed: speed,
           fadeInFrames: fadeIn,
           fadeOutFrames: math.min(media.fadeOutFrames, duration - fadeIn),
         ),
@@ -418,7 +479,11 @@ abstract final class EditingCommands {
   }
 
   /// 在非主轨的空处放片段，时长截到下一个片段开头。
-  static EditingDocument place(EditingDocument doc, EditingClip clip) {
+  static EditingDocument place(
+    EditingDocument doc,
+    EditingClip clip, {
+    EditingParameterSchemas schemas = const {},
+  }) {
     final track = doc.track(clip.trackId);
     if (track.main) {
       throw StateError('Use insertMain');
@@ -437,10 +502,13 @@ abstract final class EditingCommands {
           (n, c) => n == null ? c.startFrame : math.min(n, c.startFrame),
         );
     return _change(doc, [], [
-      clip.copyWith(
-        durationFrames: next == null
+      _window(
+        clip,
+        0,
+        next == null
             ? clip.durationFrames
             : math.min(clip.durationFrames, next - clip.startFrame),
+        schemas,
       ),
     ]);
   }
@@ -456,7 +524,7 @@ abstract final class EditingCommands {
       id: const Uuid().v4(),
       trackId: trackId,
       startFrame: frame,
-      durationFrames: editingFps * 3,
+      durationFrames: doc.fps * 3,
       content: EditingTextContent(text: text),
     ),
   );
@@ -467,6 +535,8 @@ abstract final class EditingCommands {
     String id,
     EditingSource source, {
     EditingOrigin? origin,
+    EditingComposeRef? compose,
+    EditingParameterSchemas schemas = const {},
   }) {
     final c = _clip(doc, id);
     final media = c.media;
@@ -482,20 +552,23 @@ abstract final class EditingCommands {
     );
     if (content is EditingVideoContent) {
       content = content.copyWith(
+        compose: compose,
         audioDetached:
             content.audioDetached &&
             source.mediaType == 'video' &&
             source.hasAudio,
       );
     }
+    final duration = source.mediaType == 'image'
+        ? c.durationFrames
+        : math.min(c.durationFrames, content.framesToSourceEndAt(doc.fps));
     return update(
       doc,
-      c.copyWith(
-        content: content,
-        origin: origin,
-        durationFrames: source.mediaType == 'image'
-            ? c.durationFrames
-            : math.min(c.durationFrames, content.framesToSourceEnd),
+      _window(
+        c.copyWith(content: content, origin: origin),
+        0,
+        duration,
+        schemas,
       ),
     );
   }
@@ -574,6 +647,7 @@ abstract final class EditingCommands {
           startFrame: clip.startFrame,
           durationFrames: clip.durationFrames,
           origin: clip.origin,
+          keyframes: {'gain_db': ?clip.keyframes['gain_db']},
           content: EditingAudioContent(
             source: content.source,
             sourceInUs: content.sourceInUs,
@@ -587,6 +661,274 @@ abstract final class EditingCommands {
     );
   }
 
+  /// 主轨和自由轨都按接缝实际消耗的帧数移动后续片段。其它轨道保持原位。
+  static EditingDocument setTransition(
+    EditingDocument doc,
+    EditingTransition transition,
+  ) {
+    final existing = doc.transitions
+        .where((t) => t.id == transition.id)
+        .firstOrNull;
+    if (existing != null &&
+        (existing.fromClipId != transition.fromClipId ||
+            existing.toClipId != transition.toClipId ||
+            existing.trackId != transition.trackId)) {
+      throw const FormatException('Cannot move transition to a different join');
+    }
+    return _join(
+      doc,
+      transition,
+      transition.overlapFrames - (existing?.overlapFrames ?? 0),
+      remove: false,
+    );
+  }
+
+  static EditingDocument removeTransition(EditingDocument doc, String id) {
+    final transition = doc.transitions.singleWhere((t) => t.id == id);
+    return _join(doc, transition, -transition.overlapFrames, remove: true);
+  }
+
+  static EditingDocument _join(
+    EditingDocument doc,
+    EditingTransition join,
+    int delta, {
+    required bool remove,
+  }) {
+    if (doc.track(join.trackId).locked) {
+      throw StateError('Track locked');
+    }
+    final start = _clip(doc, join.toClipId).startFrame;
+    final next = doc.copyWith(
+      transitions: [
+        ...doc.transitions.where((t) => t.id != join.id),
+        if (!remove) join,
+      ],
+      clips: [
+        for (final c in doc.clips)
+          if (delta != 0 && c.trackId == join.trackId && c.startFrame >= start)
+            c.copyWith(startFrame: c.startFrame - delta)
+          else
+            c,
+      ],
+    );
+    _policy(next);
+    return next;
+  }
+
+  static EditingDocument setFrameRate(EditingDocument doc, int fps) {
+    if (!editingFrameRates.contains(fps)) {
+      throw const FormatException('fps must be 24, 30, 48 or 60');
+    }
+    if (doc.fps == fps) {
+      return doc;
+    }
+    if (doc.tracks.any((t) => t.locked)) {
+      throw StateError('Track locked');
+    }
+    int convert(int n) => (n * fps / doc.fps).round();
+    final links = [
+      for (final t in doc.transitions)
+        EditingTransition.fromJson({
+          ...t.toJson(),
+          'duration_frames': convert(t.durationFrames),
+          if (t.compose case final ref?)
+            'compose': _resizeRef(
+              ref,
+              convert(t.durationFrames),
+              convert,
+            ).toJson(),
+        }),
+    ];
+    final starts = {for (final t in links) t.toClipId: t.overlapFrames};
+    final clips = <EditingClip>[];
+    for (final track in doc.tracks) {
+      final ordered = doc.clips.where((c) => c.trackId == track.id).toList()
+        ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+      var end = 0;
+      for (final c in ordered) {
+        final overlap = starts[c.id];
+        final start = track.main || overlap != null
+            ? end - (overlap ?? 0)
+            : convert(c.startFrame);
+        final media = c.media;
+        var duration = convert(c.endFrame) - convert(c.startFrame);
+        if (media != null && media.source.mediaType != 'image') {
+          duration = math.min(duration, media.framesToSourceEndAt(fps));
+        }
+        if (duration < 1) {
+          throw FormatException('Clip ${c.id} is too short at $fps fps');
+        }
+        final resized = _rescale(c, duration);
+        final fadeIn = math.min(duration, convert(media?.fadeInFrames ?? 0));
+        var content =
+            resized.media?.copyWith(
+                  fadeInFrames: fadeIn,
+                  fadeOutFrames: math.min(
+                    duration - fadeIn,
+                    convert(media?.fadeOutFrames ?? 0),
+                  ),
+                )
+                as EditingContent?;
+        if (c.content case EditingTextContent text) {
+          if (text.appearance['animation'] case final Map animation) {
+            content = text.copyWith(
+              appearance: {
+                ...text.appearance,
+                'animation': {
+                  ...Map<String, dynamic>.from(animation),
+                  for (final key in [
+                    'enter_frames',
+                    'exit_frames',
+                    'stagger_frames',
+                  ])
+                    if (animation[key] case final int n) key: convert(n),
+                },
+              },
+            );
+          }
+        }
+        clips.add(resized.copyWith(startFrame: start, content: content));
+        end = start + duration;
+      }
+    }
+    final next = doc.copyWith(
+      fps: fps,
+      clips: clips,
+      transitions: links,
+      markers: [
+        for (final m in doc.markers)
+          EditingMarker(frame: convert(m.frame), label: m.label, kind: m.kind),
+      ],
+      effects: [
+        for (final e in doc.effects)
+          EditingRangeEffect(
+            id: e.id,
+            startFrame: convert(e.startFrame),
+            durationFrames: convert(e.durationFrames),
+            compose: _resizeRef(e.compose, convert(e.durationFrames), convert),
+          ),
+      ],
+    );
+    _policy(next);
+    return next;
+  }
+
+  static EditingComposeRef _resizeRef(
+    EditingComposeRef ref,
+    int duration,
+    int Function(int) convert,
+  ) => ref.copyWith(keyframes: _resizeCurves(ref.keyframes, duration, convert));
+  static Map<String, List<EditingKeyframe>> _resizeCurves(
+    Map<String, List<EditingKeyframe>> curves,
+    int duration,
+    int Function(int) convert,
+  ) {
+    if (duration < 1) {
+      throw const FormatException('Invalid duration');
+    }
+    return curves.map((k, v) {
+      final points = <int, EditingKeyframe>{};
+      for (final p in v) {
+        final frame = convert(p.frame).clamp(0, duration - 1);
+        points[frame] = EditingKeyframe(
+          frame: frame,
+          value: p.value,
+          easing: p.easing,
+        );
+      }
+      return MapEntry(k, points.values.toList());
+    });
+  }
+
+  static EditingClip _rescale(EditingClip c, int duration) {
+    int convert(int n) => (n * duration / c.durationFrames).round();
+    return _animate(
+      c,
+      duration,
+      (curves, _) => _resizeCurves(curves, duration, convert),
+    );
+  }
+
+  static EditingClip _window(
+    EditingClip c,
+    int offset,
+    int duration,
+    EditingParameterSchemas schemas,
+  ) {
+    if (duration <= 0) {
+      throw const FormatException('Invalid interval');
+    }
+    if (offset == 0 && duration == c.durationFrames) {
+      return c;
+    }
+    return _animate(
+      c,
+      duration,
+      (curves, ref) => curves.map((k, v) {
+        final end = offset + duration - 1;
+        EditingKeyframe boundary(int frame) {
+          var value = EditingKeyframe.sample(v, frame);
+          if (ref == null) {
+            final (lo, hi) = EditingKeyframe.limits[k]!;
+            value = value.clamp(lo, hi);
+          } else {
+            final parameters = schemas[ref];
+            if (parameters == null) {
+              throw StateError('Missing parameter schema for ${ref.composeId}');
+            }
+            value = parameters.clampNumber(k, value).toDouble();
+          }
+          return EditingKeyframe(
+            frame: frame - offset,
+            value: value,
+            easing:
+                v.lastWhereOrNull((p) => p.frame <= frame)?.easing ?? 'linear',
+          );
+        }
+
+        return MapEntry(k, [
+          if (offset > v.first.frame && v.every((p) => p.frame != offset))
+            boundary(offset),
+          for (final p in v)
+            if (p.frame >= offset && p.frame <= end)
+              EditingKeyframe(
+                frame: p.frame - offset,
+                value: p.value,
+                easing: p.easing,
+              ),
+          if (end < v.last.frame &&
+              (end != offset || offset < v.first.frame) &&
+              v.every((p) => p.frame != end))
+            boundary(end),
+        ]);
+      }),
+    );
+  }
+
+  static EditingClip _animate(
+    EditingClip c,
+    int duration,
+    Map<String, List<EditingKeyframe>> Function(
+      Map<String, List<EditingKeyframe>>,
+      EditingComposeRef?,
+    )
+    adjust,
+  ) {
+    EditingComposeRef ref(EditingComposeRef r) =>
+        r.copyWith(keyframes: adjust(r.keyframes, r));
+    return c.copyWith(
+      durationFrames: duration,
+      keyframes: adjust(c.keyframes, null),
+      effects: c.effects.map(ref).toList(),
+      content: switch (c.content) {
+        EditingVideoContent v when v.compose != null => v.copyWith(
+          compose: ref(v.compose!),
+        ),
+        _ => c.content,
+      },
+    );
+  }
+
   static int snap(
     EditingDocument doc,
     int frame,
@@ -597,6 +939,7 @@ abstract final class EditingCommands {
     final targets = [
       0,
       playhead,
+      for (final m in doc.markers) m.frame,
       for (final c in doc.clips.where((c) => !excluding.contains(c.id))) ...[
         c.startFrame,
         c.endFrame,

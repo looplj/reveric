@@ -21,7 +21,7 @@ import '../production/runtime.dart';
 
 final _log = AppLogger.forModule('ComposeDecode');
 
-/// 同一导出只开一个连续读会话。Apple 插件把 ffmpegExecute 派发到并发队列。
+/// 每路源使用独立的连续读会话。Apple 插件把 ffmpegExecute 派发到并发队列。
 /// 管道写满时会等待下一批读取。使用独立会话 ID，避免阻塞其他 FFmpeg 任务，
 /// 也不占用主取消令牌的 bind。
 class ContinuousDecoder {
