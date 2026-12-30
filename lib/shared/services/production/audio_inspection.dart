@@ -92,6 +92,16 @@ class InspectionAudio {
       }
       energy[i] = math.sqrt(sum / hop);
     }
+    return onsetPeaks(energy, origin: origin, step: hop ~/ samplesPerUnit);
+  }
+
+  /// 以 10ms 能量窗口检测起音，供电平检查与合成脚本共用。
+  static List<Map<String, dynamic>> onsetPeaks(
+    Float64List energy, {
+    int origin = 0,
+    int step = 10,
+  }) {
+    final frameCount = energy.length;
     final flux = Float64List(frameCount);
     var maxFlux = 0.0;
     for (var i = 1; i < frameCount; i++) {
@@ -126,7 +136,7 @@ class InspectionAudio {
       }
       lastPeak = i;
       peaks.add({
-        'at': origin + (i * hop) ~/ samplesPerUnit,
+        'at': origin + i * step,
         'strength': ((v / maxFlux) * 1000).round() / 1000,
       });
     }

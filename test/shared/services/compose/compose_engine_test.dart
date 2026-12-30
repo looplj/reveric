@@ -15,6 +15,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import '../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/services/compose/audio_mixer.dart';
+import 'package:reveric/shared/services/compose/beat.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/js_runtime.dart';
 import 'package:reveric/shared/services/compose/library.dart';
@@ -464,6 +465,115 @@ void main() {
     );
 
     test(
+      'frame batches shrink on real payloads and recover on light frames',
+      () async {
+        final session = await ComposeJsSession.open(r"""
+        const points = new Float32Array(65536*2);
+        let calls=0;
+        compose({config:{width:320,height:240,fps:24,durationFrames:100,
+          sources:{img:{path:'still.png'}}},
+          renderFrame(c,f){
+            if(f===2){ c.source('img'); }
+            c.translate(f,++calls);
+            if(f<4){
+              points[0]=f;
+              c.drawVertices({positions:points});
+              points[0]=-1;
+            }
+            if(f===4){ c.drawText('x'.repeat(280000)); }
+          }});
+      """, limits: const ComposeRuntimeLimits(heapBytes: 8 * 1024 * 1024));
+        addTearDown(session.close);
+        var probes = 0;
+        session.sourceMetadataLoader = (_) async {
+          probes++;
+          return {'width': 160, 'height': 160, 'isImage': true};
+        };
+        final frames = [1, 2, 3, 2, 4, ...List.generate(48, (i) => i + 10)];
+        final batches = await session.frameBatches(frames).toList();
+        final plans = batches.expand((batch) => batch).toList();
+        expect(batches.first, hasLength(1));
+        expect(batches.last, hasLength(48));
+        expect(plans.map((p) => p.frame), frames);
+        expect(probes, 1);
+        for (final (index, plan) in plans.indexed) {
+          expect(plan.ops.first['dy'], index + 1);
+          if (plan.frame < 4) {
+            expect(plan.ops.last['positions'][0], plan.frame);
+          }
+        }
+      },
+    );
+
+    test('typed PCM snapshots stay binary and validate samples', () async {
+      final session = await ComposeJsSession.open(r"""
+        compose({config:{width:320,height:240,fps:24,durationFrames:2},
+          renderFrame(){},
+          renderAudio(a){
+            const buf=new Float32Array([0,.25,-.5,0]);
+            a.addPcm(0,buf.subarray(1,3));
+            buf.fill(1);
+            a.addPcm(0,new Float64Array([.125,-.75]),{channels:2});
+            a.addPcm(0,[0,.5]);
+          }});
+      """);
+      addTearDown(session.close);
+      final audio = await session.evaluateAudio();
+      expect(audio.events.first['samples'], isA<Float32List>());
+      expect(audio.events.first['samples'], [.25, -.5]);
+      expect(audio.events[1]['samples'], isA<Float64List>());
+      expect(audio.events[1]['samples'], [.125, -.75]);
+      expect(audio.events.last['samples'], [0, .5]);
+      final invalid = await ComposeJsSession.open(r"""
+        compose({config:{width:320,height:240,fps:24,durationFrames:2},
+          renderFrame(){},renderAudio(a){a.addPcm(0,new Float32Array([0,NaN]));}});
+      """);
+      addTearDown(invalid.close);
+      await expectLater(
+        invalid.evaluateAudio(),
+        throwsA(
+          isA<ComposeException>().having(
+            (e) => e.details?['field'],
+            'field',
+            'audio.events[0].samples[1]',
+          ),
+        ),
+      );
+    });
+
+    test('heap errors identify the budget, batch and failing frame', () async {
+      const heap = 8 * 1024 * 1024;
+      final session = await ComposeJsSession.open(r"""
+        compose({config:{width:320,height:240,fps:24,durationFrames:20},
+          renderFrame(c,f){
+            if(f===7){throw null;}
+            if(f===9){new Uint8Array(32*1024*1024);}
+            c.clear('#fff');
+          }});
+      """, limits: const ComposeRuntimeLimits(heapBytes: heap));
+      addTearDown(session.close);
+      for (final f in [7, 9]) {
+        await expectLater(
+          session.evaluateFrames([5, f, 6]),
+          throwsA(
+            isA<ComposeException>()
+                .having((e) => e.details?['stage'], 'stage', 'renderFrame')
+                .having((e) => e.details?['frame'], 'frame', f)
+                .having((e) => e.details?['batch_first_frame'], 'first', 5)
+                .having((e) => e.details?['batch_size'], 'size', 3)
+                .having((e) => e.details?['heap_limit_bytes'], 'budget', heap)
+                .having((e) => e.message, 'diagnostic', isNot('Frame $f: null'))
+                .having(
+                  (e) => e.code,
+                  'code',
+                  f == 9 ? 'memory_limit' : 'invalid_script',
+                ),
+          ),
+        );
+      }
+    });
+
+    test(
       'identifies the offending frame and field for invalid colors and binary data',
       () async {
         final session = await ComposeJsSession.open(r"""
@@ -605,6 +715,94 @@ void main() {
       },
     );
   });
+
+  test(
+    'animated text respects graphemes, highlights, cue times and lines',
+    () async {
+      final session = await ComposeJsSession.open(r"""
+      compose({config:{width:640,height:320,fps:24,durationFrames:60},renderFrame(c,f) {
+        const result=std.animatedText(c,[{text:'中'},{text:'👩‍💻',color:'#FF0000'}],{
+          fontSize:40,keywords:['中'],timestamps:[0,0.5],enter:{rotation:[1,0],scale:[0.8,1]}});
+        if(result.count!==2) throw Error('grapheme split '+result.count);
+        if(f===24) {
+          std.animatedText(c,'one two',{split:'word',stagger:0});
+          std.animatedText(c,'hi\nthere',{split:'line',stagger:0});
+          const fit=std.animatedText(c,'fit',{fontSize:100,maxHeight:50,autoFit:true,stagger:0});
+          if(fit.fontSize>=100 || fit.truncated) throw Error('auto fit');
+        }
+      }});
+    """);
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([0, 12, 24]);
+      final texts = plans
+          .map(
+            (p) => p.ops
+                .where((op) => op['op'] == 'drawText')
+                .map((op) => op['spans'][0])
+                .toList(),
+          )
+          .toList();
+      expect(texts.first.single['color'], '#FFD65A');
+      expect(texts[1].last['text'], '👩‍💻');
+      expect(texts.last.map((v) => v['text']), [
+        '中',
+        '👩‍💻',
+        'one',
+        'two',
+        'hi',
+        'there',
+        'f',
+        'i',
+        't',
+      ]);
+    },
+  );
+
+  test(
+    'transitions isolate scenes, static groups replay and beats load once',
+    () async {
+      final samples = Float32List(12000);
+      for (var i = 1200; i < 1320; i++) {
+        samples[i] = i.isOdd ? .6 : -.6;
+      }
+      final beat = composeBeatEnvelope(samples.buffer.asUint8List());
+      var loads = 0;
+      final session = await ComposeJsSession.open(r"""
+      compose({config:{width:320,height:240,fps:20,durationFrames:21,sources:{song:{path:'beat.wav'}}},
+        renderFrame(c,f){
+          const hit=c.beat('song');
+          c.staticLayer('title',()=>c.drawText('Title'));
+          c.drawRect([0,0,10,10],{opacity:hit.pulse,high:hit.high});
+          for(const type of ['fade','wipe','mask','push','whipPan','zoom','matchZoom','glitch','lightLeak','defocus']){
+            std.transition(c,{type,mask:'M0 0 L80 0 L80 80 Z',progress:f/20,
+              from:a=>a.clear('#FF0000'),to:b=>b.clear('#0000FF')});
+          }
+        }});
+    """);
+      addTearDown(session.close);
+      session.beatLoader = (key) async {
+        loads++;
+        return beat;
+      };
+      final plans = await session.evaluateFrames([0, 2, 10, 20]);
+      expect(loads, 1);
+      for (final p in plans) {
+        expect(p.ops.first['textureKey'], 'title');
+        expect(p.ops.where((op) => op['op'] == 'drawText'), hasLength(1));
+        expect(
+          p.ops.where((op) => op['op'] == 'clear'),
+          hasLength(p.frame == 0 || p.frame == 20 ? 10 : 20),
+        );
+      }
+      final pulse = plans[1].ops.firstWhere((op) => op['op'] == 'drawRect');
+      expect(pulse['opacity'], 1);
+      expect(pulse['high'], greaterThan(0));
+      expect(
+        plans[2].ops.firstWhere((op) => op['op'] == 'drawRect')['opacity'],
+        lessThan(.1),
+      );
+    },
+  );
 
   group('ComposeLibrary', () {
     test('persists revisions, enforces optimistic locking and paginates', () async {

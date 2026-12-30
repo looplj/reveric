@@ -206,11 +206,42 @@ class ComposeFramePlan {
       _validateDrawing(op, frame, i);
       ops.add(op);
     }
+    for (final (i, op) in ops.indexed) {
+      if (op['op'] != 'saveLayer' || op['textureKey'] == null) {
+        continue;
+      }
+      final length = op['groupLength'];
+      if (length is! int ||
+          length < 2 ||
+          length > ops.length - i ||
+          op['textureKey'] is! String) {
+        throw ComposeException(
+          'invalid_script',
+          'Invalid static layer at frame $frame op[$i].',
+        );
+      }
+      var depth = 1;
+      for (var j = i + 1; j < i + length; j++) {
+        final kind = ops[j]['op'];
+        if (kind == 'save' || kind == 'saveLayer') {
+          depth++;
+        } else if (kind == 'restore') {
+          depth--;
+        }
+        if ((depth == 0) != (j == i + length - 1)) {
+          throw ComposeException(
+            'invalid_script',
+            'Unbalanced static layer at frame $frame op[$i].',
+          );
+        }
+      }
+    }
     return ComposeFramePlan(frame: frame, ops: List.unmodifiable(ops));
   }
 }
 
 const _knownDrawOps = <String>{
+  'transition',
   'clear',
   'save',
   'restore',
@@ -443,6 +474,11 @@ void _validateDrawing(Map<String, dynamic> op, int frame, int index) {
   }
 
   switch (kind) {
+    case 'transition':
+      final progress = op['progress'];
+      if (progress is! num || progress < 0 || progress > 1) {
+        fail('progress', 'expected a number in 0..1');
+      }
     case 'drawParticles':
       final shape = op['kind'] ?? 'circle';
       if (shape != 'circle' && shape != 'line' && shape != 'rect') {
@@ -498,7 +534,7 @@ void _validateDrawing(Map<String, dynamic> op, int frame, int index) {
 Map<String, List<double>> collectFrameMediaRequests(
   Iterable<ComposeFramePlan> frames,
 ) {
-  final bySource = <String, Set<int>>{};
+  final bySource = <String, Set<double>>{};
   for (final frame in frames) {
     for (final op in frame.ops) {
       final kind = op['op'];
@@ -512,14 +548,13 @@ Map<String, List<double>> collectFrameMediaRequests(
       final timeSec = kind != 'drawVideo'
           ? 0.0
           : ((op['timeSec'] as num?)?.toDouble() ?? 0.0);
-      final quantizedUs = math.max(0, (timeSec * 1000000).round());
-      bySource.putIfAbsent(source, () => <int>{}).add(quantizedUs);
+      bySource
+          .putIfAbsent(source, () => <double>{})
+          .add(math.max(0.0, timeSec));
     }
   }
   return {
     for (final entry in bySource.entries)
-      entry.key: (entry.value.toList()..sort())
-          .map((us) => us / 1000000.0)
-          .toList(growable: false),
+      entry.key: entry.value.toList()..sort(),
   };
 }

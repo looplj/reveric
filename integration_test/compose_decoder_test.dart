@@ -17,6 +17,8 @@ import 'package:reveric/shared/services/compose/frame_decoder.dart';
 import 'package:reveric/shared/services/compose/render_orchestrator.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 
+import '../test/helpers/rotated_video.dart';
+
 class _Runner extends FfmpegRunner {
   int batchReads = 0;
 
@@ -77,6 +79,34 @@ void main() {
       }
 
       await encode(source.path);
+      final rotated = File('${dir.path}/rotated.mp4');
+      await rotateFixture(source.path, rotated.path);
+      final rotatedDecoder = ComposeFrameDecoder(
+        runner: runner,
+        sources: {'v': rotated},
+        tempDir: dir,
+      );
+      try {
+        final info = await rotatedDecoder.sourceMetadata(
+          'v',
+          MediaCancellation(),
+        );
+        expect([info['width'], info['height']], [128, 192]);
+        await rotatedDecoder.preload({
+          'v': [1 / 48, 2 / 48, 3 / 48, 4 / 48],
+        }, MediaCancellation());
+        for (var i = 1; i <= 4; i++) {
+          final image = rotatedDecoder.getCached('v', i / 48)!;
+          expect([image.width, image.height], [128, 192]);
+          expect(
+            (await image.toByteData())!.getUint8(0),
+            closeTo((i ~/ 2) * 10, 3),
+          );
+        }
+      } finally {
+        await rotatedDecoder.dispose();
+      }
+      runner.batchReads = 0;
       final decoder = ComposeFrameDecoder(
         runner: runner,
         tempDir: dir,

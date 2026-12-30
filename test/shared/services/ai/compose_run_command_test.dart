@@ -311,6 +311,64 @@ void main() {
   );
 
   test(
+    'inspect checks rendered pixels and reports frame and operation',
+    () async {
+      final report = await run('inspect', {
+        'source': r"""
+      compose({config:{width:160,height:160,fps:24,durationFrames:3},
+      renderFrame(c){c.clear('#000');c.drawText('offscreen',{x:200,y:200});}});
+    """,
+        'all_frames': true,
+      });
+      expect(report['ok'], isTrue, reason: report.toString());
+      expect(report['checked_frames'], [0, 1, 2]);
+      expect(report['black_frames'], 3);
+      expect(
+        report['issues'],
+        contains(equals({'frame': 0, 'op_index': 1, 'code': 'text_overflow'})),
+      );
+      expect(
+        report['issues'],
+        contains(equals({'frame': 2, 'code': 'static_run'})),
+      );
+    },
+  );
+
+  test(
+    'inspect reports transition neighbors and long silence for a saved revision',
+    () async {
+      final saved = await run('write', {
+        'name': '转场',
+        'source': r"""
+      compose({config:{width:160,height:160,fps:12,durationFrames:36},
+      renderFrame(c,f){
+        c.clear('#556677');
+        c.sequence(9,5,(_f,_t,p)=>std.transition(c,{type:'fade',progress:p,
+          from:x=>x.clear('#ffffff'),to:x=>x.clear('#ff0000')}));
+      },renderAudio(a){a.addTap(0);}});
+    """,
+      });
+      final report = await run('inspect', {
+        'compose_id': saved['compose_id'],
+        'revision': 1,
+        'all_frames': true,
+      });
+      expect(report['ok'], isTrue, reason: report.toString());
+      expect(report['revision'], 1);
+      expect(report['checked_range'], [0, 35]);
+      expect(report['transition_frames'], [9, 10, 11, 12, 13]);
+      expect(report['review_frames'], [8, 9, 10, 11, 12, 13, 14]);
+      expect(report['audio']['peak'], greaterThan(0));
+      expect(
+        (report['issues'] as List).any(
+          (issue) => issue['code'] == 'long_silence',
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
     'invalid ranges and conflicting selectors fail before rendering',
     () async {
       final id = await save();

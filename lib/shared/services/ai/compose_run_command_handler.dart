@@ -18,13 +18,8 @@ extension _ComposeCommands on _AiToolManagerBase {
       'read' => {'compose_id', 'revision'},
       'write' => {'name', 'source', 'compose_id', 'expected_revision'},
       'patch' => {'compose_id', 'expected_revision', 'edits'},
-      'validate' => {
-        'compose_id',
-        'revision',
-        'source',
-        'frames',
-        'all_frames',
-      },
+      'validate' ||
+      'inspect' => {'compose_id', 'revision', 'source', 'frames', 'all_frames'},
       'frames' => {'compose_id', 'revision', 'frames', 'scale'},
       'preview' => {'compose_id', 'revision', 'scale', 'start_sec', 'end_sec'},
       'export' => {'compose_id', 'revision', 'episode_id'},
@@ -197,7 +192,7 @@ extension _ComposeCommands on _AiToolManagerBase {
         return resolved;
       }
 
-      if (action == 'validate') {
+      if (action == 'validate' || action == 'inspect') {
         final inline = options.containsKey('source');
         if (inline == options.containsKey('compose_id') ||
             (inline && options.containsKey('revision'))) {
@@ -217,13 +212,31 @@ extension _ComposeCommands on _AiToolManagerBase {
                     ? _productionCommandInteger(options, 'revision')
                     : null,
               );
+        final source = record == null
+            ? _productionCommandText(options, 'source')
+            : record['source'] as String;
+        final frames = options.containsKey('frames')
+            ? _composeFramesOption(options['frames'])
+            : null;
+        if (action == 'inspect') {
+          final report = await ComposeRenderOrchestrator().inspect(
+            source,
+            frames: frames,
+            allFrames: options['all_frames'] == true,
+            resolveSources: resolveSources,
+          );
+          return {
+            'ok': true,
+            if (record != null) ...{
+              'compose_id': record['compose_id'],
+              'revision': record['revision'],
+            },
+            ...report,
+          };
+        }
         final validation = await ComposeRenderOrchestrator().validate(
-          record == null
-              ? _productionCommandText(options, 'source')
-              : record['source'] as String,
-          frames: options.containsKey('frames')
-              ? _composeFramesOption(options['frames'])
-              : null,
+          source,
+          frames: frames,
           allFrames: options['all_frames'] == true,
           resolveSources: resolveSources,
         );

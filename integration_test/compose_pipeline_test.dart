@@ -12,6 +12,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/models/production/media.dart';
+import 'package:reveric/shared/services/compose/audio_mixer.dart';
+import 'package:reveric/shared/services/compose/canvas_renderer.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/render_orchestrator.dart';
 import 'package:reveric/shared/services/compose/video_encoder.dart';
@@ -60,6 +62,60 @@ void main() {
           expect(rendered, [1, 4, 8, 16, 20, 24]);
           expect(result.hasAudio, isTrue);
           expect(result.durationSec, closeTo(1, 0.05));
+          final mixer = ComposeAudioMixer(
+            runner: runner,
+            sources: {'song': result.file},
+            tempDir: dir,
+          );
+          const plan = ComposeAudioPlan(
+            events: [
+              {
+                'kind': 'clip',
+                'source': 'song',
+                'durationSec': 1,
+                'fadeOutSec': .4,
+              },
+            ],
+          );
+          Future<Uint8List> mix(double start, double end) async {
+            final file = await mixer.render(
+              plan,
+              durationSec: 1,
+              startSec: start,
+              endSec: end,
+              cancellation: MediaCancellation(),
+            );
+            return file!.readAsBytes();
+          }
+
+          final whole = await mix(0, 1);
+          final excerpt = await mix(.4, .8);
+          expect(excerpt, whole.sublist(19200 * 8, 38400 * 8));
+          expect(excerpt.any((x) => x != 0), isTrue);
+          final canvas = ComposeCanvasRenderer();
+          final check =
+              await ComposeRenderOrchestrator(
+                runner: runner,
+                renderer: canvas,
+              ).inspect(
+                r"""
+            compose({config:{width:320,height:240,fps:24,durationFrames:24,
+              sources:{song:{path:'preview.mp4'}}}, renderFrame(c,f){
+                c.staticLayer('base',()=>c.clear('#336699'));
+                const beat=c.beat('song');
+                std.transition(c,{type:'whipPan',progress:f/23,
+                  from:x=>x.fillRect([0,0,40,40],'#fff'),
+                  to:x=>x.fillRect([80,80,40,40],'#0f0')});
+                std.animatedText(c,'节拍',{x:30,y:80,stagger:0,
+                  fontSize:32+beat.pulse*8});
+              }});
+          """,
+                resolveSources: (_) async => {'song': result.file},
+                frames: [0, 12, 23],
+              );
+          expect(check['transition_frames'], [0, 12, 23]);
+          expect(check['black_frames'], 0);
+          expect(canvas.staticLayerHits, 2);
           final pixels = File('${dir.path}/pixels.rgb');
           final samples = File('${dir.path}/audio.f32');
           await runner.execute(

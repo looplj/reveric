@@ -27,7 +27,10 @@ class ComposeAudioMixer {
   final Map<String, File> sources;
   final Directory tempDir;
 
-  final Map<String, Float32List> _decodedSources = {};
+  final _decodedSources = <String, File>{};
+  final _ranges = <String, ({int start, int? end})>{};
+  final _alignments = Map<Map<String, dynamic>, List<int>>.identity();
+  int _origin = 0;
   int _seq = 0;
 
   /// 根据 AudioPlan 渲染 48kHz 立体声 float32le 文件，返回生成的临时文件。
@@ -37,6 +40,7 @@ class ComposeAudioMixer {
     required MediaCancellation cancellation,
     double startSec = 0,
     double? endSec,
+    void Function(Float32List)? onSamples,
   }) async {
     if (plan.isEmpty) {
       return null;
@@ -45,7 +49,7 @@ class ComposeAudioMixer {
       1,
       (durationSec * composeAudioSampleRate).round(),
     );
-    // 以全片时间合成跨起点的音效和 WSOLA，最后按帧边界截取，保留淡入淡出和交叉剪切。
+    // 输出窗口与原时间线共用样本边界，跨起点音效仍按原事件时间合成。
     final first = (startSec * composeAudioSampleRate).round();
     final end = ((endSec ?? durationSec) * composeAudioSampleRate).round();
     if (first < 0 || first >= end || end > totalSamples) {
@@ -55,87 +59,186 @@ class ComposeAudioMixer {
     final skipSamples = cut != null
         ? (_num(cut['skipSec'], 0) * composeAudioSampleRate).round()
         : 0;
-    // 有交叉剪切时不能截短原始渐变区间，否则切点附近的混音权重会变化。
-    final bufferSamples = skipSamples > 0 ? totalSamples + skipSamples : end;
+    final skip = math.max(0, skipSamples);
+    _planSources(plan, first, end + skip);
+    final outFile = File(p.join(tempDir.path, 'compose_mix_${_seq++}.f32'));
+    final output = await outFile.open(mode: FileMode.write);
+    const block = 5 * composeAudioSampleRate;
+    try {
+      for (var offset = first; offset < end; offset += block) {
+        final length = math.min(end - offset, block);
+        final before = await _mixWindow(plan, offset, length, cancellation);
+        final after = skip > 0
+            ? await _mixWindow(plan, offset + skip, length, cancellation)
+            : null;
+        if (after != null && cut != null) {
+          int sample(String field, int fallback) => cut[field] is num
+              ? (_num(cut[field], 0) * composeAudioSampleRate).round()
+              : fallback;
+          final a = sample('fxStartSec', 0), b = sample('fxEndSec', 0);
+          _crossfade(before.fx, after.fx, offset, totalSamples, a, b);
+          _crossfade(
+            before.music,
+            after.music,
+            offset,
+            totalSamples,
+            sample('musicStartSec', a),
+            sample('musicEndSec', b),
+          );
+        }
+        final pcm = Float32List(length * 2);
+        for (var i = 0; i < pcm.length; i++) {
+          final raw = before.fx[i] + before.music[i];
+          pcm[i] = _tanh(raw * plan.limiterDrive) * plan.limiterCeiling;
+        }
+        onSamples?.call(pcm);
+        await output.writeFrom(pcm.buffer.asUint8List());
+      }
+      return outFile;
+    } finally {
+      try {
+        await output.close();
+      } finally {
+        final files = _decodedSources.values.toList();
+        _decodedSources.clear();
+        _ranges.clear();
+        _alignments.clear();
+        for (final file in files) {
+          if (await file.exists()) {
+            await file.delete();
+          }
+        }
+      }
+    }
+  }
 
-    final fxBus = Float64List(bufferSamples * 2);
-    final musicBus = Float64List(bufferSamples * 2);
+  bool _normal(Map<String, dynamic> event) =>
+      event['timeMap'] == null && (_num(event['speed'], 1) - 1).abs() < 1e-4;
 
+  // 一次合成每个源只解码一次。区间按原片段时钟取并集，淡出多读尾长以识别提前结束的音轨。
+  void _planSources(ComposeAudioPlan plan, int first, int end) {
+    _ranges.clear();
+    for (final event in plan.events) {
+      if (event['kind'] != 'clip' || event['source'] is! String) {
+        continue;
+      }
+      final key = event['source'] as String;
+      final at = (_num(event['atSec'], 0) * composeAudioSampleRate).round();
+      final from = math.max(0, first - at);
+      final map = event['timeMap'] as Map<String, dynamic>?;
+      final points = _parsePairs(map?['points']);
+      final declared = event['durationSec'] is num || points.isNotEmpty
+          ? math.max(
+              1,
+              (_num(event['durationSec'], points.isEmpty ? 0 : points.last.$1) *
+                      composeAudioSampleRate)
+                  .round(),
+            )
+          : null;
+      if (at >= end || (declared != null && from >= declared)) {
+        continue;
+      }
+      final sourceStart = math.max(
+        0,
+        (_num(event['sourceStartSec'], 0) * composeAudioSampleRate).round(),
+      );
+      final fade = math.max(
+        0,
+        (_num(event['fadeOutSec'], 0) * composeAudioSampleRate).round(),
+      );
+      final limit = end - at + fade;
+      final count = declared == null ? limit : math.min(declared, limit);
+      final normal = _normal(event);
+      final start = normal ? sourceStart + from : 0;
+      int? stop;
+      if (points.isNotEmpty) {
+        // 保留相关性搜索半径、完整 Hann 窗和边界的采样舍入余量。
+        final last = points.map((p) => p.$2).reduce(math.max);
+        stop = (last * composeAudioSampleRate).ceil() + 4096;
+      } else if (_num(event['hanningBoost'], 0) <= 0 || declared != null) {
+        final used = _num(event['hanningBoost'], 0) > 0 ? declared! : count;
+        final speed = _num(event['speed'], 1).clamp(.1, 8.0);
+        stop = sourceStart + (normal ? used : (used * speed).ceil() + 4096);
+      }
+      final old = _ranges[key];
+      _ranges[key] = old == null
+          ? (start: start, end: stop)
+          : (
+              start: math.min(start, old.start),
+              end: stop == null || old.end == null
+                  ? null
+                  : math.max(stop, old.end!),
+            );
+    }
+  }
+
+  Future<({Float64List fx, Float64List music})> _mixWindow(
+    ComposeAudioPlan plan,
+    int offset,
+    int length,
+    MediaCancellation cancellation,
+  ) async {
+    _origin = offset;
+    final fx = Float64List(length * 2), music = Float64List(length * 2);
     for (final event in plan.events) {
       if (cancellation.cancelled) {
         throw const MediaException(MediaFailure.cancelled);
       }
-      if ((_num(event['atSec'], 0) * composeAudioSampleRate).round() >=
-          bufferSamples) {
+      final start = (_num(event['atSec'], 0) * composeAudioSampleRate).round();
+      if (start >= offset + length) {
         continue;
       }
       final kind = event['kind'] as String;
-      final bus = event['bus'] == 'music' ? musicBus : fxBus;
+      final tail = switch (kind) {
+        'tap' => 5000 + 1824,
+        'subImpact' =>
+          (_num(event['decaySec'], .46) * composeAudioSampleRate).ceil(),
+        'sweep' =>
+          (_num(event['durationSec'], .35).clamp(.02, 5.0) *
+                  composeAudioSampleRate)
+              .round(),
+        'sparkle' =>
+          (_num(event['durationSec'], .047).clamp(.005, 2.0) *
+                  composeAudioSampleRate)
+              .round(),
+        'pcm' => (event['samples'] as List?)?.length,
+        _ =>
+          event['durationSec'] is num
+              ? math.max(
+                  1,
+                  (_num(event['durationSec'], 0) * composeAudioSampleRate)
+                      .round(),
+                )
+              : null,
+      };
+      if (tail != null && start + tail <= offset) {
+        continue;
+      }
+      final bus = event['bus'] == 'music' ? music : fx;
       switch (kind) {
         case 'clip':
-          await _mixClip(event, bus, bufferSamples, cancellation);
+          await _mixClip(event, bus, length, cancellation);
         case 'tap':
-          _mixTap(event, bus, bufferSamples);
+          _mixTap(event, bus, length);
         case 'sweep':
-          _mixSweep(event, bus, bufferSamples);
+          _mixSweep(event, bus, length);
         case 'subImpact':
-          _mixSubImpact(event, bus, bufferSamples);
+          _mixSubImpact(event, bus, length);
         case 'sparkle':
-          _mixSparkle(event, bus, bufferSamples);
+          _mixSparkle(event, bus, length);
         case 'pcm':
-          _mixPcm(event, bus, bufferSamples);
+          _mixPcm(event, bus, length);
       }
     }
-
-    Float64List finalFx = fxBus;
-    Float64List finalMusic = musicBus;
-    if (cut != null && skipSamples > 0) {
-      final fxStart = (_num(cut['fxStartSec'], 0) * composeAudioSampleRate)
-          .round();
-      final fxEnd = (_num(cut['fxEndSec'], 0) * composeAudioSampleRate).round();
-      final mStart =
-          (_num(cut['musicStartSec'], fxStart / composeAudioSampleRate) *
-                  composeAudioSampleRate)
-              .round();
-      final mEnd =
-          (_num(cut['musicEndSec'], fxEnd / composeAudioSampleRate) *
-                  composeAudioSampleRate)
-              .round();
-      finalFx = _equalPowerCut(
-        fxBus,
-        bufferSamples,
-        skipSamples,
-        fxStart,
-        fxEnd,
-      );
-      finalMusic = _equalPowerCut(
-        musicBus,
-        bufferSamples,
-        skipSamples,
-        mStart,
-        mEnd,
-      );
-    }
-
-    final outSamples = end - first;
-    final outF32 = Float32List(outSamples * 2);
-    final drive = plan.limiterDrive;
-    final ceiling = plan.limiterCeiling;
-    for (var i = 0; i < outSamples * 2; i++) {
-      final sample = first * 2 + i;
-      final raw = finalFx[sample] + finalMusic[sample];
-      outF32[i] = (_tanh(raw * drive) * ceiling);
-    }
-
-    final outFile = File(p.join(tempDir.path, 'compose_mix_${_seq++}.f32'));
-    await outFile.writeAsBytes(outF32.buffer.asUint8List(), flush: true);
-    return outFile;
+    return (fx: fx, music: music);
   }
 
-  Future<Float32List> _decodeSourceAudio(
+  Future<File> _decodeSourceAudio(
     String sourceKey,
-    MediaCancellation cancellation,
-  ) async {
+    MediaCancellation cancellation, {
+    int start = 0,
+    int? end,
+  }) async {
     final cached = _decodedSources[sourceKey];
     if (cached != null) {
       return cached;
@@ -148,42 +251,51 @@ class ComposeAudioMixer {
       );
     }
     final rawFile = File(p.join(tempDir.path, 'src_audio_${_seq++}.f32'));
-    try {
-      await runner.execute(
-        [
-          '-y',
-          '-i',
-          file.path,
-          '-vn',
-          '-ac',
-          '2',
-          '-ar',
-          '$composeAudioSampleRate',
-          '-f',
-          'f32le',
-          rawFile.path,
+    _decodedSources[sourceKey] = rawFile;
+    await runner.execute(
+      [
+        '-y',
+        '-i',
+        file.path,
+        '-vn',
+        if (start > 0 || end != null) ...[
+          '-af',
+          'aresample=48000,atrim=start_sample=$start${end == null ? '' : ':end_sample=$end'}',
         ],
-        probe: false,
-        cancellation: cancellation,
-      );
-      final bytes = await rawFile.readAsBytes();
-      final aligned = bytes.length - (bytes.length % 8);
+        '-ac',
+        '2',
+        '-ar',
+        '$composeAudioSampleRate',
+        '-f',
+        'f32le',
+        rawFile.path,
+      ],
+      probe: false,
+      cancellation: cancellation,
+    );
+    return rawFile;
+  }
+
+  Future<Float32List> _readAudio(File file, int start, int frames) async {
+    final handle = await file.open();
+    try {
+      await handle.setPosition(start * 8);
+      final bytes = await handle.read(frames * 8);
+      if (bytes.length != frames * 8) {
+        throw const ComposeException(
+          'decode_failed',
+          'Incomplete stereo audio.',
+        );
+      }
       if (Endian.host == Endian.little && bytes.offsetInBytes % 4 == 0) {
-        final floats = Float32List.sublistView(bytes, 0, aligned);
-        _decodedSources[sourceKey] = floats;
-        return floats;
+        return Float32List.sublistView(bytes);
       }
-      final floats = Float32List(aligned ~/ 4);
-      final view = ByteData.sublistView(bytes, 0, aligned);
-      for (var i = 0; i < floats.length; i++) {
-        floats[i] = view.getFloat32(i * 4, Endian.little);
-      }
-      _decodedSources[sourceKey] = floats;
-      return floats;
+      final view = ByteData.sublistView(bytes);
+      return Float32List.fromList(
+        List.generate(frames * 2, (i) => view.getFloat32(i * 4, Endian.little)),
+      );
     } finally {
-      if (await rawFile.exists()) {
-        await rawFile.delete();
-      }
+      await handle.close();
     }
   }
 
@@ -197,11 +309,6 @@ class ComposeAudioMixer {
     if (sourceKey is! String || sourceKey.isEmpty) {
       return;
     }
-    final pcm = await _decodeSourceAudio(sourceKey, cancellation);
-    final srcSamples = pcm.length ~/ 2;
-    if (srcSamples <= 0) {
-      return;
-    }
 
     final atSec = _num(event['atSec'], 0);
     final gain = _num(event['gain'], 1);
@@ -212,10 +319,24 @@ class ComposeAudioMixer {
     final timeMap = event['timeMap'] as Map<String, dynamic>?;
 
     // 不生成预览终点后的采样，但淡出与包络仍按原片段完整长度计算。
-    final available = totalSamples - (atSec * composeAudioSampleRate).round();
-    if (available <= 0) {
+    final at = (atSec * composeAudioSampleRate).round();
+    final available = _origin + totalSamples - at;
+    final first = math.max(0, _origin - at);
+    final range = _ranges[sourceKey];
+    if (range == null || available <= 0) {
       return;
     }
+    final file = await _decodeSourceAudio(
+      sourceKey,
+      cancellation,
+      start: range.start,
+      end: range.end,
+    );
+    final samples = await file.length() ~/ 8;
+    if (samples == 0) {
+      return;
+    }
+    final srcSamples = range.start + samples;
     int clipSamples;
     Float64List rendered;
     if (timeMap != null) {
@@ -224,8 +345,14 @@ class ComposeAudioMixer {
       final durSec = _num(event['durationSec'], points.last.$1);
       clipSamples = math.max(1, (durSec * composeAudioSampleRate).round());
       final outCount = math.min(clipSamples, available);
-      rendered = _wsolaTimeMap(
-        pcm,
+      if (outCount <= first) {
+        return;
+      }
+      rendered = await _wsolaTimeMap(
+        file,
+        event,
+        first,
+        cancellation,
         srcSamples,
         points,
         outCount,
@@ -247,17 +374,30 @@ class ComposeAudioMixer {
       final outCount = math.min(clipSamples, available);
       if ((speed - 1.0).abs() < 1e-4) {
         clipSamples = math.min(clipSamples, maxSrcAvail);
-        final copyCount = math.min(outCount, maxSrcAvail);
-        rendered = Float64List(copyCount * 2);
-        for (var i = 0; i < copyCount * 2; i++) {
-          rendered[i] = pcm[startIdx * 2 + i];
+        final copyCount = math.min(outCount, maxSrcAvail) - first;
+        if (copyCount <= 0) {
+          return;
         }
+        final slice = await _readAudio(
+          file,
+          startIdx + first - range.start,
+          copyCount,
+        );
+        rendered = Float64List.fromList(slice);
       } else {
         final srcEndSec = srcStartSec + durSec * speed;
-        rendered = _wsolaTimeMap(pcm, srcSamples, [
-          (0.0, srcStartSec),
-          (durSec, srcEndSec),
-        ], outCount);
+        if (outCount <= first) {
+          return;
+        }
+        rendered = await _wsolaTimeMap(
+          file,
+          event,
+          first,
+          cancellation,
+          srcSamples,
+          [(0.0, srcStartSec), (durSec, srcEndSec)],
+          outCount,
+        );
       }
     }
 
@@ -265,7 +405,9 @@ class ComposeAudioMixer {
     final fadeOutSamples = (fadeOutSec * composeAudioSampleRate).round();
     final hanningBoost = _num(event['hanningBoost'], 0);
 
-    for (var i = 0; i < rendered.length ~/ 2; i++) {
+    final offset = first;
+    for (var j = 0; j < rendered.length ~/ 2; j++) {
+      final i = j + offset;
       var env = 1.0;
       if (envelope.isNotEmpty) {
         env *= _interpPairs(i / composeAudioSampleRate, envelope);
@@ -280,21 +422,31 @@ class ComposeAudioMixer {
         final h = 0.5 * (1.0 - math.cos(2.0 * math.pi * i / (clipSamples - 1)));
         env *= math.min(1.0, h * hanningBoost);
       }
-      rendered[i * 2] *= env;
-      rendered[i * 2 + 1] *= env;
+      rendered[j * 2] *= env;
+      rendered[j * 2 + 1] *= env;
     }
 
-    _addStereo(bus, totalSamples, atSec, rendered, gain: gain, pan: pan);
+    _addStereo(
+      bus,
+      totalSamples,
+      (at + offset) / composeAudioSampleRate,
+      rendered,
+      gain: gain,
+      pan: pan,
+    );
   }
 
   /// 轻量纯 Dart WSOLA（75% 重叠 Hann 窗 + 相位互相关对齐），实现变速不变调时间映射。
-  Float64List _wsolaTimeMap(
-    Float32List src,
+  Future<Float64List> _wsolaTimeMap(
+    File file,
+    Map<String, dynamic> event,
+    int first,
+    MediaCancellation cancellation,
     int srcSamples,
     List<(double, double)> timeMap,
     int outSamples, {
     bool pchip = false,
-  }) {
+  }) async {
     final slopes = pchip && timeMap.length > 2 ? _pchipSlopes(timeMap) : null;
     const winLen = 2048;
     const hop = 512; // 75% overlap
@@ -306,11 +458,32 @@ class ComposeAudioMixer {
       hann[i] = 0.5 * (1.0 - math.cos(2.0 * math.pi * i / (winLen - 1)));
     }
 
-    final out = Float64List(outSamples * 2);
-    final weight = Float64List(outSamples);
-    var lastSrcStart = -1;
+    final out = Float64List((outSamples - first) * 2);
+    final weight = Float64List(outSamples - first);
+    // 每个 hop 只保存已选的源样本位置。预览从头恢复相位，但只为目标窗口叠加波形。
+    final positions = _alignments.putIfAbsent(event, () => []);
+    final startHop = math.min(
+      positions.length,
+      math.max(0, first - winLen + 1) ~/ hop,
+    );
+    var src = Float32List(0);
+    var base = 0;
+    bool covers(int begin, int end) =>
+        begin >= base && end <= base + src.length ~/ 2;
+    Future<void> load(int begin) async {
+      if (cancellation.cancelled) {
+        throw const MediaException(MediaFailure.cancelled);
+      }
+      base = math.max(0, begin - 4096);
+      src = await _readAudio(
+        file,
+        base,
+        math.min(srcSamples - base, composeAudioSampleRate * 2),
+      );
+    }
 
-    for (var outPos = 0; outPos < outSamples; outPos += hop) {
+    for (var index = startHop; index * hop < outSamples; index++) {
+      final outPos = index * hop;
       final targetSec = _interpPairs(
         outPos / composeAudioSampleRate,
         timeMap,
@@ -321,47 +494,61 @@ class ComposeAudioMixer {
           .clamp(0, math.max<int>(0, srcSamples - 1))
           .toInt();
       var bestSrc = targetSrc;
-      if (lastSrcStart >= 0) {
-        final naturalNext = lastSrcStart + hop;
-        if (naturalNext + corrLen < srcSamples) {
-          var bestScore = double.negativeInfinity;
-          final lo = math.max<int>(0, targetSrc - searchRadius);
-          final hi = math.min<int>(
-            srcSamples - winLen,
-            targetSrc + searchRadius,
-          );
-          for (var cand = lo; cand <= hi; cand += 4) {
-            var score = 0.0;
-            for (var k = 0; k < corrLen; k += 4) {
-              final a =
-                  src[(naturalNext + k) * 2] + src[(naturalNext + k) * 2 + 1];
-              final b = src[(cand + k) * 2] + src[(cand + k) * 2 + 1];
-              score += a * b;
+      if (index < positions.length) {
+        bestSrc = positions[index];
+      } else {
+        if (index > 0) {
+          final naturalNext = positions.last + hop;
+          final lo = math.max(0, targetSrc - searchRadius);
+          final hi = math.min(srcSamples - winLen, targetSrc + searchRadius);
+          if (naturalNext + corrLen < srcSamples && lo <= hi) {
+            if (!covers(naturalNext, naturalNext + corrLen)) {
+              await load(naturalNext);
             }
-            if (score > bestScore) {
-              bestScore = score;
-              bestSrc = cand;
+            final reference = src;
+            final refOffset = naturalNext - base;
+            if (!covers(lo, hi + winLen)) {
+              await load(lo);
+            }
+            var bestScore = double.negativeInfinity;
+            for (var cand = lo; cand <= hi; cand += 4) {
+              var score = 0.0;
+              for (var k = 0; k < corrLen; k += 4) {
+                final a = (refOffset + k) * 2;
+                final b = (cand - base + k) * 2;
+                score +=
+                    (reference[a] + reference[a + 1]) * (src[b] + src[b + 1]);
+              }
+              if (score > bestScore) {
+                bestScore = score;
+                bestSrc = cand;
+              }
             }
           }
         }
+        positions.add(bestSrc);
       }
-      lastSrcStart = bestSrc;
-
+      if (outPos + winLen <= first) {
+        continue;
+      }
       final limit = math.min(
         winLen,
         math.min(outSamples - outPos, srcSamples - bestSrc),
       );
-      for (var i = 0; i < limit; i++) {
+      if (!covers(bestSrc, bestSrc + limit)) {
+        await load(bestSrc);
+      }
+      for (var i = math.max(0, first - outPos); i < limit; i++) {
         final w = hann[i];
-        final sIdx = (bestSrc + i) * 2;
-        final oIdx = (outPos + i) * 2;
+        final sIdx = (bestSrc - base + i) * 2;
+        final oIdx = (outPos - first + i) * 2;
         out[oIdx] += src[sIdx] * w;
         out[oIdx + 1] += src[sIdx + 1] * w;
-        weight[outPos + i] += w;
+        weight[outPos - first + i] += w;
       }
     }
 
-    for (var i = 0; i < outSamples; i++) {
+    for (var i = 0; i < weight.length; i++) {
       final w = weight[i];
       if (w > 1e-4) {
         out[i * 2] /= w;
@@ -440,15 +627,30 @@ class ComposeAudioMixer {
     final seconds = _num(event['decaySec'], 0.46);
     final decay = math.log(100) / seconds;
     final pan = _num(event['pan'], 0).clamp(-1.0, 1.0);
-    final n = math.min(totalSamples, (seconds * composeAudioSampleRate).ceil());
-    final mono = Float64List(n);
-    for (var i = 0; i < n; i++) {
+    final start = (atSec * composeAudioSampleRate).round() - _origin;
+    final first = math.max(0, -start);
+    final end = math.min(
+      totalSamples - start,
+      (seconds * composeAudioSampleRate).ceil(),
+    );
+    if (end <= first) {
+      return;
+    }
+    final mono = Float64List(end - first);
+    for (var i = first; i < end; i++) {
       final u = i / composeAudioSampleRate;
-      mono[i] =
+      mono[i - first] =
           math.sin(2 * math.pi * (freq * u + drop * (1 - math.exp(-43 * u)))) *
           math.exp(-u * decay);
     }
-    _addMono(bus, totalSamples, atSec, mono, gain: gain, pan: pan);
+    _addMono(
+      bus,
+      totalSamples,
+      atSec + first / composeAudioSampleRate,
+      mono,
+      gain: gain,
+      pan: pan,
+    );
   }
 
   void _mixSparkle(
@@ -481,18 +683,21 @@ class ComposeAudioMixer {
     final gain = _num(event['gain'], 1.0);
     final pan = _num(event['pan'], 0.0).clamp(-1.0, 1.0);
     final channels = _num(event['channels'], 1).round();
-    if (channels == 2) {
-      final buf = Float64List(raw.length);
-      for (var i = 0; i < raw.length; i++) {
-        buf[i] = _num(raw[i], 0);
-      }
-      _addStereo(bus, totalSamples, atSec, buf, gain: gain, pan: pan);
+    // JS 浮点缓冲区已校验，可直接混入当前窗口，避免每个窗口复制整段 PCM。
+    final List<double> samples;
+    if (raw is List<double>) {
+      samples = raw;
     } else {
-      final buf = Float64List(raw.length);
+      final converted = Float64List(raw.length);
       for (var i = 0; i < raw.length; i++) {
-        buf[i] = _num(raw[i], 0);
+        converted[i] = _num(raw[i], 0);
       }
-      _addMono(bus, totalSamples, atSec, buf, gain: gain, pan: pan);
+      samples = converted;
+    }
+    if (channels == 2) {
+      _addStereo(bus, totalSamples, atSec, samples, gain: gain, pan: pan);
+    } else {
+      _addMono(bus, totalSamples, atSec, samples, gain: gain, pan: pan);
     }
   }
 
@@ -500,11 +705,11 @@ class ComposeAudioMixer {
     Float64List bus,
     int totalSamples,
     double atSec,
-    Float64List mono, {
+    List<double> mono, {
     required double gain,
     required double pan,
   }) {
-    final start = (atSec * composeAudioSampleRate).round();
+    final start = (atSec * composeAudioSampleRate).round() - _origin;
     final leftG = gain * (1.0 - math.max(0.0, pan));
     final rightG = gain * (1.0 + math.min(0.0, pan));
     final i0 = math.max(0, -start);
@@ -521,11 +726,11 @@ class ComposeAudioMixer {
     Float64List bus,
     int totalSamples,
     double atSec,
-    Float64List stereo, {
+    List<double> stereo, {
     required double gain,
     required double pan,
   }) {
-    final start = (atSec * composeAudioSampleRate).round();
+    final start = (atSec * composeAudioSampleRate).round() - _origin;
     final leftG = gain * (1.0 - math.max(0.0, pan));
     final rightG = gain * (1.0 + math.min(0.0, pan));
     final frames = stereo.length ~/ 2;
@@ -539,41 +744,31 @@ class ComposeAudioMixer {
     }
   }
 
-  /// 等功率余弦无缝剪切，从信号中切除 [skip] 个样本并在 [start, stop) 处做平滑交叉淡化。
-  Float64List _equalPowerCut(
-    Float64List sig,
-    int frames,
-    int skip,
+  // 窗口只裁剪参与混音的样本。渐变权重始终按全片绝对时间计算。
+  void _crossfade(
+    Float64List before,
+    Float64List after,
+    int origin,
+    int total,
     int start,
     int stop,
   ) {
-    if (skip <= 0 || skip >= frames) {
-      return sig;
+    final a = start.clamp(0, total), b = stop.clamp(a, total);
+    for (var j = 0; j < before.length; j += 2) {
+      final i = origin + j ~/ 2;
+      if (i < a) {
+        continue;
+      }
+      if (i >= b) {
+        before[j] = after[j];
+        before[j + 1] = after[j + 1];
+        continue;
+      }
+      final angle = .5 * math.pi * (b - a <= 1 ? 1.0 : (i - a) / (b - a - 1));
+      final c = math.cos(angle), s = math.sin(angle);
+      before[j] = before[j] * c + after[j] * s;
+      before[j + 1] = before[j + 1] * c + after[j + 1] * s;
     }
-    final outFrames = frames - skip;
-    final out = Float64List(outFrames * 2);
-    final safeStart = start.clamp(0, outFrames);
-    final safeStop = stop.clamp(safeStart, outFrames);
-    for (var i = 0; i < safeStart; i++) {
-      out[i * 2] = sig[i * 2];
-      out[i * 2 + 1] = sig[i * 2 + 1];
-    }
-    final fadeLen = safeStop - safeStart;
-    for (var i = 0; i < fadeLen; i++) {
-      final angle = 0.5 * math.pi * (fadeLen <= 1 ? 1.0 : i / (fadeLen - 1));
-      final c = math.cos(angle);
-      final s = math.sin(angle);
-      final aIdx = (safeStart + i) * 2;
-      final bIdx = (safeStart + skip + i) * 2;
-      out[aIdx] = sig[aIdx] * c + sig[bIdx] * s;
-      out[aIdx + 1] = sig[aIdx + 1] * c + sig[bIdx + 1] * s;
-    }
-    for (var i = safeStop; i < outFrames; i++) {
-      final srcIdx = (i + skip) * 2;
-      out[i * 2] = sig[srcIdx];
-      out[i * 2 + 1] = sig[srcIdx + 1];
-    }
-    return out;
   }
 
   /// 双二阶串联带通滤波器（1 阶高通 + 1 阶低通级联 biquad）生成归一化带通噪声。

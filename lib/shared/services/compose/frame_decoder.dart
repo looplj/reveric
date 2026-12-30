@@ -107,7 +107,7 @@ class ComposeFrameDecoder {
   int _batchSeq = 0;
 
   String _cacheKey(String sourceKey, double timeSec) =>
-      '$sourceKey@${(math.max(0.0, timeSec) * 1000000).round()}';
+      '$sourceKey@${math.max(0.0, timeSec)}';
 
   ui.Image? getCached(String sourceKey, double timeSec) {
     final key = _cacheKey(
@@ -186,6 +186,12 @@ class ComposeFrameDecoder {
         '-of',
         'json',
         '-show_format',
+        '-select_streams',
+        'V:0',
+        '-read_intervals',
+        '%+#1',
+        '-show_entries',
+        'stream:stream_tags:stream_side_data:frame_side_data=rotation',
         '-show_streams',
         file.path,
       ],
@@ -205,6 +211,7 @@ class ComposeFrameDecoder {
     var codecName = info.videoCodec ?? '';
     var pixFmt = '';
     int? streamFrames;
+    var swapAxes = false;
     final streams = json['streams'];
     if (streams is List) {
       for (final s in streams) {
@@ -221,6 +228,21 @@ class ComposeFrameDecoder {
           }
           // 流式按帧号推进，只有时基、视频轨长度、起点均吻合时才使用。
           // VFR、轨道偏移、旋转和缺少帧数的素材保留原时间戳采样路径。
+          final frames = json['frames'] as List?;
+          final sideData = [
+            ...?s['side_data_list'] as List?,
+            if (frames != null && frames.isNotEmpty)
+              ...?frames.first['side_data_list'] as List?,
+          ];
+          final angle =
+              sideData
+                  .whereType<Map>()
+                  .map((item) => item['rotation'])
+                  .whereType<num>()
+                  .firstOrNull ??
+              num.tryParse('${s['tags']?['rotate']}') ??
+              0;
+          swapAxes = angle.round().abs() % 180 == 90;
           final count = info.frameCount;
           final duration = double.tryParse('${s['duration']}');
           if (count != null &&
@@ -233,6 +255,7 @@ class ComposeFrameDecoder {
               (duration * avgFps - count).abs() < 0.01 &&
               double.tryParse('${s['start_time']}') == 0 &&
               double.tryParse('${json['format']?['start_time']}') == 0 &&
+              angle == 0 &&
               s['side_data_list'] == null &&
               s['tags']?['rotate'] == null) {
             streamFrames = count;
@@ -245,8 +268,8 @@ class ComposeFrameDecoder {
     final durationSec = info.duration.inMicroseconds / 1000000.0;
     final meta = _SourceMeta(
       file: file,
-      width: info.width!,
-      height: info.height!,
+      width: swapAxes ? info.height! : info.width!,
+      height: swapAxes ? info.width! : info.height!,
       isImage: false,
       fps: avgFps > 0 ? avgFps : 24,
       isCfr: isCfr,
@@ -302,6 +325,8 @@ class ComposeFrameDecoder {
         await _executeDecode([
           '-i',
           source.path,
+          '-map',
+          '0:V:0',
           '-an',
           '-vf',
           'format=yuv420p',
@@ -326,6 +351,8 @@ class ComposeFrameDecoder {
     await _executeDecode([
       '-i',
       source.path,
+      '-map',
+      '0:V:0',
       '-an',
       '-vf',
       'format=yuv420p',
@@ -572,6 +599,17 @@ class ComposeFrameDecoder {
     await stream?.close();
   }
 
+  // 半帧边界取较早一帧，避免倍频时相邻源帧交替长短。只在传给 FFmpeg 时舍入秒数。
+  int _frameAt(double t, _SourceMeta meta) {
+    final frame = (_clampTime(t, meta.durationSec) * meta.fps - 0.5 - 1e-9)
+        .ceil();
+    final count = meta.streamFrames ?? (meta.durationSec * meta.fps).round();
+    return count > 0 ? frame.clamp(0, count - 1) : math.max(0, frame);
+  }
+
+  String _seek(int frame, double fps) =>
+      (math.max(0.0, frame - 0.25) / fps).toStringAsFixed(6);
+
   Future<bool> _tryContinuous(
     String key,
     _SourceMeta meta,
@@ -588,7 +626,7 @@ class ComposeFrameDecoder {
     }
     final targets = <int, List<double>>{};
     for (final t in times) {
-      final frame = (t * meta.fps).round().clamp(0, count - 1);
+      final frame = _frameAt(t, meta);
       targets.putIfAbsent(frame, () => []).add(t);
     }
     final first = targets.keys.first;
@@ -610,10 +648,7 @@ class ComposeFrameDecoder {
         // 向前留四分之一帧，避免微秒舍入把精确边界后的首帧跳过。
         _stream = await ContinuousDecoder.open([
           if (meta.codecName == 'hevc') ..._hwAccelArgs(),
-          if (first > 0) ...[
-            '-ss',
-            ((first - 0.25) / meta.fps).toStringAsFixed(6),
-          ],
+          if (first > 0) ...['-ss', _seek(first, meta.fps)],
           '-i',
           meta.file.path,
           '-map',
@@ -648,7 +683,7 @@ class ComposeFrameDecoder {
         }
         for (final (i, t) in entry.value.indexed) {
           final cacheKey = _cacheKey(key, t);
-          // 直接调用 preload 时，同一微秒键可重复出现，不能替换并释放待克隆的句柄。
+          // 直接调用 preload 时，同一时间键可重复出现，不能替换并释放待克隆的句柄。
           if (i == 0 || !_cache.containsKey(cacheKey)) {
             _putCached(cacheKey, i == 0 ? image : image.clone());
           }
@@ -680,14 +715,19 @@ class ComposeFrameDecoder {
     required bool applyFpsFilter,
     required MediaCancellation cancellation,
   }) async {
-    final startFrame = math.max(
-      0,
-      (_clampTime(requested.first, meta.durationSec) * batchFps).floor(),
-    );
-    final endFrame = math.max(
-      startFrame,
-      (_clampTime(requested.last, meta.durationSec) * batchFps).round() + 1,
-    );
+    final startFrame = meta.isCfr
+        ? _frameAt(requested.first, meta)
+        : math.max(
+            0,
+            (_clampTime(requested.first, meta.durationSec) * batchFps).floor(),
+          );
+    final endFrame = meta.isCfr
+        ? _frameAt(requested.last, meta)
+        : math.max(
+            startFrame,
+            (_clampTime(requested.last, meta.durationSec) * batchFps).round() +
+                1,
+          );
     final count = endFrame - startFrame + 1;
     final startSec = startFrame / batchFps;
     final batchFile = File(
@@ -700,9 +740,13 @@ class ComposeFrameDecoder {
       await _executeDecode(
         [
           '-ss',
-          startSec.toStringAsFixed(6),
+          meta.isCfr
+              ? _seek(startFrame, batchFps)
+              : startSec.toStringAsFixed(6),
           '-i',
           (_proxies[sourceKey] ?? meta.file).path,
+          '-map',
+          '0:V:0',
           '-an',
           '-frames:v',
           '$count',
@@ -730,10 +774,10 @@ class ComposeFrameDecoder {
         final byFrameIndex = <int, List<double>>{};
         for (final rawT in requested) {
           final clamped = _clampTime(rawT, meta.durationSec);
-          final idx = ((clamped * batchFps).round() - startFrame).clamp(
-            0,
-            availableFrames - 1,
-          );
+          final index = meta.isCfr
+              ? _frameAt(rawT, meta)
+              : (clamped * batchFps).round();
+          final idx = (index - startFrame).clamp(0, availableFrames - 1);
           byFrameIndex.putIfAbsent(idx, () => <double>[]).add(rawT);
         }
         for (final entry in byFrameIndex.entries) {
@@ -777,9 +821,13 @@ class ComposeFrameDecoder {
       await _executeDecode(
         [
           '-ss',
-          timeSec.toStringAsFixed(6),
+          meta.isCfr
+              ? _seek(_frameAt(timeSec, meta), meta.fps)
+              : timeSec.toStringAsFixed(6),
           '-i',
           (_proxies[sourceKey] ?? meta.file).path,
+          '-map',
+          '0:V:0',
           '-an',
           '-frames:v',
           '1',

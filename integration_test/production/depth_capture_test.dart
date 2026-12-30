@@ -4,7 +4,6 @@
 //   lib/shared/services/depth/orchestrator.dart
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,44 +23,9 @@ import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 
+import '../../test/helpers/rotated_video.dart';
+
 const modelSource = String.fromEnvironment('DEPTH_TEST_MODEL');
-
-// Build an actual display-matrix fixture independently of FFmpegKit's remux
-// options (its packaged command wrapper does not preserve -display_rotation).
-Future<void> rotateFixture(String source, String destination) async {
-  final bytes = await File(source).readAsBytes();
-  final data = ByteData.sublistView(bytes);
-  var changed = false;
-  void visit(int start, int end) {
-    for (var offset = start; offset + 8 <= end;) {
-      final size = data.getUint32(offset);
-      if (size < 8 || offset + size > end) {
-        throw StateError('Invalid fixture box');
-      }
-      final type = ascii.decode(bytes.sublist(offset + 4, offset + 8));
-      if (type == 'moov' || type == 'trak') {
-        visit(offset + 8, offset + size);
-      }
-      if (type == 'tkhd') {
-        final matrix = offset + (data.getUint8(offset + 8) == 1 ? 60 : 48);
-        if (data.getUint32(matrix + 36) != 0) {
-          final values = [0, 65536, 0, -65536, 0, 0, 0, 0, 1073741824];
-          for (var i = 0; i < values.length; i++) {
-            data.setInt32(matrix + i * 4, values[i]);
-          }
-          changed = true;
-        }
-      }
-      offset += size;
-    }
-  }
-
-  visit(0, bytes.length);
-  if (!changed) {
-    throw StateError('Video track missing from fixture');
-  }
-  await File(destination).writeAsBytes(bytes);
-}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

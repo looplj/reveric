@@ -15,10 +15,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_gpu/gpu.dart' as gpu;
+import 'package:vector_math/vector_math_64.dart' show Matrix4;
 
 import '../../logger/app_logger.dart';
 import 'draw_list.dart';
 import 'frame_decoder.dart';
+import 'inspection.dart';
 import 'svg_path_parser.dart';
 import 'text_layout.dart';
 
@@ -41,7 +43,34 @@ class ComposeCanvasRenderer {
   int get gpuParticleLayers => _gpu?.particleLayers ?? 0;
   int get gpuEffectPasses => _gpu?.effectPasses ?? 0;
 
-  void releaseTextures() => _gpu?.releaseTextures();
+  final _layers = <String, ui.Image>{};
+  int _layerBytes = 0;
+  int staticLayerHits = 0;
+
+  void releaseTextures() {
+    for (final image in _layers.values) {
+      image.dispose();
+    }
+    _layers.clear();
+    _layerBytes = 0;
+    _gpu?.releaseTextures();
+  }
+
+  void _retainLayer(String key, ui.Image image) {
+    final budget =
+        (Platform.isAndroid || Platform.isIOS ? 48 : 128) * 1024 * 1024;
+    final bytes = image.width * image.height * 4;
+    if (bytes > budget) {
+      return;
+    }
+    while (_layerBytes + bytes > budget || _layers.length >= 32) {
+      final old = _layers.remove(_layers.keys.first)!;
+      _layerBytes -= old.width * old.height * 4;
+      old.dispose();
+    }
+    _layerBytes += bytes;
+    _layers[key] = image.clone();
+  }
 
   ui.FragmentProgram? _proceduralBg;
   ui.FragmentProgram? _beamGlint;
@@ -53,6 +82,7 @@ class ComposeCanvasRenderer {
   ui.FragmentProgram? _lumaKey;
   ui.FragmentProgram? _chromaKey;
   ui.FragmentProgram? _chromaticGlitch;
+  ui.FragmentProgram? _sceneTransition;
   bool _shadersLoaded = false;
 
   Future<void> _ensureShaders() async {
@@ -70,6 +100,7 @@ class ComposeCanvasRenderer {
       ui.FragmentProgram.fromAsset('shaders/compose/luma_key.frag'),
       ui.FragmentProgram.fromAsset('shaders/compose/chroma_key.frag'),
       ui.FragmentProgram.fromAsset('shaders/compose/chromatic_glitch.frag'),
+      ui.FragmentProgram.fromAsset('shaders/compose/transition.frag'),
     ]);
     _proceduralBg = programs[0];
     _beamGlint = programs[1];
@@ -81,6 +112,7 @@ class ComposeCanvasRenderer {
     _lumaKey = programs[7];
     _chromaKey = programs[8];
     _chromaticGlitch = programs[9];
+    _sceneTransition = programs[10];
     if (enableGpu) {
       _gpu = await _GpuRenderer.load(wrapsImages: wrapGpuImages);
     }
@@ -95,6 +127,7 @@ class ComposeCanvasRenderer {
     required ComposeFrameDecoder decoder,
     double scale = 1.0,
     bool asPng = false,
+    ComposeInspection? inspection,
   }) async {
     await _ensureShaders();
     final outW = math.max(2, ((width * scale) / 2).round() * 2);
@@ -105,6 +138,7 @@ class ComposeCanvasRenderer {
       height: height,
       decoder: decoder,
       asPng: asPng,
+      inspection: inspection,
       outW: outW,
       outH: outH,
       gpuRenderer: gpuRenderer,
@@ -136,6 +170,7 @@ class ComposeCanvasRenderer {
     required int height,
     required ComposeFrameDecoder decoder,
     required bool asPng,
+    required ComposeInspection? inspection,
     required int outW,
     required int outH,
     required _GpuRenderer? gpuRenderer,
@@ -202,6 +237,32 @@ class ComposeCanvasRenderer {
               opIndex = layer.end - 1;
               continue;
             }
+          }
+        }
+        if (inspection != null) {
+          final rect = _readRect(op['dstRect'] ?? op['rect']);
+          if (rect != null &&
+              (kind.startsWith('draw') || kind == 'saveLayer')) {
+            double? aspect;
+            if (kind == 'drawVideo' || kind == 'drawImage') {
+              final image = decoder.getCached(
+                op['source'] as String,
+                _num(op['timeSec'], 0),
+              );
+              final crop = _readRect(op['srcRect']);
+              aspect =
+                  crop?.size.aspectRatio ??
+                  (image == null ? null : image.width / image.height);
+            }
+            inspection.bounds(
+              opIndex,
+              canvas,
+              rect,
+              outW,
+              outH,
+              parent: target.parentTransform,
+              sourceAspect: aspect,
+            );
           }
         }
         switch (kind) {
@@ -288,7 +349,26 @@ class ComposeCanvasRenderer {
             final blendMode = _parseBlendMode(op['blendMode']);
             final blur = _num(op['blur'], 0);
             final colorMatrix = _parseColorMatrix(op['colorMatrix']);
-            if (effects.isNotEmpty) {
+            final textureKey = op['textureKey'];
+            final cacheKey = textureKey is String
+                ? '${width}x$height/$outW/$outH/$textureKey'
+                : null;
+            if (cacheKey != null) {
+              final cached = _layers.remove(cacheKey);
+              if (cached != null) {
+                _layers[cacheKey] = cached;
+                staticLayerHits++;
+                canvas.drawImageRect(
+                  cached,
+                  ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
+                  logicalBounds,
+                  ui.Paint()..filterQuality = ui.FilterQuality.high,
+                );
+                opIndex += (op['groupLength'] as int) - 1;
+                continue;
+              }
+            }
+            if (effects.isNotEmpty || cacheKey != null) {
               final subRec = ui.PictureRecorder();
               final subCanvas = ui.Canvas(
                 subRec,
@@ -307,6 +387,14 @@ class ComposeCanvasRenderer {
                   canvas: subCanvas,
                   recorder: subRec,
                   isOffscreenLayer: true,
+                  cacheKey: cacheKey,
+                  parentTransform: inspection?.layerTransform(
+                    canvas,
+                    target.parentTransform,
+                    bounds,
+                    outW,
+                    outH,
+                  ),
                   offscreenRect: bounds,
                   offscreenEffects: effects,
                   offscreenOpacity: opacity,
@@ -348,7 +436,22 @@ class ComposeCanvasRenderer {
           case 'drawPath':
             _drawPath(canvas, op);
           case 'drawText':
-            _drawText(canvas, op);
+            _drawText(
+              canvas,
+              op,
+              inspection == null
+                  ? null
+                  : (rect, truncated) => inspection.bounds(
+                      opIndex,
+                      canvas,
+                      rect,
+                      outW,
+                      outH,
+                      parent: target.parentTransform,
+                      text: true,
+                      truncated: truncated,
+                    ),
+            );
           case 'drawVideo':
           case 'drawImage':
             await _drawMedia(
@@ -462,6 +565,11 @@ class ComposeCanvasRenderer {
       pic.dispose();
     }
     tempImages.add(layerImg);
+    if (popped.cacheKey case final key?) {
+      if (!_layers.containsKey(key)) {
+        _retainLayer(key, layerImg);
+      }
+    }
     final parent = targets.last;
     final dst = popped.offscreenRect!;
     await _drawImageWithEffects(
@@ -895,6 +1003,30 @@ class ComposeCanvasRenderer {
   }) {
     final type = effect['type'] as String? ?? '';
     switch (type) {
+      case 'sceneTransition':
+        final shader = _sceneTransition!.fragmentShader();
+        try {
+          _setCommonRectUniforms(shader, image, src, drawRect);
+          final center = _parseVec2(effect['center'], const [0.5, 0.5]);
+          final direction = _parseVec2(effect['direction'], const [-1, 0]);
+          shader.getUniformVec2('uCenter').set(center[0], center[1]);
+          shader.getUniformVec2('uDirection').set(direction[0], direction[1]);
+          shader.getUniformFloat('uMode').set(_num(effect['mode'], 0));
+          shader.getUniformFloat('uProgress').set(_num(effect['progress'], 0));
+          shader
+              .getUniformFloat('uIncoming')
+              .set(effect['incoming'] == true ? 1 : 0);
+          shader.getUniformFloat('uOpacity').set(opacity);
+          shader.setImageSampler(0, image);
+          canvas.drawRect(
+            drawRect,
+            ui.Paint()
+              ..shader = shader
+              ..blendMode = blendMode,
+          );
+        } finally {
+          shader.dispose();
+        }
       case 'colorGrade':
         _drawColorGradeShader(
           canvas,
@@ -1644,7 +1776,11 @@ class ComposeCanvasRenderer {
     }
   }
 
-  void _drawText(ui.Canvas canvas, Map<String, dynamic> op) {
+  void _drawText(
+    ui.Canvas canvas,
+    Map<String, dynamic> op,
+    void Function(ui.Rect, bool)? inspect,
+  ) {
     final opacity = _num(op['opacity'], 1).clamp(0.0, 1.0);
     if (opacity <= 0.001) {
       return;
@@ -1680,6 +1816,10 @@ class ComposeCanvasRenderer {
       final originY = _num(op['y'], 0) - measuredH * anchorY;
       final localTextBounds = ui.Rect.fromLTWH(0, 0, measuredW, measuredH);
 
+      inspect?.call(
+        localTextBounds.shift(ui.Offset(originX, originY)),
+        probe.didExceedMaxLines,
+      );
       final needsCustomFillPaint =
           op['gradient'] is Map ||
           blendMode != ui.BlendMode.srcOver ||
@@ -1976,6 +2116,9 @@ class ComposeCanvasRenderer {
     final rawStops = grad['stops'];
     if (rawStops is List && rawStops.length == colors.length) {
       stops = [for (final s in rawStops) _num(s, 0.0)];
+    } else if (rawStops == null && colors.length > 2) {
+      // Compose 允许省略色标位置，dart:ui 仅对双色渐变自动分布。
+      stops = List.generate(colors.length, (i) => i / (colors.length - 1));
     }
     final tileMode = switch (grad['tileMode']) {
       'repeated' => ui.TileMode.repeated,
@@ -2252,6 +2395,8 @@ class _CanvasTarget {
     required this.recorder,
     this.gpuRenderer,
     this.isOffscreenLayer = false,
+    this.cacheKey,
+    this.parentTransform,
     this.offscreenRect,
     this.offscreenEffects = const [],
     this.offscreenOpacity = 1.0,
@@ -2266,6 +2411,8 @@ class _CanvasTarget {
   final List<bool> saveTransformMarks = [];
   bool hasLocalTransform = false;
   final bool isOffscreenLayer;
+  final String? cacheKey;
+  final Matrix4? parentTransform;
   final ui.Rect? offscreenRect;
   final List<Map<String, dynamic>> offscreenEffects;
   final double offscreenOpacity;

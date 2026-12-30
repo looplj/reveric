@@ -4,10 +4,14 @@
 //   lib/shared/services/compose/draw_list.dart
 //   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/compose/spec.dart
+//   lib/shared/services/compose/motion.dart
+
+import 'motion.dart';
 
 /// 注入到 QuickJS 的合成预置环境。
 /// 暴露数学/物理/样条/矩阵工具、Layer 1 `ctx` 原语、Layer 2 `std.*` 动效组件、`Sequence` 与 `compose({...})` 注册入口。
-const String composeJsPrelude = r'''
+const String composeJsPrelude =
+    r'''
 (function (global) {
   'use strict';
 
@@ -539,6 +543,7 @@ const String composeJsPrelude = r'''
   // Layout and metadata requests suspend the current frame only. The host
   // answers from the declared sources or Flutter's paragraph engine.
   var maxTextLayouts = 64;
+  var beats = new Map();
   var sourceInfo = new Map(), textLayouts = new Map();
   var pause = {}, pending = null;
   var staticGroups = new Map();
@@ -682,6 +687,22 @@ const String composeJsPrelude = r'''
       height: cfg.height,
       durationFrames: cfg.durationFrames,
 
+      beat: function (key, timeSec) {
+        if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(cfg.sources || {}, key)) {
+          invalid('beat', 'expected a declared audio source');
+        }
+        var t = timeSec === undefined ? ctx.t : timeSec;
+        if (!Number.isFinite(t) || t < 0) { invalid('beat.timeSec', 'expected seconds >= 0'); }
+        if (!beats.has(key)) { request('beat', key, key); }
+        var data = beats.get(key), ms = t * 1000;
+        var band = data.bands[Math.floor(ms / 10 + 1e-9)] || [0,0,0,0,0];
+        var index = data.peaks.length - 1;
+        while (index >= 0 && data.peaks[index].at > ms) { index--; }
+        var hit = data.peaks[index], age = hit ? (ms-hit.at)/1000 : null;
+        return { index:index, age:age, pulse:hit ? hit.strength*Math.exp(-age*12) : 0,
+          energy:band[0]/1000, low:band[1]/1000, mid:band[2]/1000,
+          high:band[3]/1000, transient:band[4]/1000 };
+      },
       source: function (key) {
         if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(cfg.sources || {}, key)) {
           invalid('source', 'undeclared source ' + key);
@@ -699,8 +720,19 @@ const String composeJsPrelude = r'''
         layer(ctx, { anchor: opts.focus, position: opts.center || [ctx.width/2, ctx.height/2],
           scale: opts.zoom, rotation: opts.rotation }, fn);
       },
-      cached: function (key, fn) {
+      staticLayer: function (key, fn) {
+        if (typeof key !== 'string' || !key || typeof fn !== 'function') {
+          invalid('staticLayer', 'expected an immutable name and drawing callback');
+        }
+        var start = ops.length;
+        ctx.saveLayer({textureKey:key, rect:[0,0,ctx.width,ctx.height]});
+        ctx.cached(key, fn, true);
+        ctx.restore();
+        ops[start].groupLength = ops.length - start;
+      },
+      cached: function (key, fn, texture) {
         if (typeof key !== 'string' || !key) { invalid('cached.key', 'expected a nonempty string'); }
+        key = (texture ? 'texture:' : 'ops:') + key;
         if (!staticGroups.has(key)) {
           var start = ops.length;
           layer(ctx, {}, fn);
@@ -867,7 +899,97 @@ const String composeJsPrelude = r'''
   // Layer 2: Pure JS Motion-Graphics Standard Library (`std.*`)
   // Built 100% on top of Layer 1 orthogonal primitives — zero Dart coupling!
   // =========================================================================
+  function animatedText(ctx, value, opts) {
+    var o = opts || {}, split = o.split || 'grapheme';
+    if (!['grapheme','word','line'].includes(split)) { invalid('animatedText.split', 'expected grapheme, word or line'); }
+    var rich = Array.isArray(value);
+    var runs = rich ? value : [{text:value}];
+    if (runs.some(function(r) { return !r || typeof r.text !== 'string'; })) {
+      invalid('animatedText.text', 'expected a string or rich spans');
+    }
+    var text = runs.map(function(r){ return r.text; }).join('');
+    var margin = o.safeMargin === undefined ? 0 : o.safeMargin;
+    var width = o.maxWidth || ctx.width-2*margin, height = o.maxHeight || ctx.height-2*margin;
+    var font = o.fontSize || 48, min = o.minFontSize || Math.min(12,font);
+    if (!(margin >= 0 && width > 0 && height > 0 && font >= min && min > 0)) {
+      invalid('animatedText', 'invalid safe margin, dimensions or font range');
+    }
+    var box, styled;
+    function measure(size) {
+      styled = runs.map(function(r) {
+        return Object.assign({}, r, {fontSize:(r.fontSize || font)*size/font});
+      });
+      return ctx.layoutText(text, {_split:split, _runs:styled, fontSize:size, maxWidth:width,
+        align:o.align, weight:o.weight, italic:o.italic, fontFamily:o.fontFamily,
+        lineHeight:o.lineHeight, letterSpacing:o.letterSpacing, maxLines:o.maxLines});
+    }
+    function fits(b) {
+      return !b.truncated && b.height <= height && b.lines.every(function(l){ return l.width <= width+0.01; });
+    }
+    var size = font;
+    box = measure(size);
+    if (o.autoFit && !fits(box)) {
+      var hi = font, lo = min;
+      for (var j=0; j<10 && hi-lo>0.25; j++) {
+        var mid=(lo+hi)/2;
+        if (fits(measure(mid))) { lo=mid; } else { hi=mid; }
+      }
+      size=lo; box=measure(size);
+    }
+    var left=(o.x === undefined ? margin : o.x) - box.width*(o.anchorX||0);
+    var top=(o.y === undefined ? margin : o.y) - box.height*(o.anchorY||0);
+    var enter=o.enter || {}, duration=o.durationInFrames || 12;
+    var style=Object.assign({},o,{align:'left', anchorX:0,anchorY:0,fontSize:size});
+    ['split','enter','timestamps','maxWidth','maxLines','maxHeight','keywords','sheenProgress',
+      'autoFit','minFontSize','safeMargin','stagger','durationInFrames','from'].forEach(function(k){delete style[k];});
+    var highlights=[];
+    (o.keywords || []).forEach(function(keyword) {
+      if (typeof keyword !== 'string' || !keyword) { invalid('animatedText.keywords','expected nonempty strings'); }
+      for (var at=text.indexOf(keyword);at>=0;at=text.indexOf(keyword,at+keyword.length)) {
+        highlights.push([at,at+keyword.length]);
+      }
+    });
+    box.ranges.forEach(function(range,i){
+      var start=range[0], end=range[1], b=box.boundsOf(start,end);
+      var time=o.timestamps && o.timestamps[i] !== undefined ? o.timestamps[i]*ctx.fps :
+        (o.from || 0)+i*(o.stagger === undefined ? 2 : o.stagger);
+      var f=ctx.frame-time;
+      if (f<0) { return; }
+      var u=clamp(f/Math.max(1,duration-1));
+      var p=enter.easing==='spring' && u<1 ? spring({frame:f,fps:ctx.fps,config:enter.config}) :
+        enter.easing==='linear' ? u : easeOutCubic(u);
+      function at(key, base) {
+        var a=enter[key];
+        return a===undefined ? base : mix(a[0],a[1],p);
+      }
+      var x=left+b[0]+b[2]/2+at('x',0), y=top+b[1]+b[3]/2+at('y',0);
+      var ink=Object.assign({},style,{x:x,y:y,anchorX:0.5,anchorY:0.5,blur:Math.max(0,at('blur',o.blur||0)),
+        opacity:(o.opacity===undefined ? 1 : o.opacity)*clamp(at('opacity',easeOutCubic(u)))});
+      var offset=0, parts=[];
+      styled.forEach(function(run){
+        var a=offset; offset+=run.text.length;
+        if (offset<=start || a>=end) { return; }
+        var part=Object.assign({},run,{text:run.text.slice(Math.max(0,start-a),end-a)});
+        if (highlights.some(function(h){return h[1]>start && h[0]<end;})) { part.color=o.highlightColor || '#FFD65A'; }
+        parts.push(part);
+      });
+      if (o.sheenProgress !== undefined) {
+        var edge=left+(width+160)*o.sheenProgress-80;
+        ink.gradient={type:'linear',from:[edge-80,y],to:[edge+80,y],colors:[
+          parts[0].color || o.color || '#FFFFFF','#FFFFFF',parts[0].color || o.color || '#FFFFFF']};
+      }
+      var angle=at('rotation',0), scale=at('scale',1);
+      if (angle || scale!==1) {
+        ctx.save(); ctx.rotate(angle,x,y); ctx.scale(scale,scale,x,y);
+      }
+      ctx.drawText(parts,ink);
+      if (angle || scale!==1) { ctx.restore(); }
+    });
+    return {width:box.width,height:box.height,fontSize:size,count:box.ranges.length,truncated:!fits(box)};
+  }
+
   var std = {
+    animatedText: animatedText,
     ambientBg: function (ctx, opts) {
       ctx.drawShader('proceduralBg', { params: opts || {} });
     },
@@ -1312,6 +1434,9 @@ const String composeJsPrelude = r'''
     },
   };
 
+'''
+    '\n$composeMotion\n'
+    r'''
   function makeAudio() {
     var plan = { events: [], limiter: { drive: 1.0, ceiling: 0.96 }, crossfadeCut: null };
     return {
@@ -1342,7 +1467,8 @@ const String composeJsPrelude = r'''
         plan.events.push(Object.assign({ kind: 'sparkle', atSec: atSec, durationSec: durationSec }, opts || {}));
       },
       addPcm: function (atSec, samples, opts) {
-        var arr = Array.isArray(samples) ? samples : Array.prototype.slice.call(samples);
+        var arr = samples instanceof Float32Array || samples instanceof Float64Array
+          ? samples.slice() : Array.isArray(samples) ? samples : Array.prototype.slice.call(samples);
         plan.events.push(Object.assign({ kind: 'pcm', atSec: atSec, samples: arr }, opts || {}));
       },
       setCrossfadeCut: function (opts) {
@@ -1427,21 +1553,25 @@ const String composeJsPrelude = r'''
     return op;
   }
 
-  function packOps(ops, buffers) {
+  // Each packet contains one JSON string followed by its binary buffers.
+  // Keep the indices local to the packet, including after a host request.
+  function packPayload(value, ops) {
+    var packet = [null];
     for (var i = 0; i < ops.length; i++) {
       var op = ops[i];
-      if (op.op !== 'drawParticles' && op.op !== 'drawAtlas' && op.op !== 'drawVertices') {
-        continue;
-      }
+      if (op.op !== 'drawParticles' && op.op !== 'drawAtlas' && op.op !== 'drawVertices' &&
+          op.kind !== 'pcm') { continue; }
       Object.keys(op).forEach(function (field) {
         var view = op[field];
         if (!ArrayBuffer.isView(view)) { return; }
         var type = view instanceof Float32Array ? 'f32' :
           view instanceof Float64Array ? 'f64' : view instanceof Uint32Array ? 'u32' : 'u16';
-        op[field] = { bufferIndex: buffers.length, type: type };
-        buffers.push(view);
+        op[field] = { bufferIndex: packet.length, type: type };
+        packet.push(view);
       });
     }
+    packet[0] = safeStringify(value);
+    return packet;
   }
 
   // Only construct paths after serialization has failed.
@@ -1457,13 +1587,15 @@ const String composeJsPrelude = r'''
   }
 
   var batch;
-  global.__compose_render_frames = function (frames, answer) {
+  global.__compose_render_frames = function (frames, answer, budget) {
     if (!registered) { throw new Error('Script did not call compose().'); }
     if (frames) {
-      batch = { frames: frames, out: [], buffers: [], layoutKeys: new Set() };
+      batch = { frames: frames, out: [], remaining: budget, layoutKeys: new Set() };
     } else {
       if (!batch || !pending) { throw new Error('No pending frame'); }
-      if (pending.kind === 'source') {
+      if (pending.kind === 'beat') {
+        beats.set(pending.key, answer);
+      } else if (pending.kind === 'source') {
         sourceInfo.set(pending.key, answer);
       } else {
         if (textLayouts.size >= maxTextLayouts) { textLayouts.delete(textLayouts.keys().next().value); }
@@ -1481,9 +1613,16 @@ const String composeJsPrelude = r'''
           invalid('renderFrame', 'expected a synchronous frame callback');
         }
         if (pending || batch.layoutKeys.size > maxTextLayouts) { throw pause; }
-        packOps(ctx._ops, batch.buffers);
-        batch.out.push({ frame: f, ops: ctx._ops });
+        var packet = packPayload({frame: f, ops: ctx._ops}, ctx._ops);
+        // The context contains closures which reference it. Drop the large
+        // drawing graph immediately, without waiting for cycle collection.
+        ctx._ops.length = 0;
+        batch.out.push(packet);
         batch.layoutKeys.clear();
+        var bytes = packet[0].length * 2;
+        for (var i = 1; i < packet.length; i++) { bytes += packet[i].byteLength; }
+        batch.remaining -= bytes;
+        if (batch.remaining < bytes) { break; }
       } catch (e) {
         if (batch.layoutKeys.size > maxTextLayouts) {
           batch = null;
@@ -1493,29 +1632,33 @@ const String composeJsPrelude = r'''
         if (e === pause && pending) {
           return safeStringify({ request: pending.kind, args: pending.args, frame: f });
         }
+        var failed = batch.out.length;
         batch = null;
-        return safeStringify({ error: String(e), frame: f, field: e && e.field });
-      }
-    }
-    var done = batch;
-    batch = null;
-    var json;
-    try {
-      json = safeStringify(done.out);
-    } catch (error) {
-      for (var i = 0; i < done.out.length; i++) {
-        var ops = done.out[i].ops;
-        for (var j = 0; j < ops.length; j++) {
-          try { safeStringify(ops[j]); } catch (bad) {
-            return JSON.stringify({ error: String(bad), frame: done.frames[i],
-              op_index: j, op: ops[j].op, field: nonFiniteField(ops[j], '', new Set()) });
+        if (e instanceof RangeError && e.message === 'Non-finite number in compose payload') {
+          for (var j = 0; j < ctx._ops.length; j++) {
+            var op = ctx._ops[j], field = nonFiniteField(op, '', new Set());
+            if (field) {
+              return safeStringify({error:String(e), frame:f, op_index:j, op:op.op, field:field});
+            }
           }
         }
+        ctx._ops.length = 0;
+        return scriptFailure(e, {frame:f, batch_index:failed, field:e && e.field});
       }
-      throw error;
     }
-    return done.buffers.length ? [json].concat(done.buffers) : json;
+    var done = batch.out;
+    batch = null;
+    return done;
   };
+
+  function scriptFailure(e, details) {
+    // QuickJS can throw null if it cannot allocate an exception object.
+    // Scripts may also throw null explicitly, so don't assert an OOM in that case.
+    var memory = e && e.name === 'InternalError' && /out of memory/i.test(e.message);
+    details.code = memory ? 'memory_limit' : 'invalid_script';
+    details.error = e === null ? 'QuickJS raised null without details (possible heap exhaustion or explicit throw null)' : String(e);
+    return safeStringify(details);
+  }
 
   global.__compose_render_audio = function () {
     if (!registered) {
@@ -1526,10 +1669,11 @@ const String composeJsPrelude = r'''
       if (typeof registered.renderAudio === 'function') {
         registered.renderAudio(audio);
       }
-      return safeStringify(audio._plan);
+      return packPayload(audio._plan, audio._plan.events);
     } catch (e) {
-      return JSON.stringify({ error: String(e),
-        field: (e && e.field) || nonFiniteField(audio._plan, 'audio', new Set()) });
+      var field = e && e.field;
+      if (e instanceof RangeError) { field = field || nonFiniteField(audio._plan, 'audio', new Set()); }
+      return scriptFailure(e, {field:field});
     }
   };
 })(globalThis);

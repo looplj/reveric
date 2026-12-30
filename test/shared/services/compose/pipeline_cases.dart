@@ -16,15 +16,26 @@ import 'package:reveric/shared/services/compose/render_orchestrator.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 
 class _RampAudio extends FfmpegRunner {
+  final ranges = <(int, int)>[];
+
   @override
   Future<String> execute(
     List<String> arguments, {
     required bool probe,
     required MediaCancellation cancellation,
   }) async {
-    final ramp = Float32List(2 * composeAudioSampleRate);
+    final filter = arguments.indexOf('-af');
+    final bounds = filter < 0
+        ? null
+        : RegExp(
+            r'start_sample=(\d+):end_sample=(\d+)',
+          ).firstMatch(arguments[filter + 1]);
+    final from = bounds == null ? 0 : int.parse(bounds[1]!);
+    final to = bounds == null ? composeAudioSampleRate : int.parse(bounds[2]!);
+    ranges.add((from, to));
+    final ramp = Float32List(2 * (to - from));
     for (var i = 0; i < ramp.length; i++) {
-      ramp[i] = i / ramp.length;
+      ramp[i] = (from * 2 + i) % 96000 / 96000;
     }
     await File(arguments.last).writeAsBytes(ramp.buffer.asUint8List());
     return '';
@@ -34,6 +45,7 @@ class _RampAudio extends FfmpegRunner {
 class _VideoRunner extends FfmpegRunner {
   var probes = 0;
   var decodes = 0;
+  bool rotated = false;
   @override
   Future<String> execute(
     List<String> arguments, {
@@ -42,11 +54,22 @@ class _VideoRunner extends FfmpegRunner {
   }) async {
     if (probe) {
       probes++;
+      if (rotated) {
+        return '{"streams":[{"codec_type":"video","width":4,"height":2,"avg_frame_rate":"24/1"}],"frames":[{"side_data_list":[{"rotation":-90}]}]}';
+      }
       return '{"streams":[{"codec_type":"video","width":2,"height":2,"avg_frame_rate":"24/1"}],"format":{"duration":"3"}}';
     }
     decodes++;
     final frames = int.parse(arguments[arguments.indexOf('-frames:v') + 1]);
-    await File(arguments.last).writeAsBytes(Uint8List(16 * frames));
+    final size = rotated ? 32 : 16;
+    final data = Uint8List(size * frames);
+    for (var i = 0; i < frames; i++) {
+      for (var j = i * size; j < (i + 1) * size; j += 4) {
+        data[j] = i;
+        data[j + 3] = 255;
+      }
+    }
+    await File(arguments.last).writeAsBytes(data);
     return '';
   }
 }
@@ -174,6 +197,39 @@ void main() {
     },
   );
 
+  test(
+    '24 to 48 holds every source twice and uses the rotated display size',
+    () async {
+      final runner = _VideoRunner()..rotated = true;
+      final decoder = ComposeFrameDecoder(
+        runner: runner,
+        tempDir: temp,
+        sources: {'v': await File('${temp.path}/rotate.mov').create()},
+      );
+      addTearDown(decoder.dispose);
+      final token = MediaCancellation();
+      final meta = await decoder.sourceMetadata('v', token);
+      expect([meta['width'], meta['height']], [2, 4]);
+      final plans = List.generate(
+        24,
+        (i) => ComposeFramePlan(
+          frame: i,
+          ops: [
+            {'op': 'drawVideo', 'source': 'v', 'timeSec': i / 48},
+          ],
+        ),
+      );
+      await for (final batch in decoder.preparedBatches(plans, token)) {
+        for (final plan in batch) {
+          final image = decoder.getCached('v', plan.frame / 48)!;
+          expect([image.width, image.height], [2, 4]);
+          expect((await image.toByteData())!.getUint8(0), plan.frame ~/ 2);
+        }
+      }
+      expect(runner.probes, 1);
+    },
+  );
+
   Future<Uint8List> mix(
     Map<String, dynamic> event, {
     double start = 0,
@@ -203,6 +259,95 @@ void main() {
         expect(partial, whole.sublist(12000 * 8, 14400 * 8));
         expect(partial.any((b) => b != 0), isTrue);
       }
+    },
+  );
+
+  test(
+    'late preview skips ended clips, trims source PCM and preserves fades across blocks',
+    () async {
+      final runner = _RampAudio();
+      final local = ComposeAudioMixer(
+        runner: runner,
+        tempDir: temp,
+        sources: mixer.sources,
+      );
+      const plan = ComposeAudioPlan(
+        events: [
+          {'kind': 'clip', 'source': 'tone', 'atSec': 0, 'durationSec': .5},
+          {
+            'kind': 'clip',
+            'source': 'tone',
+            'atSec': 1,
+            'sourceStartSec': 2,
+            'durationSec': 5,
+            'fadeOutSec': 1,
+          },
+          {'kind': 'subImpact', 'atSec': 4.8, 'decaySec': .7},
+          {'kind': 'tap', 'atSec': 4.95},
+        ],
+      );
+      final sizes = <int>[];
+      final full = await local.render(
+        plan,
+        durationSec: 6,
+        cancellation: MediaCancellation(),
+        onSamples: (samples) => sizes.add(samples.length ~/ 2),
+      );
+      expect(sizes, [240000, 48000]);
+      expect(runner.ranges, [(0, 336000)]);
+      runner.ranges.clear();
+      final partial = await local.render(
+        plan,
+        durationSec: 6,
+        startSec: 4.9,
+        endSec: 5.6,
+        cancellation: MediaCancellation(),
+      );
+      expect(runner.ranges, [(283200, 336000)]);
+      expect(
+        await partial!.readAsBytes(),
+        (await full!.readAsBytes()).sublist(235200 * 8, 268800 * 8),
+      );
+    },
+  );
+
+  test(
+    'speed ramps reuse phase across block boundaries and an offset crossfade',
+    () async {
+      const plan = ComposeAudioPlan(
+        events: [
+          {
+            'kind': 'clip',
+            'source': 'tone',
+            'atSec': .25,
+            'durationSec': 6,
+            'timeMap': {
+              'interpolation': 'pchip',
+              'points': [
+                [0, 0],
+                [2, 1.8],
+                [6, 7],
+              ],
+            },
+          },
+        ],
+        crossfadeCut: {'skipSec': .04, 'fxStartSec': 4.92, 'fxEndSec': 5.15},
+      );
+      Future<Uint8List> render(double start, double end) async {
+        final f = await mixer.render(
+          plan,
+          durationSec: 6,
+          startSec: start,
+          endSec: end,
+          cancellation: MediaCancellation(),
+        );
+        return f!.readAsBytes();
+      }
+
+      final full = await render(0, 6);
+      final part = await render(4.8, 5.2);
+      expect(part, full.sublist(230400 * 8, 249600 * 8));
+      expect(part.any((b) => b != 0), isTrue);
     },
   );
 

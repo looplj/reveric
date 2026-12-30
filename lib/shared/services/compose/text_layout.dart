@@ -7,6 +7,8 @@
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
 
+import 'package:characters/characters.dart';
+
 import 'draw_list.dart';
 
 class ComposeTextSpan {
@@ -210,7 +212,46 @@ Map<String, dynamic> measureComposeText(
     }
   }
   final layout = ComposeTextLayout(opts);
-  final paragraph = layout.buildParagraph([ComposeTextSpan(text: text)]);
+  final spans = opts['_runs'];
+  if (spans is List) {
+    if (spans.length > 4096 ||
+        spans.any(
+          (r) =>
+              r is! Map ||
+              r['text'] is! String ||
+              (r['fontSize'] != null &&
+                  (r['fontSize'] is! num ||
+                      r['fontSize'] < 0 ||
+                      r['fontSize'] > 4096)) ||
+              (r['fontFamily'] != null && r['fontFamily'] is! String) ||
+              (r['italic'] != null && r['italic'] is! bool) ||
+              (r['letterSpacing'] != null && r['letterSpacing'] is! num),
+        ) ||
+        spans.map((r) => r['text']).join() != text) {
+      throw const ComposeException('invalid_script', 'Invalid rich text runs.');
+    }
+  }
+  final paragraph = layout.buildParagraph(
+    spans is List
+        ? [
+            for (final run in spans.whereType<Map>())
+              ComposeTextSpan(
+                text: run['text'] as String,
+                fontSize: (run['fontSize'] as num?)?.toDouble(),
+                fontFamily: run['fontFamily'] == null
+                    ? null
+                    : ComposeTextLayout.resolveFontFamily(
+                        run['fontFamily'] as String,
+                      ),
+                weight: run['weight'] == null
+                    ? null
+                    : ComposeTextLayout.parseFontWeight(run['weight']),
+                italic: run['italic'] as bool?,
+                letterSpacing: (run['letterSpacing'] as num?)?.toDouble(),
+              ),
+          ]
+        : [ComposeTextSpan(text: text)],
+  );
   try {
     final metrics = paragraph.computeLineMetrics();
     final glyphs = <List<double>>[];
@@ -257,7 +298,35 @@ Map<String, dynamic> measureComposeText(
       }
     }
     carets.add(tail);
+    final ranges = <List<int>>[];
+    final split = opts['_split'];
+    if (split != null) {
+      var offset = 0;
+      var lastGroup = -1;
+      var lastLine = -1;
+      for (final cluster in text.characters) {
+        final i = offset;
+        offset += cluster.length;
+        final line = paragraph.getLineNumberAt(i);
+        if (line == null || cluster.trim().isEmpty || glyphs[i][2] == 0) {
+          continue;
+        }
+        final group = switch (split) {
+          'line' => line,
+          'word' => paragraph.getWordBoundary(ui.TextPosition(offset: i)).start,
+          _ => i,
+        };
+        if (line != lastLine || group != lastGroup) {
+          ranges.add([i, offset]);
+        } else {
+          ranges.last[1] = offset;
+        }
+        lastGroup = group;
+        lastLine = line;
+      }
+    }
     return {
+      if (split != null) 'ranges': ranges,
       'width': layout.widthOf(paragraph),
       'height': paragraph.height,
       'lines': lines,

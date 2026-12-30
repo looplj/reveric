@@ -1,4 +1,4 @@
-// 职责: 在真实设备回归合成器预览缩放、文字锚点、批量绘图与无效颜色诊断。
+// 职责: 在真实设备回归合成器预览缩放、转场、文字锚点、批量绘图与无效颜色诊断。
 // 关联文件:
 //   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/compose/frame_decoder.dart
@@ -13,6 +13,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/services/compose/canvas_renderer.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/frame_decoder.dart';
+import 'package:reveric/shared/services/compose/js_runtime.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 
 class _TextureDecoder extends ComposeFrameDecoder {
@@ -253,6 +254,220 @@ void main() {
     },
     semanticsEnabled: false,
     timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'motion graphics, particles and tilted planes retain placement at preview scale',
+    () async {
+      final session = await ComposeJsSession.open(r"""
+        const anim = std.motion({p:[[0,0],[1,1]]},{durationInFrames:25});
+        const path = std.motionPath([[30,30],[70,30]]);
+        const shape = std.morph(std.shape('polygon',{radius:13}),
+          std.shape('star',{radius:14}));
+        const emit = std.emitter({burst:1,life:2,origin:[270,30],speed:20,
+          spread:0,angle:0,size:[10,10],color:'#0f0',alpha:[1,1]});
+        compose({config:{width:320,height:240,fps:24,durationFrames:25},
+          renderFrame(ctx,f){
+            const {p}=anim(f);
+            const cam=std.camera3D(ctx,{fov:90,position:[160,120,120]});
+            cam.draw([
+              {position:[170,120,60],size:[30,30],rotation:[0,Math.PI/6,0],
+                draw:c=>c.fillRect([0,0,30,30],'#f00')},
+              {size:[160,120],draw:c=>c.fillRect([0,0,160,120],'#00f')},
+              {position:[160,120,150],draw:c=>c.clear('#fff')}
+            ]);
+            ctx.layer(path.at(p),c=>{
+              std.repeat(c,{count:2,step:[0,32]},a=>std.drawShape(a,shape(p),{color:'#ff0'}));
+            });
+            emit(ctx);
+          }});
+      """);
+      addTearDown(session.close);
+      final decoder = ComposeFrameDecoder(
+        runner: FfmpegRunner(),
+        sources: const {},
+        tempDir: Directory.systemTemp,
+      );
+      addTearDown(decoder.dispose);
+      final renderer = ComposeCanvasRenderer();
+      addTearDown(renderer.releaseTextures);
+      final plans = await session.evaluateFrames([12, 0]);
+      for (final scale in [1.0, .5]) {
+        for (final plan in plans) {
+          final pixels = await renderer.renderFrame(
+            plan,
+            width: 320,
+            height: 240,
+            decoder: decoder,
+            scale: scale,
+          );
+          int channel(int x, int y, int k) =>
+              pixels[((y * scale).round() * (320 * scale).round() +
+                          (x * scale).round()) *
+                      4 +
+                  k];
+          expect(channel(180, 120, 0), greaterThan(230), reason: 'near plane');
+          expect(channel(100, 120, 2), greaterThan(230), reason: 'far plane');
+          expect(channel(260, 120, 2), lessThan(15), reason: 'plane clip');
+          final x = plan.frame == 12 ? 50 : 30;
+          for (final y in [30, 62]) {
+            expect(
+              channel(x, y, 0),
+              greaterThan(230),
+              reason: 'shape at $x,$y',
+            );
+            expect(channel(x, y, 1), greaterThan(230));
+          }
+          expect(
+            channel(plan.frame == 12 ? 280 : 270, 30, 1),
+            greaterThan(230),
+          );
+        }
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'transition presets render distinct frames and preserve both endpoints',
+    () async {
+      const presets = [
+        'fade',
+        'push',
+        'whipPan',
+        'wipe',
+        'mask',
+        'zoom',
+        'matchZoom',
+        'glitch',
+        'lightLeak',
+        'defocus',
+        'flashWhite',
+        'flashBlack',
+        'dipColor',
+        'zoomIn',
+        'zoomOut',
+        'spin',
+        'radialBlur',
+        'impact',
+        'lumaDissolve',
+        'rgbSplit',
+        'tunnel',
+        'swirl',
+        'ripple',
+        'stretch',
+        'cube',
+        'flip',
+        'split',
+        'iris',
+        'filmBurn',
+        'shutter',
+        'inkSpread',
+        'paperTear',
+        'brushReveal',
+        'particleDissolve',
+      ];
+      final session = await ComposeJsSession.open("""
+        const presets = '${presets.join(' ')}'.split(' ');
+        function from(c) {
+          c.clear('#f00');
+          c.fillRect([60,30,18,145],'#ff0');
+          c.fillRect([195,80,55,80],'#700');
+        }
+        function to(c) {
+          c.clear('#00f');
+          c.fillRect([40,20,60,200],'#fff');
+          c.fillRect([185,50,25,180],'#0ff');
+        }
+        compose({config:{width:320,height:240,fps:24,durationFrames:(presets.length+1)*9},
+          renderFrame(c,f){
+            const type=presets[Math.floor(f/9)];
+            std.transition(c,{type:type || 'zoomIn', progress:(f%9)/8, from,to,
+              mask:p=>'M0 0 L'+(640*p)+' 0 L0 '+(480*p)+' Z',
+              color:'#0f0', effects:type ? {} :
+                {motionBlur:.8,radialBlur:.5,rgbSplit:.15,flash:.3,shake:.2}});
+          }});
+      """);
+      addTearDown(session.close);
+      final decoder = ComposeFrameDecoder(
+        runner: FfmpegRunner(),
+        sources: const {},
+        tempDir: Directory.systemTemp,
+      );
+      addTearDown(decoder.dispose);
+      final renderer = ComposeCanvasRenderer();
+      addTearDown(renderer.releaseTextures);
+      Future<Uint8List> render(int frame, double scale) async {
+        final plan = (await session.evaluateFrames([frame])).single;
+        return renderer.renderFrame(
+          plan,
+          width: 320,
+          height: 240,
+          decoder: decoder,
+          scale: scale,
+        );
+      }
+
+      for (final scale in [1.0, .5]) {
+        final start = await render(0, scale);
+        final end = await render(8, scale);
+        final width = (320 * scale).round();
+        List<int> rgb(Uint8List pixels, int x, int y) {
+          final index = ((y * scale).floor() * width + (x * scale).floor()) * 4;
+          return pixels.sublist(index, index + 3);
+        }
+
+        expect(rgb(start, 160, 120), [255, 0, 0]);
+        expect(rgb(end, 160, 120), [0, 0, 255]);
+        final samples = <String, String>{};
+        for (final (i, name) in [...presets, 'combined'].indexed) {
+          final first = i * 9;
+          final mid = await render(first + 4, scale);
+          final early = await render(first + 3, scale);
+          expect(await render(first, scale), start, reason: name);
+          expect(await render(first + 8, scale), end, reason: name);
+          expect(await render(first + 4, scale), mid, reason: 'seek $name');
+          // A sparse grid across both frames distinguishes even the two dips to black.
+          final signature = [
+            for (final pixels in [early, mid])
+              for (var y = 6; y < 240; y += 11)
+                for (var x = 4; x < 320; x += 9) ...rgb(pixels, x, y),
+          ].join(',');
+          expect(
+            samples[signature],
+            isNull,
+            reason: '$name duplicates ${samples[signature]}',
+          );
+          samples[signature] = name;
+          switch (name) {
+            case 'lightLeak':
+              // Three colors without explicit stops put green at half radius.
+              expect(rgb(mid, 160, 120)[1], greaterThan(245));
+              expect(rgb(mid, 2, 120)[1], greaterThan(245));
+              expect(rgb(mid, 2, 120)[0], lessThan(155));
+            case 'flashWhite':
+              expect(rgb(mid, 160, 120), [255, 255, 255]);
+            case 'flashBlack':
+              expect(rgb(mid, 160, 120), [0, 0, 0]);
+            case 'dipColor':
+              expect(rgb(mid, 160, 120), [0, 255, 0]);
+            case 'lumaDissolve':
+              expect(rgb(mid, 50, 120), [255, 255, 255]);
+              expect(rgb(mid, 160, 120), [255, 0, 0]);
+            case 'iris':
+            case 'split':
+              expect(rgb(mid, 160, 120), [0, 0, 255]);
+              expect(rgb(mid, 10, 10), [255, 0, 0]);
+            case 'cube':
+              expect(rgb(mid, 30, 120).first, greaterThan(100));
+              expect(rgb(mid, 290, 120).last, greaterThan(100));
+            case 'combined':
+              expect(rgb(mid, 160, 120)[1], greaterThan(50));
+          }
+        }
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 
   test(

@@ -23,9 +23,11 @@ import '../production/contact_sheet.dart';
 import '../production/ffmpeg_runner.dart';
 import '../production/runtime.dart';
 import 'audio_mixer.dart';
+import 'beat.dart';
 import 'canvas_renderer.dart';
 import 'draw_list.dart';
 import 'frame_decoder.dart';
+import 'inspection.dart';
 import 'js_runtime.dart';
 import 'video_encoder.dart';
 
@@ -137,7 +139,7 @@ class ComposeRenderOrchestrator {
       }
       if (resolveSources != null) {
         final token = MediaCancellation();
-        session.sourceMetadataLoader = (key) async {
+        Future<File> resolve(String key) async {
           final spec = config.sources[key];
           if (spec == null) {
             throw ComposeException('source_missing', 'Unknown source "$key".');
@@ -145,8 +147,19 @@ class ComposeRenderOrchestrator {
           if (!files.containsKey(key)) {
             files.addAll(await resolveSources({key: spec}));
           }
+          return files[key]!;
+        }
+
+        session.sourceMetadataLoader = (key) async {
+          await resolve(key);
           return decoder.sourceMetadata(key, token);
         };
+        session.beatLoader = (key) async => loadComposeBeat(
+          await resolve(key),
+          _runner,
+          token,
+          config.durationSeconds,
+        );
       }
       final indices = allFrames
           ? List.generate(config.durationFrames, (i) => i)
@@ -154,12 +167,7 @@ class ComposeRenderOrchestrator {
                 [0, if (config.durationFrames > 1) config.durationFrames - 1];
       int? firstOps, lastOps;
       var peak = 0;
-      for (var start = 0; start < indices.length; start += 16) {
-        final batch = indices.sublist(
-          start,
-          math.min(start + 16, indices.length),
-        );
-        final plans = await session.evaluateFrames(batch);
+      await for (final plans in session.frameBatches(indices, maxFrames: 16)) {
         for (final plan in plans) {
           if (plan.frame == 0) {
             firstOps = plan.ops.length;
@@ -224,6 +232,90 @@ class ComposeRenderOrchestrator {
     }
   }
 
+  /// 默认均匀检查最多 16 帧，显式全片检查逐帧统计，始终只保留上一张缩略图。
+  Future<Map<String, dynamic>> inspect(
+    String source, {
+    required ComposeSourceResolver resolveSources,
+    List<int>? frames,
+    bool allFrames = false,
+    MediaCancellation? cancellation,
+  }) async {
+    final token = cancellation ?? MediaCancellation();
+    final session = await ComposeJsSession.open(source);
+    final dir = await Directory.systemTemp.createTemp('reveric_inspect_');
+    ComposeFrameDecoder? decoder;
+    try {
+      final config = session.config;
+      final n = config.durationFrames;
+      if (frames != null && allFrames) {
+        throw const ComposeException(
+          'invalid_argument',
+          'Choose frames or all_frames.',
+        );
+      }
+      final count = allFrames ? n : math.min(n, 16);
+      final indices = frames == null
+          ? List.generate(
+              count,
+              (i) => count == 1 ? 0 : (i * (n - 1) / (count - 1)).round(),
+            )
+          : (contactSheetPositions(frames, 'frames', end: n).toSet().toList()
+              ..sort());
+      final files = await resolveSources(config.sources);
+      final active = ComposeFrameDecoder(
+        runner: _runner,
+        sources: files,
+        tempDir: dir,
+      );
+      decoder = active;
+      session.sourceMetadataLoader = (key) => active.sourceMetadata(key, token);
+      session.beatLoader = (key) =>
+          loadComposeBeat(files[key]!, _runner, token, config.durationSeconds);
+      final check = ComposeInspection();
+      final scale = math.min(1.0, 384 / math.max(config.width, config.height));
+      await for (final plans in session.frameBatches(indices, maxFrames: 16)) {
+        await for (final batch in active.preparedBatches(plans, token)) {
+          for (final plan in batch) {
+            if (token.cancelled) {
+              throw const MediaException(MediaFailure.cancelled);
+            }
+            check.begin(plan);
+            check.pixels(
+              await _renderer.renderFrame(
+                plan,
+                width: config.width,
+                height: config.height,
+                decoder: active,
+                scale: scale,
+                inspection: check,
+              ),
+            );
+          }
+        }
+      }
+      _renderer.releaseTextures();
+      await active.dispose();
+      decoder = null;
+      final audio = await session.evaluateAudio();
+      if (!audio.isEmpty) {
+        final mixer = ComposeAudioMixer(
+          runner: _runner,
+          sources: files,
+          tempDir: dir,
+        );
+        await mixer.render(
+          audio,
+          durationSec: config.durationSeconds,
+          cancellation: token,
+          onSamples: check.audio,
+        );
+      }
+      return check.result(indices, n);
+    } finally {
+      await _closeRender(decoder, session, dir);
+    }
+  }
+
   /// 秒级渲染指定帧号（1–16 帧）并拼成带帧号/时间标签的 JPEG 检查图。
   Future<ContactSheet> renderFrames({
     required String source,
@@ -251,14 +343,22 @@ class ComposeRenderOrchestrator {
         sources: resolvedSources,
         tempDir: tempDir,
       );
+      session.beatLoader = (key) => loadComposeBeat(
+        resolvedSources[key]!,
+        _runner,
+        token,
+        config.durationSeconds,
+      );
       final activeDecoder = decoder;
       session.sourceMetadataLoader = (key) =>
           activeDecoder.sourceMetadata(key, token);
-      final plans = await session.evaluateFrames(validated);
+      final batches = session
+          .frameBatches(validated)
+          .asyncExpand((plans) => activeDecoder.preparedBatches(plans, token));
 
       final captures = <Uint8List>[];
       final cells = <Map<String, dynamic>>[];
-      await for (final batch in decoder.preparedBatches(plans, token)) {
+      await for (final batch in batches) {
         for (final plan in batch) {
           if (token.cancelled) {
             throw const MediaException(MediaFailure.cancelled);
@@ -341,6 +441,12 @@ class ComposeRenderOrchestrator {
             (totalFrames > framesPerChunk * 3 ||
                 (startSec == null && endSec == null)),
       );
+      session.beatLoader = (key) => loadComposeBeat(
+        resolvedSources[key]!,
+        _runner,
+        token,
+        config.durationSeconds,
+      );
       final activeDecoder = decoder;
       session.sourceMetadataLoader = (key) =>
           activeDecoder.sourceMetadata(key, token);
@@ -356,18 +462,15 @@ class ComposeRenderOrchestrator {
         crf: crf,
         cancellation: token,
       );
-      for (
-        var start = range.start;
-        start < range.end;
-        start += framesPerChunk
-      ) {
+      final frames = List.generate(totalFrames, (i) => range.start + i);
+      await for (final plans in session.frameBatches(
+        frames,
+        maxFrames: framesPerChunk,
+      )) {
         if (token.cancelled) {
           throw const MediaException(MediaFailure.cancelled);
         }
-        final end = math.min(range.end, start + framesPerChunk);
-        final plans = await session.evaluateFrames([
-          for (var i = start; i < end; i++) i,
-        ]);
+        final end = plans.last.frame + 1;
         // 仅比较相邻帧的整份指令，含采样时间、变换和特效参数。不要根据源帧号猜测。
         final distinct = <ComposeFramePlan>[
           for (var i = 0; i < plans.length; i++)
