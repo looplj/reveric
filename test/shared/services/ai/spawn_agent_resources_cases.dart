@@ -461,6 +461,7 @@ class _CrossWorkAccess implements CrossWorkAccess {
 }
 
 AiProvider _provider() => AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

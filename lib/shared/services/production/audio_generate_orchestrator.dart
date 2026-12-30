@@ -124,8 +124,7 @@ class ProductionAudioGenerateOrchestrator {
       null => 'provider_not_found',
       AiProvider(enabled: false) => 'provider_disabled',
       _ when modelId.isEmpty => 'model_not_selected',
-      AiProvider(:final availableAudioModels)
-          when !availableAudioModels.contains(modelId) =>
+      AiProvider() when !provider.hasAudioGenerationModel(modelId) =>
         'model_not_configured',
       _ => null,
     };

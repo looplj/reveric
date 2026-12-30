@@ -383,6 +383,10 @@ class AiProviders extends Table {
       .map(const StringListConverter())
       .withDefault(const Constant('[]'))();
 
+  TextColumn get musicModels => text()
+      .map(const StringListConverter())
+      .withDefault(const Constant('[]'))();
+
   TextColumn get asrModels => text()
       .map(const StringListConverter())
       .withDefault(const Constant('[]'))();
@@ -1299,7 +1303,7 @@ class AppDatabase extends _$AppDatabase {
 
   static _CachedAppDatabase? _cachedDatabase;
 
-  static const currentSchemaVersion = 12;
+  static const currentSchemaVersion = 13;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -1434,6 +1438,18 @@ class AppDatabase extends _$AppDatabase {
         } catch (error, stackTrace) {
           _log.error(
             '[DB] ALTER agents DROP allowed_tool_names schema=12',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          rethrow;
+        }
+      }
+      if (from < 13) {
+        try {
+          await migrations.migrateToV13(migrator);
+        } catch (error, stackTrace) {
+          _log.error(
+            '[DB] ALTER/UPDATE ai_providers ADD music_models schema=13',
             error: error,
             stackTrace: stackTrace,
           );

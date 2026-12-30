@@ -39,6 +39,7 @@ enum ShotField<T> implements FieldSchema {
   generateAudio<bool>(),
   audioVoice<String>(),
   audioInstructions<String>(),
+  musicLyrics<String>(),
   mode<String>(),
   duration<String>(),
   ratio<String>(),

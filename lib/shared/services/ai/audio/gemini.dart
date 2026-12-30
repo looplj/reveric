@@ -1,12 +1,17 @@
-// 职责: 调用 Gemini 原生语音接口，按返回 MIME 提取 WAV、MP3 和 OGG 音频。
+// 职责: 调用 Gemini 原生语音和 Lyria 音乐接口，按返回 MIME 提取音频。
 // 关联文件:
 //   lib/shared/services/ai/audio/client.dart
 //   lib/shared/services/ai/new_api.dart
 //   lib/shared/models/audio/channels.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/ai.json
+//   assets/translations/zh-CN/ai.json
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import '../../../localization/locale_keys.dart';
 import '../../../models/audio/request.dart';
+import '../../../models/audio/music.dart';
 import '../../../models/audio/exception.dart';
 import 'client.dart';
 
@@ -38,6 +43,23 @@ class GeminiAudioClient extends AudioClient {
     AudioRequest request, {
     List<Uint8List> references = const [],
   }) {
+    if (providerType == 'gemini' &&
+        MusicProtocol.gemini.lookup(request.modelId) == MusicModel.lyria) {
+      return {
+        'contents': [
+          {
+            'parts': [
+              {
+                'text': MusicModel.lyria.prompt(
+                  request.prompt,
+                  request.parameters.lyrics,
+                ),
+              },
+            ],
+          },
+        ],
+      };
+    }
     if (references.isNotEmpty ||
         request.references.isNotEmpty ||
         request.parameters.responseFormat != 'wav' ||
@@ -102,6 +124,21 @@ class GeminiAudioClient extends AudioClient {
         }
         return _decodeAudio(type, bytes);
       }
+    }
+    if (providerType == 'gemini' &&
+        (json['promptFeedback']?['blockReason'] != null ||
+            finishes.any(
+              const {
+                'SAFETY',
+                'RECITATION',
+                'PROHIBITED_CONTENT',
+                'BLOCKLIST',
+              }.contains,
+            ))) {
+      throw const AudioException(
+        'rejected',
+        messageKey: LocaleKeys.aiContentRejected,
+      );
     }
     throw FormatException(
       'Missing Gemini audio output; finishReasons=$finishes; '

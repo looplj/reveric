@@ -222,6 +222,29 @@ void main() {
   );
 
   test(
+    'music discovery separates lyrics, speech and workspace requirements',
+    () {
+      const model = 'happyshrimp-2.0';
+      final qwen = provider(
+        'qwen',
+      ).copyWith(musicModels: [model], enabled: true, apiKey: 'key');
+      expect(providerModelResource(qwen, 'music', model)['available'], false);
+      final configured = qwen.copyWith(
+        baseUrl: 'https://ws-test.cn-beijing.maas.aliyuncs.com',
+      );
+      final entry = providerModelResource(configured, 'music', model);
+      expect(entry['available'], true);
+      expect(entry['capabilities']['supports_lyrics'], true);
+      expect(entry['capabilities']['requires_lyrics'], false);
+      expect(entry['capabilities']['output_formats'], ['mp3']);
+      expect(
+        providerModelResource(configured, 'audio', model)['available'],
+        false,
+      );
+    },
+  );
+
+  test(
     'third-party audio discovery exposes channel output formats and defaults',
     () {
       for (final (type, model, format) in [
@@ -232,8 +255,15 @@ void main() {
         ('atlascloud', 'bytedance/seed-audio-1.0', 'wav'),
         ('atlascloud', 'minimax/music-3.0', 'mp3'),
       ]) {
-        final configured = provider(type).copyWith(audioModels: [model]);
-        final resource = providerModelResource(configured, 'audio', model);
+        final music = model.startsWith('minimax/music-');
+        final configured = music
+            ? provider(type).copyWith(musicModels: [model])
+            : provider(type).copyWith(audioModels: [model]);
+        final resource = providerModelResource(
+          configured,
+          music ? 'music' : 'audio',
+          model,
+        );
         expect(resource['available'], true);
         expect(resource['capabilities_known'], true);
         expect(resource['capabilities']['output_formats'], [format]);
@@ -314,7 +344,7 @@ void main() {
       final hint = result['hint'];
       expect(hint, isA<String>());
       expect(hint, contains('provider_id required'));
-      expect(hint, contains('optional kind=chat|image|video|audio|asr'));
+      expect(hint, contains('optional kind=chat|image|video|audio|music|asr'));
       expect(result['content'], contains(hint));
       expect(result['content'], isNot(contains('Available commands:')));
 
@@ -399,7 +429,7 @@ void main() {
         );
         expect(
           result['hint'],
-          contains('optional kind=chat|image|video|audio|asr'),
+          contains('optional kind=chat|image|video|audio|music|asr'),
         );
       }
       expect(
@@ -518,7 +548,7 @@ void main() {
         );
         expect(
           directed['content'],
-          contains('optional kind=chat|image|video|audio|asr'),
+          contains('optional kind=chat|image|video|audio|music|asr'),
         );
         expect((await run('list'))['entries'], isNotEmpty);
         final result = await run('models', {

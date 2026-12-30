@@ -110,6 +110,7 @@ final _settings = AiSettings(
 );
 
 final _externalImageProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

@@ -73,7 +73,10 @@ class MinimaxAudioClient extends AudioClient {
         'prompt': request.prompt,
       'stream': false,
       'output_format': 'hex',
-      if (!speech) 'is_instrumental': true,
+      if (!speech) ...{
+        'is_instrumental': request.parameters.lyrics == null,
+        'lyrics': ?request.parameters.lyrics,
+      },
       'audio_setting': {
         if (request.parameters.sampleRate != null)
           'sample_rate': request.parameters.sampleRate,

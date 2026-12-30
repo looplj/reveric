@@ -14,7 +14,7 @@ import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/ai_provider_config.dart';
 
 void main() {
-  for (var version = 1; version <= 11; version++) {
+  for (var version = 1; version <= 12; version++) {
     test(
       'schema $version preserves providers, outbox rows and agents after upgrading',
       () async {
@@ -122,6 +122,21 @@ void main() {
                 "VALUES ('openai', 'OpenAI', 'openai', 0.4, 10, 0), "
                 "('deleted', 'Deleted', 'openai', 0.9, 15, 20)",
               );
+              if (version >= 12) {
+                sqlite.execute(
+                  'ALTER TABLE agents DROP COLUMN allowed_tool_names',
+                );
+              }
+              sqlite.execute('''
+                UPDATE ai_providers SET type='atlascloud',
+                  audio_models='["minimax/music-3.0","bytedance/seed-audio-1.0","minimax/music-2.6"]'
+                WHERE id='deleted'
+              ''');
+              sqlite.execute('''
+                UPDATE ai_providers SET type='minimax',
+                  audio_models='["speech-2.8-hd","music-3.0"]'
+                WHERE id='openai'
+              ''');
               sqlite.execute(
                 "INSERT INTO anonymous_outbox_events "
                 "(id, event_id, channel, priority, endpoint, ${version < 9 ? 'product_code, ' : ''}"
@@ -216,6 +231,17 @@ void main() {
 
         final stored = (await database.aiProviderDao.getById('openai'))!;
         expect(stored.name, 'OpenAI');
+        final musicColumn = columns.singleWhere(
+          (row) => row.read<String>('name') == 'music_models',
+        );
+        expect(musicColumn.read<String>('type'), 'TEXT');
+        expect(musicColumn.read<int>('notnull'), 1);
+        expect(stored.audioModels, ['speech-2.8-hd']);
+        expect(stored.musicModels, ['music-3.0']);
+        final deleted = (await database.aiProviderDao.getAllIncludingDeleted())
+            .singleWhere((p) => p.id == 'deleted');
+        expect(deleted.audioModels, ['bytedance/seed-audio-1.0']);
+        expect(deleted.musicModels, ['minimax/music-3.0', 'minimax/music-2.6']);
         expect(stored.temperature, 0.4);
         expect(stored.asrModels, isEmpty);
         expect(stored.config, isNull);
@@ -225,12 +251,14 @@ void main() {
         await database.aiProviderDao.upsert(
           stored.copyWith(
             config: const Value(AiProviderConfig(enableTemperature: true)),
+            musicModels: const ['music-2.6'],
             asrModels: const ['transcription-test-model'],
           ),
         );
         final enabled = (await database.aiProviderDao.getById('openai'))!;
         expect(enabled.providerConfig.enableTemperature, isTrue);
         expect(enabled.temperature, 0.4);
+        expect(enabled.musicModels, ['music-2.6']);
         expect(enabled.asrModels, ['transcription-test-model']);
       },
     );

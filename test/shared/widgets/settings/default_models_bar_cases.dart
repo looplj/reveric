@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 AiSettings? _updatedAiSettings;
 
 final _testProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

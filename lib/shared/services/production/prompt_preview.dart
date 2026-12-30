@@ -126,6 +126,7 @@ Future<String> previewAudioPrompt(
   List<ProductionInput> inputs,
   AudioCapabilities? capability, {
   String? instructions,
+  String? lyrics,
   String? canvasId,
 }) async {
   final references = [
@@ -144,6 +145,9 @@ Future<String> previewAudioPrompt(
   final type = capability?.providerType;
   if (capability == null || type == null) {
     return prompt;
+  }
+  if (capability.music case final music?) {
+    return music.prompt(prompt, lyrics);
   }
   final protocol = aiProviderTypeConfigFor(type)?.audioProtocol;
   if (protocol == AudioProtocol.new_api_speech &&

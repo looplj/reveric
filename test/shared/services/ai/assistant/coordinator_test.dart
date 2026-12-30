@@ -28,6 +28,7 @@ const _testChatId = 'wxid_alice';
 const _testModel = 'fake-chat';
 
 final _fakeProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

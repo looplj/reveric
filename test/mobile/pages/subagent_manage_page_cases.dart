@@ -75,6 +75,7 @@ const _council = SubAgent(
 );
 
 final _testProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

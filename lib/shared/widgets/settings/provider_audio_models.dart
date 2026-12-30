@@ -38,7 +38,17 @@ class ProviderAudioModels extends StatelessWidget {
       label: context.t(LocaleKeys.providerAudioModelsLabel),
       hint: context.t(LocaleKeys.providerModelIdHint),
       models: config.availableAudioModels,
-      onChanged: onChanged,
+      onChanged: (models) {
+        if (models.any(
+          (id) => config.typeConfig.musicProtocol?.lookup(id) != null,
+        )) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.t(LocaleKeys.providerMusicInAudio))),
+          );
+          return;
+        }
+        onChanged(models);
+      },
       fetchButton: fetchButton,
     );
   }

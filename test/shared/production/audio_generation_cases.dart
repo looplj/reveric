@@ -4,6 +4,9 @@
 //   lib/shared/services/production/audio_generate_orchestrator.dart
 //   lib/shared/services/backup_service.dart
 import 'dart:async';
+import 'package:reveric/shared/services/novel_content.dart';
+import 'package:reveric/shared/services/working_overlay.dart';
+import '../../helpers/novel_write_fixture.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:reveric/shared/services/ai/audio/atlascloud.dart';
 import 'package:reveric/shared/services/production/voices.dart';
@@ -810,10 +813,52 @@ void main() {
     },
   );
 
+  test(
+    'music lyrics survive canvas save, preview and audio task storage',
+    () async {
+      const model = 'mureka/mureka-v9.6/text-to-song';
+      const lyrics = '[Verse]\n风吹过窗台';
+      final provider = (await appDb.aiProviderDao.getById('audio'))!;
+      await appDb.aiProviderDao.upsert(
+        provider.copyWith(
+          type: 'atlascloud',
+          audioModels: [],
+          musicModels: [model],
+        ),
+      );
+      await canvas.saveAudio(
+        nodeId: node.id,
+        providerId: 'audio',
+        modelId: model,
+        inputs: const [],
+        prompt: 'Acoustic pop',
+        parameters: const AudioRequestDefaults(lyrics: lyrics),
+        overlay: WorkingOverlayService(
+          db,
+          NovelContentService(db),
+          novelWriteService: buildNovelWriteService(appDb),
+          readNovel: appDb.novelDao.get,
+        ),
+      );
+      final frozen = await preview();
+      expect(frozen.request.parameters.lyrics, lyrics);
+      final service = jobs((_, request, references, _) async {
+        expect(request.parameters.lyrics, lyrics);
+        return AudioGenerationResult(bytes);
+      });
+      addTearDown(service.shutdown);
+      final task = await service.requireRun(await submit(service, frozen));
+      expect(task.kind, GenerationKind.audio);
+      expect(task.audioRequest.parameters.lyrics, lyrics);
+      expect(task.status, GenerationTaskStatus.completed);
+      expect(task.path, endsWith('.mp3'));
+    },
+  );
+
   test('MiniMax draft freezes the request and saves long MP3 output', () async {
     final provider = (await appDb.aiProviderDao.getById('audio'))!;
     await appDb.aiProviderDao.upsert(
-      provider.copyWith(type: 'minimax', audioModels: ['music-3.0']),
+      provider.copyWith(type: 'minimax', musicModels: ['music-3.0']),
     );
     final clip = (await canvas.shots.getShot(node.clipId!))!;
     await canvas.shots.apply(clip.id, {

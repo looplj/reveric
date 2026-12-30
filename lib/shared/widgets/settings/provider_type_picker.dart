@@ -47,6 +47,7 @@ const _pickerKinds = [
   AiModelKind.image,
   AiModelKind.video,
   AiModelKind.audio,
+  AiModelKind.music,
   AiModelKind.asr,
 ];
 
@@ -92,6 +93,7 @@ String providerKindLabel(BuildContext context, AiModelKind kind) =>
       AiModelKind.image => LocaleKeys.providerKindImage,
       AiModelKind.video => LocaleKeys.providerKindVideo,
       AiModelKind.audio => LocaleKeys.providerKindAudio,
+      AiModelKind.music => LocaleKeys.providerKindMusic,
       AiModelKind.asr => LocaleKeys.providerKindAsr,
     });
 

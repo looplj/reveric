@@ -1573,6 +1573,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           await request.response.close();
         });
         final config = AiProvider(
+          musicModels: const [],
           asrModels: const [],
           id: 'image-fixture',
           name: 'Fixture',

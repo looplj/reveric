@@ -6,6 +6,11 @@
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
 import 'dart:async';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:reveric/shared/form/form.dart';
+import 'package:reveric/shared/widgets/production/audio_model_picker.dart';
+import 'package:reveric/shared/widgets/screenplay/storyboard_edit_form.dart'
+    show ShotField;
 
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -104,6 +109,61 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
   setUp(() => rootBundle.clear());
+  testWidgets(
+    'music selection restores the music tab and isolates speech candidates',
+    (tester) async {
+      final provider = aiProviderBuiltinById('openai')!.copyWith(
+        type: 'minimax',
+        enabled: true,
+        audioModels: ['speech-2.8-hd'],
+        musicModels: ['music-3.0'],
+      );
+      await tester.pumpWidget(
+        _wrap(
+          SizedBox(
+            width: 222,
+            child: HookBuilder(
+              builder: (context) {
+                final form = useForm<ShotField>(
+                  listen: false,
+                  initialValues: {
+                    ShotField.model: (provider.id, 'music-3.0'),
+                    ShotField.musicLyrics: 'lyrics',
+                    ShotField.audioVoice: '',
+                    ShotField.audioInstructions: '',
+                  },
+                );
+                return HookedForm(
+                  form: form,
+                  child: ProductionAudioModelPicker(providers: [provider]),
+                );
+              },
+            ),
+          ),
+          false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      RevericSelect<(String, String)> picker() =>
+          tester.widget(find.byType(RevericSelect<(String, String)>));
+      expect(picker().items.single.label, 'music-3.0');
+      await tester.tap(find.text('Audio'));
+      await tester.pumpAndSettle();
+      expect(picker().items.single.label, 'speech-2.8-hd');
+      picker().onChanged((provider.id, 'speech-2.8-hd'));
+      await tester.pumpAndSettle();
+      expect(picker().value, (provider.id, 'speech-2.8-hd'));
+      await tester.tap(find.text('Music'));
+      await tester.pumpAndSettle();
+      expect(picker().items.single.label, 'music-3.0');
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.android,
+    }),
+  );
+
   test('Bach has a bundled logo and follows 91Token', () async {
     final asset = providerLogoAsset('bach');
     expect(asset, isNotNull);

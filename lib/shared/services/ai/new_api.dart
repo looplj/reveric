@@ -116,7 +116,7 @@ class NewApiClient {
                   (model.endpointTypes.contains('gemini') && !audio && !video),
             AiModelKind.audio => audio,
             AiModelKind.video => videoChannel != null,
-            AiModelKind.asr => false,
+            AiModelKind.music || AiModelKind.asr => false,
             AiModelKind.chat =>
               !image &&
                   !audio &&

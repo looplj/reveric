@@ -19,6 +19,7 @@ import 'package:reveric/shared/widgets/settings/codex_connection.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
 final _codexProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

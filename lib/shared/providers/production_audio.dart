@@ -9,6 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../models/ai_provider.dart';
 import '../models/audio/channels.dart';
+import '../models/audio/music.dart';
+import '../services/ai/audio/happyshrimp.dart';
+import '../services/ai/audio/gemini.dart';
 import '../models/audio/speech.dart';
 import '../services/ai/audio/client.dart';
 import '../services/ai/audio/doubao_tts.dart';
@@ -29,74 +32,102 @@ import 'novel_providers.dart';
 import 'production_media.dart';
 import 'video_tasks.dart';
 
+AudioClient productionAudioClient(
+  http.Client httpClient,
+  AiProvider provider,
+  String modelId,
+) {
+  final type = provider.type;
+  final apiKey = provider.effectiveApiKey;
+  final config = aiProviderTypeConfigFor(type);
+  final music = config?.musicProtocol?.lookup(modelId);
+  if (music == MusicModel.happyshrimp) {
+    return HappyShrimpClient(
+      httpClient,
+      apiKey,
+      baseUrl: provider.effectiveBaseUrl,
+    );
+  }
+  if (music == MusicModel.lyria &&
+      config?.musicProtocol == MusicProtocol.gemini) {
+    final base = Uri.parse(provider.effectiveBaseUrl);
+    return GeminiAudioClient(
+      httpClient,
+      apiKey,
+      providerType: type,
+      endpoint: base.replace(
+        path: base.path.replaceFirst(RegExp(r'/(v1beta|v1)?/?$'), ''),
+      ),
+      timeout: const Duration(minutes: 5),
+    );
+  }
+  return switch (config?.audioProtocol) {
+    AudioProtocol.moss_audio => MossAudioClient(httpClient, apiKey),
+    AudioProtocol.mimo_tts => MimoAudioClient(
+      httpClient,
+      apiKey,
+      baseUrl: provider.effectiveBaseUrl,
+    ),
+    AudioProtocol.compshare_tts => CompShareAudioClient(
+      httpClient,
+      apiKey,
+      endpoint: Uri.parse(provider.effectiveBaseUrl),
+    ),
+    AudioProtocol.openai_speech => NewApiAudioClient(
+      httpClient,
+      apiKey,
+      providerType: type,
+      endpoint: Uri.parse(provider.effectiveBaseUrl),
+    ),
+    AudioProtocol.new_api_speech => NewApiClient(
+      provider,
+    ).audio(httpClient, modelId),
+    AudioProtocol.openrouter_speech => OpenRouterAudioClient(
+      httpClient,
+      apiKey,
+      timeout: music == MusicModel.lyria
+          ? const Duration(minutes: 5)
+          : const Duration(seconds: 150),
+      providerType: type,
+    ),
+    AudioProtocol.seed_audio when doubaoTtsVoices.containsKey(modelId) =>
+      DoubaoTtsClient(
+        httpClient,
+        apiKey,
+        providerType: type,
+        resourceId: modelId,
+      ),
+    AudioProtocol.seed_audio => SeedAudioClient(
+      httpClient,
+      apiKey,
+      providerType: type,
+    ),
+    AudioProtocol.minimax_music => MinimaxAudioClient(
+      httpClient,
+      apiKey,
+      providerType: type,
+      endpoint: Uri.parse(provider.effectiveBaseUrl),
+    ),
+    AudioProtocol.qwen_tts => QwenAudioClient(
+      httpClient,
+      apiKey,
+      providerType: type,
+      endpoint: qwenAudioEndpoint(provider.effectiveBaseUrl, modelId: modelId),
+    ),
+    AudioProtocol.atlascloud_audio => AtlasCloudAudioClient(httpClient, apiKey),
+    null => throw const AudioException('invalid_config'),
+  };
+}
+
 final productionAudioInvokeProvider = Provider<ProductionAudioInvoke>(
   (ref) => (provider, request, references, abortTrigger) async {
     final httpClient = provider.createProxyClient() ?? http.Client();
     try {
-      final type = provider.type;
-      final apiKey = provider.effectiveApiKey;
-      final AudioClient client = switch (aiProviderTypeConfigFor(
-        type,
-      )?.audioProtocol) {
-        AudioProtocol.moss_audio => MossAudioClient(httpClient, apiKey),
-        AudioProtocol.mimo_tts => MimoAudioClient(
-          httpClient,
-          apiKey,
-          baseUrl: provider.effectiveBaseUrl,
-        ),
-        AudioProtocol.compshare_tts => CompShareAudioClient(
-          httpClient,
-          apiKey,
-          endpoint: Uri.parse(provider.effectiveBaseUrl),
-        ),
-        AudioProtocol.openai_speech => NewApiAudioClient(
-          httpClient,
-          apiKey,
-          providerType: type,
-          endpoint: Uri.parse(provider.effectiveBaseUrl),
-        ),
-        AudioProtocol.new_api_speech => NewApiClient(
-          provider,
-        ).audio(httpClient, request.modelId),
-        AudioProtocol.openrouter_speech => OpenRouterAudioClient(
-          httpClient,
-          apiKey,
-          providerType: type,
-        ),
-        AudioProtocol.seed_audio
-            when doubaoTtsVoices.containsKey(request.modelId) =>
-          DoubaoTtsClient(
-            httpClient,
-            apiKey,
-            providerType: type,
-            resourceId: request.modelId,
-          ),
-        AudioProtocol.seed_audio => SeedAudioClient(
-          httpClient,
-          apiKey,
-          providerType: type,
-        ),
-        AudioProtocol.minimax_music => MinimaxAudioClient(
-          httpClient,
-          apiKey,
-          providerType: type,
-          endpoint: Uri.parse(provider.effectiveBaseUrl),
-        ),
-        AudioProtocol.qwen_tts => QwenAudioClient(
-          httpClient,
-          apiKey,
-          providerType: type,
-          endpoint: qwenAudioEndpoint(
-            provider.effectiveBaseUrl,
-            modelId: request.modelId,
-          ),
-        ),
-        AudioProtocol.atlascloud_audio => AtlasCloudAudioClient(
-          httpClient,
-          apiKey,
-        ),
-        null => throw const AudioException('invalid_config'),
-      };
+      final client = productionAudioClient(
+        httpClient,
+        provider,
+        request.modelId,
+      );
       return await client.generate(
         request,
         references: references,
@@ -114,6 +145,11 @@ final productionAudioQueryProvider = Provider<ProductionAudioQuery>(
     try {
       final apiKey = provider.effectiveApiKey;
       return await switch (provider.type) {
+        'qwen' => HappyShrimpClient(
+          transport,
+          apiKey,
+          baseUrl: provider.effectiveBaseUrl,
+        ).query(predictionId, abortTrigger: abortTrigger),
         'atlascloud' => AtlasCloudAudioClient(
           transport,
           apiKey,

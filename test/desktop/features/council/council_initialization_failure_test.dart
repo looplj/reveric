@@ -41,6 +41,7 @@ class _FixedCouncilParticipants extends AgentCouncilParticipantsNotifier {
 }
 
 final _customProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

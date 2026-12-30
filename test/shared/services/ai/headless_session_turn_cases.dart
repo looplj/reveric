@@ -406,6 +406,7 @@ void main() {
 const _fakeModel = 'fake-chat';
 
 final _fakeProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

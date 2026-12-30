@@ -23,6 +23,46 @@ import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/widgets/settings/provider_config_panel.dart';
 
 void main() {
+  test(
+    'music presets are independent of speech, chat and transcription',
+    () async {
+      for (final (type, models) in [
+        ('minimax', ['music-3.0', 'music-2.6']),
+        (
+          'atlascloud',
+          [
+            'minimax/music-3.0',
+            'minimax/music-2.6',
+            'mureka/mureka-v9.6/text-to-instrumental',
+            'mureka/mureka-v9.6/text-to-song',
+          ],
+        ),
+        ('gemini', ['lyria-4']),
+        ('openrouter', ['google/lyria-4']),
+        ('qwen', ['happyshrimp-2.0']),
+      ]) {
+        final provider = aiProviderBuiltinById('openai')!.copyWith(
+          type: type,
+          models: [],
+          audioModels: [],
+          imageModels: [],
+          videoModels: [],
+          musicModels: models,
+        );
+        expect(provider.hasModels, isTrue);
+        expect(provider.modelsForKind(AiModelKind.audio), isEmpty);
+        expect(provider.modelsForKind(AiModelKind.music), models);
+        expect(
+          await fetchProviderModels(provider, kind: AiModelKind.music),
+          models,
+        );
+        expect(
+          audioModelsForProvider(type).toSet().intersection(models.toSet()),
+          isEmpty,
+        );
+      }
+    },
+  );
   test('MiMo separates chat discovery from speech models', () async {
     final provider = aiProviderBuiltinById(
       'openai',
@@ -310,7 +350,7 @@ void main() {
         ),
         ('doubao_audio', ['seed-audio-1.0', 'seed-tts-2.0', 'seed-tts-1.0']),
         ('volcengine', <String>[]),
-        ('minimax', ['speech-2.8-hd', 'music-3.0', 'music-2.6']),
+        ('minimax', ['speech-2.8-hd']),
       ]) {
         final provider = aiProviderBuiltinById(
           'openai',

@@ -823,6 +823,7 @@ class _UnconfiguredModelBar extends StatelessWidget {
       AiModelKind.image => context.t(LocaleKeys.homeModelKindImage),
       AiModelKind.video => context.t(LocaleKeys.homeModelKindVideo),
       AiModelKind.audio => context.t(LocaleKeys.providerAudioModelsLabel),
+      AiModelKind.music => context.t(LocaleKeys.providerMusicModelsLabel),
       AiModelKind.asr => context.t(LocaleKeys.providerKindAsr),
     };
   }

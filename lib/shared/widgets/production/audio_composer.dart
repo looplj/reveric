@@ -1,4 +1,4 @@
-// 职责: 编辑音频节点草稿，选择官方模型并提交音频生成。
+// 职责: 编辑音频节点草稿，按所选音频或音乐模型提交生成请求。
 // 关联文件:
 //   lib/shared/widgets/production/audio_submit.dart
 //   lib/shared/services/production/canvas_service.dart
@@ -8,6 +8,8 @@
 //   assets/translations/zh-CN/screenplay.json
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
+//   assets/translations/en/provider.json
+//   assets/translations/zh-CN/provider.json
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
 // 遵循的 Rules:
@@ -22,7 +24,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_context_menu.dart';
-import '../../components/reveric_select.dart';
 import '../../database/novel_content_database.dart';
 import '../../models/production/library_asset.dart';
 import '../../form/form.dart';
@@ -42,6 +43,7 @@ import '../canvas/glass.dart';
 import '../screenplay/storyboard_edit_form.dart' show ShotField;
 import 'edit_session.dart';
 import 'history_region.dart';
+import 'audio_model_picker.dart';
 import 'audio_submit.dart';
 import 'speech_options.dart';
 import 'input_preview.dart';
@@ -129,24 +131,18 @@ class _AudioForm extends HookConsumerWidget {
     );
     useEffect(() => prompt.dispose, [prompt]);
     final inputs = useState(initial.inputs);
+    final params = audioParametersFromStyle(
+      node.style,
+      initial.clip.providerId,
+      initial.clip.modelId,
+    );
     final form = useForm<ShotField>(
       listen: false,
       initialValues: {
         ShotField.title: initial.clip.title,
-        ShotField.audioVoice:
-            audioParametersFromStyle(
-              node.style,
-              initial.clip.providerId,
-              initial.clip.modelId,
-            ).voice ??
-            '',
-        ShotField.audioInstructions:
-            audioParametersFromStyle(
-              node.style,
-              initial.clip.providerId,
-              initial.clip.modelId,
-            ).instructions ??
-            '',
+        ShotField.audioVoice: params.voice ?? '',
+        ShotField.audioInstructions: params.instructions ?? '',
+        ShotField.musicLyrics: params.lyrics ?? '',
         ShotField.model: (
           initial.clip.providerId ?? '',
           initial.clip.modelId ?? '',
@@ -163,7 +159,7 @@ class _AudioForm extends HookConsumerWidget {
     final providers = useGenerationProviders(service);
     final provider = providers.data?.where((p) => p.id == model.$1).firstOrNull;
     final capability =
-        provider == null || !provider.availableAudioModels.contains(model.$2)
+        provider == null || !provider.hasAudioGenerationModel(model.$2)
         ? null
         : AudioCapabilities.forProvider(model.$2, provider);
     final voice = useListenableSelector(
@@ -174,6 +170,20 @@ class _AudioForm extends HookConsumerWidget {
       form,
       () => form.getValue<String>(ShotField.audioInstructions) ?? '',
     );
+    final music = capability?.music;
+    String? lyrics() {
+      final value = form.getValue<String>(ShotField.musicLyrics)?.trim();
+      return value == null || value.isEmpty ? null : value;
+    }
+
+    final lyricsState = useListenableSelector(form, () {
+      final limit = music?.maxLyrics;
+      final text = lyrics();
+      return (
+        empty: text == null,
+        tooLong: limit != null && text != null && text.runes.length > limit,
+      );
+    });
     final showInstructions = useState(false);
     final inputKinds = inputs.value
         .where((i) => !i.isPrompt)
@@ -215,6 +225,24 @@ class _AudioForm extends HookConsumerWidget {
         LocaleKeys.productionSpeechInstructionsRequired,
       );
     }
+    if (blockedReason == null &&
+        music != null &&
+        !provider!.hasMusicEndpoint(model.$2)) {
+      blockedReason = context.t(LocaleKeys.providerMusicWorkspace);
+    }
+    if (blockedReason == null &&
+        music?.requiresLyrics == true &&
+        lyricsState.empty) {
+      blockedReason = context.t(LocaleKeys.productionMusicEnterLyrics);
+    }
+    if (blockedReason == null &&
+        music?.maxLyrics != null &&
+        lyricsState.tooLong) {
+      blockedReason = context.t(
+        LocaleKeys.productionMusicLyricsLimit,
+        namedArgs: {'limit': '${music!.maxLyrics}'},
+      );
+    }
     final saved = useRef('');
     final pending = useRef<Timer?>(null);
     final writing = useRef<Future<bool>?>(null);
@@ -224,7 +252,7 @@ class _AudioForm extends HookConsumerWidget {
     );
     String value(ShotField key) => form.getValue<String>(key) ?? '';
     String signature() =>
-        '${value(ShotField.audioVoice)}|${value(ShotField.audioInstructions)}|${prompt.source}|${value(ShotField.title)}|${form.getValue<(String, String)>(ShotField.model)}|${value(ShotField.ratio)}|${value(ShotField.resolution)}|${inputs.value.map((r) => '${r.identity}:${r.sourceNodeId}').join(',')}';
+        '${lyrics() ?? ''}|${value(ShotField.audioVoice)}|${value(ShotField.audioInstructions)}|${prompt.source}|${value(ShotField.title)}|${form.getValue<(String, String)>(ShotField.model)}|${value(ShotField.ratio)}|${value(ShotField.resolution)}|${inputs.value.map((r) => '${r.identity}:${r.sourceNodeId}').join(',')}';
     if (saved.value.isEmpty) {
       saved.value = signature();
     }
@@ -250,6 +278,7 @@ class _AudioForm extends HookConsumerWidget {
               modelId: selection.$2.isEmpty ? null : selection.$2,
               inputs: inputs.value,
               parameters: AudioRequestDefaults(
+                lyrics: selection.$2.isEmpty ? null : lyrics(),
                 voice: ConfigValue(
                   inputs.value.every((input) => input.isPrompt) &&
                           value(ShotField.audioVoice).trim().isNotEmpty
@@ -488,6 +517,7 @@ class _AudioForm extends HookConsumerWidget {
                       inputs.value,
                       capability,
                       instructions: instructions,
+                      lyrics: lyrics(),
                       canvasId: node.canvasId,
                     ),
                   ),
@@ -565,7 +595,9 @@ class _AudioForm extends HookConsumerWidget {
                       hintText: imageMode
                           ? context.t(LocaleKeys.productionAudioImagePrompt)
                           : context.t(
-                              capability?.model.speech == true
+                              music != null
+                                  ? LocaleKeys.productionMusicPrompt
+                                  : capability?.model.speech == true
                                   ? LocaleKeys.productionSpeechText
                                   : LocaleKeys.productionAudioPrompt,
                             ),
@@ -576,6 +608,22 @@ class _AudioForm extends HookConsumerWidget {
                   ),
                 ),
               ),
+              if (music?.acceptsLyrics == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: RevericSpacing.sm),
+                  child: HookedTextFormField<ShotField>(
+                    fieldHook: ShotField.musicLyrics,
+                    notifyOnChange: true,
+                    multiline: true,
+                    minLines: 1,
+                    maxLines: 3,
+                    hintText: context.t(
+                      music!.requiresLyrics
+                          ? LocaleKeys.productionMusicLyricsRequired
+                          : LocaleKeys.productionMusicLyrics,
+                    ),
+                  ),
+                ),
               if (capability?.model.supportsInstructions == true &&
                   (capability!.model.requiresInstructions ||
                       showInstructions.value ||
@@ -588,7 +636,11 @@ class _AudioForm extends HookConsumerWidget {
                 ValueListenableBuilder<TextEditingValue>(
                   valueListenable: prompt,
                   builder: (context, value, child) {
-                    final count = prompt.plainText.runes.length;
+                    final count =
+                        (music?.prompt(prompt.plainText, lyrics()) ??
+                                prompt.plainText)
+                            .runes
+                            .length;
                     return Align(
                       alignment: Alignment.centerRight,
                       child: Text(
@@ -638,68 +690,8 @@ class _AudioForm extends HookConsumerWidget {
                   blockedReason: blockedReason,
                 ),
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: RevericSpacing.sm),
-                    child: SizedBox(
-                      width: 180,
-                      child: HookedFormField<ShotField, (String, String)>(
-                        fieldHook: ShotField.model,
-                        notifyOnChange: true,
-                        builder: (value, changed, error) =>
-                            RevericSelect<(String, String)>(
-                              value: value,
-                              compact: true,
-                              dropUp: true,
-                              searchable: true,
-                              height: 30,
-                              menuWidth: 240,
-                              leadingIcon: RevericIcons.auto_awesome,
-                              onEmptyTap: () => productionPlatform(
-                                context,
-                              ).openProviderSettings(context),
-                              footerAction: (
-                                label: context.t(LocaleKeys.aiAddModel),
-                                onTap: () => productionPlatform(
-                                  context,
-                                ).openProviderSettings(context),
-                              ),
-                              textStyle: typo.uiSmall,
-                              placeholder: context.t(
-                                LocaleKeys.storyboardModel,
-                              ),
-                              items: [
-                                for (final p
-                                    in providers.data ?? <AiProvider>[])
-                                  if (p.enabled &&
-                                      AudioCapabilities.supports(p))
-                                    for (final m in p.availableAudioModels)
-                                      RevericSelectItem(
-                                        value: (p.id, m),
-                                        label: m,
-                                        subtitle: p.name,
-                                      ),
-                              ],
-                              onChanged: (value) {
-                                final picked = providers.data!.firstWhere(
-                                  (p) => p.id == value.$1,
-                                );
-                                final next = AudioCapabilities.forProvider(
-                                  value.$2,
-                                  picked,
-                                ).model;
-                                form.updateValue(
-                                  ShotField.audioVoice,
-                                  next.voices.firstOrNull ?? '',
-                                );
-                                form.updateValue(
-                                  ShotField.audioInstructions,
-                                  '',
-                                );
-                                changed?.call(value);
-                              },
-                            ),
-                      ),
-                    ),
+                  ProductionAudioModelPicker(
+                    providers: providers.data ?? const [],
                   ),
                   if (capability?.supportsVoiceSelection == true)
                     ProductionSpeechVoiceSelect(

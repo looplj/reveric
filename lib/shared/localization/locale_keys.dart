@@ -857,6 +857,14 @@ abstract final class LocaleKeys {
       'screenplay.production.audioOutputUnavailable';
   static const productionAudioPromptLength =
       'screenplay.production.audioPromptLength';
+  static const productionMusicPrompt = 'screenplay.production.musicPrompt';
+  static const productionMusicLyrics = 'screenplay.production.musicLyrics';
+  static const productionMusicLyricsRequired =
+      'screenplay.production.musicLyricsRequired';
+  static const productionMusicLyricsLimit =
+      'screenplay.production.musicLyricsLimit';
+  static const productionMusicEnterLyrics =
+      'screenplay.production.musicEnterLyrics';
   static const productionAudioPrompt = 'screenplay.production.audioPrompt';
   static const productionAudioImagePrompt =
       'screenplay.production.audioImagePrompt';
@@ -4401,6 +4409,10 @@ abstract final class LocaleKeys {
   static const providerKindChat = 'provider.kind_chat';
   static const providerKindImage = 'provider.kind_image';
   static const providerKindVideo = 'provider.kind_video';
+  static const providerKindMusic = 'provider.kind_music';
+  static const providerMusicWorkspace = 'provider.music_workspace';
+  static const providerMusicModelsLabel = 'provider.music_models_label';
+  static const providerMusicInAudio = 'provider.music_in_audio';
   static const providerKindAudio = 'provider.kind_audio';
   static const providerKindAsr = 'provider.kind_asr';
   static const providerTypeNoteOpenaiCompatible =

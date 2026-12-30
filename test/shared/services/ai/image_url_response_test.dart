@@ -481,6 +481,7 @@ void main() {
 
 AiProvider _openAiCompatibleProvider(String baseUrl) {
   return AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],

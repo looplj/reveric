@@ -132,7 +132,7 @@ class ModelGoModel {
       AiModelKind.image => protocols.contains('openai_images') || geminiImage,
       AiModelKind.video => videoProtocol != null,
       AiModelKind.audio => protocols.contains('openai_speech'),
-      AiModelKind.asr => false,
+      AiModelKind.music || AiModelKind.asr => false,
     };
   }
 }

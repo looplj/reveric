@@ -20,17 +20,7 @@ class AudioModelCatalogEntry {
   final Set<String> aliases;
 }
 
-const _minimaxMusicModel = AudioModelCatalogEntry(
-  capabilities: AudioModelCapabilities(maxPromptCharacters: 2000),
-  requestDefaults: AudioRequestDefaults(
-    responseFormat: ConfigValue('mp3'),
-    sampleRate: ConfigValue(44100),
-    bitrate: ConfigValue(256000),
-  ),
-);
-
 // https://docs.byteplus.com/en/docs/byteplusvoice/seedaudio-01
-// https://platform.minimax.io/docs/api-reference/music-generation
 final audioModelsCatalog = <String, AudioModelCatalogEntry>{
   for (final entry in mimoSpeechModels.entries)
     entry.key: AudioModelCatalogEntry(
@@ -250,8 +240,6 @@ final audioModelsCatalog = <String, AudioModelCatalogEntry>{
         ),
       ),
     ),
-  'music-3.0': _minimaxMusicModel,
-  'music-2.6': _minimaxMusicModel,
 };
 
 final _audioModelRecognizer = ModelIdRecognizer({

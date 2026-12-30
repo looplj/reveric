@@ -146,6 +146,7 @@ Widget _wrap({
 }
 
 final _imageProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

@@ -10,6 +10,7 @@ import '../openrouter_media.dart';
 import 'catalog.dart';
 import 'speech.dart';
 import 'atlascloud.dart';
+import 'music.dart';
 
 enum AudioProtocol {
   compshare_tts,
@@ -37,12 +38,14 @@ class AudioChannelModel {
   const AudioChannelModel({
     required this.catalogId,
     this.discovered,
+    this.music,
     this._unlisted,
     this._capabilities = const AudioModelCapabilities(),
     this._requestDefaults = const AudioRequestDefaults(),
     this.protocolOptions = const AudioProtocolOptions(),
   });
   final String catalogId;
+  final MusicModel? music;
   final OpenRouterSpeechSpec? discovered;
   final AudioModelCatalogEntry? _unlisted;
   bool get isUnlisted => _unlisted != null;
@@ -52,6 +55,7 @@ class AudioChannelModel {
   final AudioRequestDefaults _requestDefaults;
   final AudioProtocolOptions protocolOptions;
   AudioModelCatalogEntry get model =>
+      music?.entry ??
       _unlisted ??
       audioModelsCatalog[catalogId] ??
       AudioModelCatalogEntry(
@@ -133,8 +137,6 @@ final audioChannelModels = <AudioProtocol, Map<String, AudioChannelModel>>{
   },
   AudioProtocol.atlascloud_audio: {
     'bytedance/seed-audio-1.0': AudioChannelModel(catalogId: 'seed-audio-1.0'),
-    'minimax/music-3.0': AudioChannelModel(catalogId: 'music-3.0'),
-    'minimax/music-2.6': AudioChannelModel(catalogId: 'music-2.6'),
     for (final id in atlasCloudSpeechModels.keys)
       id: AudioChannelModel(catalogId: id),
   },
@@ -161,8 +163,6 @@ final audioChannelModels = <AudioProtocol, Map<String, AudioChannelModel>>{
         bitrate: ConfigValue(128000),
       ),
     ),
-    'music-3.0': AudioChannelModel(catalogId: 'music-3.0'),
-    'music-2.6': AudioChannelModel(catalogId: 'music-2.6'),
   },
   AudioProtocol.openrouter_speech: {
     for (final id in speechModels.keys)
@@ -241,7 +241,12 @@ AudioChannelModel? audioModelOptions(
   String? id, {
   String? providerId,
 }) {
-  final protocol = aiProviderTypeConfigFor(type)?.audioProtocol;
+  final config = aiProviderTypeConfigFor(type);
+  final music = config?.musicProtocol?.lookup(id);
+  if (music != null) {
+    return AudioChannelModel(catalogId: id!, music: music);
+  }
+  final protocol = config?.audioProtocol;
   if (protocol == null || id == null || id.trim().isEmpty) {
     return null;
   }
@@ -254,7 +259,6 @@ AudioChannelModel? audioModelOptions(
   final speech = switch (protocol) {
     AudioProtocol.seed_audio => false,
     AudioProtocol.minimax_music => id.startsWith('speech-'),
-    AudioProtocol.atlascloud_audio => !id.startsWith('minimax/music-'),
     _ => true,
   };
   final media =
@@ -313,6 +317,12 @@ AudioChannelModel? audioModelOptions(
     ),
   );
 }
+
+List<String> musicModelsForProvider(String providerType) =>
+    aiProviderTypeConfigFor(
+      providerType,
+    )?.musicProtocol?.models.keys.toList(growable: false) ??
+    const [];
 
 List<String> audioModelsForProvider(String providerType) =>
     audioChannelModels[aiProviderTypeConfigFor(providerType)?.audioProtocol]

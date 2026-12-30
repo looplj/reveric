@@ -52,6 +52,7 @@ void main() {
         readNovel: appDb.novelDao.get,
       );
       final config = AiProvider(
+        musicModels: const [],
         asrModels: const [],
         id: 'custom_test',
         name: 'Test',

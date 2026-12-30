@@ -40,7 +40,12 @@ void main() {
       'openai',
     )!.copyWith(type: 'atlascloud');
     expect(provider.supportsModelKind(AiModelKind.audio), isTrue);
-    expect(audioModelsForProvider('atlascloud'), unorderedEquals(schemas.keys));
+    expect(
+      audioModelsForProvider('atlascloud'),
+      unorderedEquals(
+        schemas.keys.where((id) => !id.startsWith('minimax/music-')),
+      ),
+    );
     expect(
       lookupAudioChannelModel('atlascloud', 'minimax/lyrics-generation'),
       isNull,

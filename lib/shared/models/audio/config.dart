@@ -113,6 +113,7 @@ class AudioRequestDefaults {
   const AudioRequestDefaults({
     this._voice,
     this._instructions,
+    this.lyrics,
     this._responseFormat,
     this._sampleRate,
     this._bitrate,
@@ -124,6 +125,7 @@ class AudioRequestDefaults {
     return value == null || value.isEmpty ? null : value;
   }
 
+  final String? lyrics;
   final ConfigValue<String>? _instructions;
   String? get instructions => _instructions?.value;
   final ConfigValue<String>? _responseFormat;
@@ -136,6 +138,7 @@ class AudioRequestDefaults {
   AudioRequestDefaults merge(AudioRequestDefaults overrides) =>
       AudioRequestDefaults(
         voice: overrides._voice ?? _voice,
+        lyrics: overrides.lyrics ?? lyrics,
         instructions: overrides._instructions ?? _instructions,
         responseFormat: overrides._responseFormat ?? _responseFormat,
         sampleRate: overrides._sampleRate ?? _sampleRate,
@@ -144,6 +147,7 @@ class AudioRequestDefaults {
 
   Map<String, dynamic> toJson() => {
     if (_voice != null) 'voice': voice,
+    if (lyrics != null) 'lyrics': lyrics,
     if (_instructions != null) 'instructions': instructions,
     if (_responseFormat != null) 'response_format': responseFormat,
     if (_sampleRate != null) 'sample_rate': sampleRate,
@@ -152,6 +156,7 @@ class AudioRequestDefaults {
 
   factory AudioRequestDefaults.fromJson(Map<String, dynamic> json) =>
       AudioRequestDefaults(
+        lyrics: json['lyrics'] as String?,
         voice: json.containsKey('voice')
             ? ConfigValue(json['voice'] as String?)
             : null,

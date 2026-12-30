@@ -16,6 +16,7 @@ import '../../../models/audio/atlascloud.dart';
 import '../../../models/audio/channels.dart';
 import '../../../models/audio/exception.dart';
 import '../../../models/audio/request.dart';
+import '../../../models/audio/music.dart';
 import '../media_diagnostics.dart';
 import 'client.dart';
 
@@ -36,6 +37,7 @@ class AtlasCloudAudioClient extends AudioClient {
     List<Uint8List> references = const [],
   }) {
     final channel = lookupAudioChannelModel(providerType, request.modelId);
+    final musicModel = MusicProtocol.atlascloud.lookup(request.modelId);
     final parameters = request.parameters;
     if ((channel != null &&
             parameters.responseFormat !=
@@ -48,7 +50,15 @@ class AtlasCloudAudioClient extends AudioClient {
             references.isNotEmpty)) {
       throw const AudioException('invalid_reference');
     }
-    final music = request.modelId.startsWith('minimax/music-');
+    if (musicModel == MusicModel.mureka_instrumental ||
+        musicModel == MusicModel.mureka_song) {
+      return {
+        'model': request.modelId,
+        'prompt': request.prompt,
+        'lyrics': ?parameters.lyrics,
+      };
+    }
+    final music = musicModel == MusicModel.minimax;
     final seed = request.modelId == 'bytedance/seed-audio-1.0';
     final xai = request.modelId == 'xai/tts-v1';
     final voice = parameters.voice;
@@ -70,7 +80,8 @@ class AtlasCloudAudioClient extends AudioClient {
       'model': request.modelId,
       if (music) ...{
         'prompt': request.prompt,
-        'is_instrumental': true,
+        'is_instrumental': parameters.lyrics == null,
+        'lyrics': ?parameters.lyrics,
       } else
         'text': request.prompt,
       (xai ? 'voice_id' : 'voice'): ?requestVoice,

@@ -31,6 +31,7 @@ void main() {
       imageModels: ['picture'],
       videoModels: ['clip'],
       audioModels: ['speech'],
+      musicModels: ['minimax/music-3.0'],
       asrModels: ['transcript'],
     );
     final settings = AiSettings(
@@ -153,6 +154,7 @@ void main() {
       for (final kind in [
         AiModelKind.video,
         AiModelKind.audio,
+        AiModelKind.music,
         AiModelKind.asr,
       ]) {
         expect(

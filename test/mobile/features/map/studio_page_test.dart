@@ -377,6 +377,7 @@ void main() {
 }
 
 final _imageProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

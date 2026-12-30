@@ -2138,6 +2138,7 @@ class _ObservedSkillStore extends AgentSkillFileStore {
 const _materializationModel = 'fake-chat';
 
 final _materializationProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

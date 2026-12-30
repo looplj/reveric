@@ -1740,6 +1740,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
         imageModels: existing.imageModels,
         videoModels: existing.videoModels,
         audioModels: existing.audioModels,
+        musicModels: existing.musicModels,
       );
     }
     final newAiSettings = currentState.aiSettings.updateConfig(config);

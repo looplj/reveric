@@ -941,7 +941,7 @@ mixin _AiToolManagerRunMixin
     }
     if (owners.contains('providers') && subcommand == 'models') {
       return '\n[hint] Use Run providers models '
-          'provider_id=<id from providers list> kind=chat|image|video|audio|asr.';
+          'provider_id=<id from providers list> kind=chat|image|video|audio|music|asr.';
     }
     final calls = owners.map((owner) => 'Run $owner $subcommand').join(' or ');
     return '\n[hint] "$subcommand" belongs to $calls.';

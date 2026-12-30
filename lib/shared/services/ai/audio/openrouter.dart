@@ -1,4 +1,4 @@
-// 职责: 将音频提示词和参考素材提交到 OpenRouter Speech API 并将 PCM 响应无损封装为 WAV。
+// 职责: 处理 OpenRouter 语音二进制回执和 Lyria 音乐的 SSE 音频分片。
 // 关联文件:
 //   lib/shared/services/ai/audio/client.dart
 //   lib/shared/models/audio/channels.dart
@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import '../../../models/audio/exception.dart';
 import '../../../models/audio/request.dart';
+import '../../../models/audio/music.dart';
 import 'client.dart';
 
 class OpenRouterAudioClient extends AudioClient {
@@ -20,12 +21,33 @@ class OpenRouterAudioClient extends AudioClient {
   @override
   Uri get requestUrl => Uri.parse('https://openrouter.ai/api/v1/audio/speech');
   @override
+  Uri submissionUrl(AudioRequest request) =>
+      MusicProtocol.openrouter.lookup(request.modelId) == MusicModel.lyria
+      ? requestUrl.resolve('/api/v1/chat/completions')
+      : requestUrl;
+  @override
   Map<String, String> get headers => {'Authorization': 'Bearer $apiKey'};
   @override
   Map<String, dynamic> encode(
     AudioRequest request, {
     List<Uint8List> references = const [],
   }) {
+    if (MusicProtocol.openrouter.lookup(request.modelId) == MusicModel.lyria) {
+      return {
+        'model': request.modelId,
+        'modalities': ['audio', 'text'],
+        'stream': true,
+        'messages': [
+          {
+            'role': 'user',
+            'content': MusicModel.lyria.prompt(
+              request.prompt,
+              request.parameters.lyrics,
+            ),
+          },
+        ],
+      };
+    }
     if (!{'pcm', 'mp3'}.contains(request.parameters.responseFormat)) {
       throw const AudioException('invalid_config');
     }
@@ -73,18 +95,18 @@ class OpenRouterAudioClient extends AudioClient {
     // The PCM wire contract is signed 16-bit little-endian; rate and channel
     // count are supplied in Content-Type, not inferred from the model ID.
     final type = ContentType.parse(headers['content-type'] ?? '');
-    if (request.parameters.responseFormat == 'mp3') {
-      final id3 =
-          bytes.length >= 3 &&
-          bytes[0] == 0x49 &&
-          bytes[1] == 0x44 &&
-          bytes[2] == 0x33;
-      final frame =
-          bytes.length >= 4 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0;
-      if (type.mimeType != 'audio/mpeg' || (!id3 && !frame)) {
-        throw const FormatException('Invalid OpenRouter MP3 response');
+    if (MusicProtocol.openrouter.lookup(request.modelId) == MusicModel.lyria) {
+      if (type.mimeType != 'text/event-stream') {
+        throw const FormatException('Expected OpenRouter music stream');
       }
-      return AudioGenerationResult(bytes);
+      bytes = _musicBytes(bytes);
+      return _mp3(bytes);
+    }
+    if (request.parameters.responseFormat == 'mp3') {
+      if (type.mimeType != 'audio/mpeg') {
+        throw const FormatException('Invalid OpenRouter MP3 MIME');
+      }
+      return _mp3(bytes);
     }
     final rate = int.tryParse(type.parameters['rate'] ?? '');
     final channels = int.tryParse(type.parameters['channels'] ?? '');
@@ -116,6 +138,50 @@ class OpenRouterAudioClient extends AudioClient {
     header.setUint32(40, bytes.length, Endian.little);
     wav.setRange(44, wav.length, bytes);
     return AudioGenerationResult(wav);
+  }
+
+  AudioGenerationResult _mp3(Uint8List bytes) {
+    final id3 =
+        bytes.length >= 3 &&
+        bytes[0] == 0x49 &&
+        bytes[1] == 0x44 &&
+        bytes[2] == 0x33;
+    final frame =
+        bytes.length >= 4 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0;
+    if (!id3 && !frame) {
+      throw const FormatException('Invalid OpenRouter MP3 response');
+    }
+    return AudioGenerationResult(bytes);
+  }
+
+  // 每个 SSE 音频片段独立编码，拼接 Base64 字符串会破坏分片末尾的填充。
+  Uint8List _musicBytes(Uint8List body) {
+    final result = BytesBuilder(copy: false);
+    for (final line in const LineSplitter().convert(utf8.decode(body))) {
+      if (!line.startsWith('data:')) {
+        continue;
+      }
+      final payload = line.substring(5).trim();
+      if (payload == '[DONE]') {
+        if (result.isEmpty) {
+          throw const FormatException('Missing OpenRouter music audio');
+        }
+        return result.takeBytes();
+      }
+      final event = jsonDecode(payload) as Map<String, dynamic>;
+      final choice = (event['choices'] as List?)?.firstOrNull;
+      if (event['error'] != null || choice?['finish_reason'] == 'error') {
+        throw AudioException(
+          'rejected',
+          providerMessage: providerMessage(event),
+        );
+      }
+      final data = choice?['delta']?['audio']?['data'];
+      if (data is String && data.isNotEmpty) {
+        result.add(base64Decode(data));
+      }
+    }
+    throw const FormatException('Incomplete OpenRouter music stream');
   }
 
   @override

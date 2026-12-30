@@ -63,6 +63,36 @@ class AppDatabaseMigrations {
     }
   }
 
+  /// v13: 保留已选的 MiniMax 音乐型号，包括已停用及软删除的供应商。
+  Future<void> migrateToV13(Migrator m) => db.transaction(() async {
+    final table = db.aiProviders;
+    await m.addColumnIfMissing(table, table.musicModels);
+    final providers = await (db.select(
+      table,
+    )..where((row) => row.type.isIn(['minimax', 'atlascloud']))).get();
+    for (final provider in providers) {
+      final prefix = provider.type == 'atlascloud'
+          ? 'minimax/music-'
+          : 'music-';
+      final moved = provider.audioModels
+          .where((id) => id.trim().startsWith(prefix))
+          .toSet();
+      if (moved.isEmpty) {
+        continue;
+      }
+      await (db.update(
+        table,
+      )..where((row) => row.id.equals(provider.id))).write(
+        AiProvidersCompanion(
+          audioModels: Value(
+            provider.audioModels.where((id) => !moved.contains(id)).toList(),
+          ),
+          musicModels: Value({...provider.musicModels, ...moved}.toList()),
+        ),
+      );
+    }
+  });
+
   /// v6: 同次图片任务的有序候选结果。
   Future<void> migrateToV6(Migrator m) =>
       m.addColumnIfMissing(db.generationTasks, db.generationTasks.imageOutputs);

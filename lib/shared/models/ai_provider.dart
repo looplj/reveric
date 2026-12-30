@@ -32,6 +32,7 @@ import 'plugin/text.dart';
 import 'plugin/provider_registry.dart';
 import 'transcription/catalog.dart';
 import 'audio/channels.dart';
+import 'audio/music.dart';
 import 'image/channels.dart';
 import 'video/request.dart';
 
@@ -81,7 +82,7 @@ enum AiProviderType {
 
 enum ReasoningEffort { none, low, medium, high }
 
-enum AiModelKind { chat, image, video, audio, asr }
+enum AiModelKind { chat, image, video, audio, music, asr }
 
 /// 渠道上的型号 ID 由谁决定。
 enum ModelIdSource {
@@ -113,6 +114,7 @@ class AiProviderTypeConfig {
   final ImageProtocol? imageProtocol;
   final VideoProtocol? videoProtocol;
   final AudioProtocol? audioProtocol;
+  final MusicProtocol? musicProtocol;
   final UploadProtocol? uploadProtocol;
   final bool supportsAssetCertification;
 
@@ -128,6 +130,7 @@ class AiProviderTypeConfig {
     ImageProtocol? imageProtocol,
     VideoProtocol? videoProtocol,
     AudioProtocol? audioProtocol,
+    this.musicProtocol,
     this.uploadProtocol,
     this.supportsAssetCertification = false,
     this.fixedBaseUrl = false,
@@ -146,6 +149,7 @@ class AiProviderTypeConfig {
     if (imageProtocol != null) AiModelKind.image,
     if (videoProtocol != null) AiModelKind.video,
     if (audioProtocol != null) AiModelKind.audio,
+    if (musicProtocol != null) AiModelKind.music,
   };
 }
 
@@ -190,6 +194,7 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     fixedBaseUrl: true,
   ),
   'atlascloud': AiProviderTypeConfig(
+    musicProtocol: MusicProtocol.atlascloud,
     supportsAssetCertification: true,
     displayName: 'AtlasCloud',
     uploadProtocol: UploadProtocol.atlascloud_media,
@@ -290,6 +295,7 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     usesNewApi: true,
   ),
   'openrouter': AiProviderTypeConfig(
+    musicProtocol: MusicProtocol.openrouter,
     displayName: 'OpenRouter',
     modelIdSource: ModelIdSource.registered,
     textModelKinds: _chatOnlyKinds,
@@ -310,6 +316,7 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     textModelKinds: _chatOnlyKinds,
   ),
   'qwen': AiProviderTypeConfig(
+    musicProtocol: MusicProtocol.bailian,
     displayName: 'Qwen',
     modelIdSource: ModelIdSource.open,
     textModelKinds: _chatOnlyKinds,
@@ -327,6 +334,7 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     fixedBaseUrl: true,
   ),
   'gemini': AiProviderTypeConfig(
+    musicProtocol: MusicProtocol.gemini,
     displayName: 'Gemini',
     modelIdSource: ModelIdSource.open,
     textModelKinds: _chatOnlyKinds,
@@ -386,6 +394,7 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     fixedBaseUrl: true,
   ),
   'minimax': AiProviderTypeConfig(
+    musicProtocol: MusicProtocol.minimax,
     displayName: 'MiniMax',
     modelIdSource: ModelIdSource.open,
     textModelKinds: _chatOnlyKinds,
@@ -534,6 +543,7 @@ String qwenBaseUrl(String value) {
 
 final List<AiProvider> aiProviderBuiltinDefaults = [
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     id: 'modelgo',
     name: 'ModelGo',
@@ -556,6 +566,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     id: 'api88',
     name: '88API',
@@ -578,6 +589,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     id: 'apibar',
     name: 'APIBar',
@@ -600,6 +612,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     id: 'metaso',
     name: '秘塔科技',
@@ -628,6 +641,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     id: 'compshare',
     name: '优云智算',
@@ -650,6 +664,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     id: 'token91',
     name: '91Token',
@@ -672,6 +687,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     id: 'bach',
     name: 'Bach',
@@ -698,6 +714,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     id: 'apikey',
     name: 'APIKEY.FAN',
@@ -720,6 +737,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     id: 'noonoo',
     name: 'noonoo.ai',
@@ -742,6 +760,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -764,6 +783,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -790,6 +810,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -812,6 +833,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -842,6 +864,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -875,6 +898,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -909,6 +933,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -939,6 +964,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -961,6 +987,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -983,6 +1010,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     deletedAt: notDeletedSentinel,
   ),
   AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],
@@ -1106,6 +1134,7 @@ extension AiProviderX on AiProvider {
       availableImageModels.isNotEmpty ||
       availableVideoModels.isNotEmpty ||
       availableAudioModels.isNotEmpty ||
+      availableMusicModels.isNotEmpty ||
       availableAsrModels.isNotEmpty;
 
   String? get enableValidationMessage {
@@ -1163,8 +1192,23 @@ extension AiProviderX on AiProvider {
       : const [];
 
   List<String> get availableAudioModels => supportsModelKind(AiModelKind.audio)
-      ? _normalizeModels(audioModels)
+      ? _normalizeModels(
+          audioModels,
+        ).where((id) => typeConfig.musicProtocol?.lookup(id) == null).toList()
       : const [];
+
+  List<String> get availableMusicModels => supportsModelKind(AiModelKind.music)
+      ? _normalizeModels(
+          musicModels,
+        ).where((id) => typeConfig.musicProtocol!.lookup(id) != null).toList()
+      : const [];
+
+  bool hasMusicEndpoint(String id) =>
+      typeConfig.musicProtocol?.lookup(id) != MusicModel.happyshrimp ||
+      isHappyShrimpWorkspace(Uri.tryParse(effectiveBaseUrl.trim()));
+
+  bool hasAudioGenerationModel(String id) =>
+      availableAudioModels.contains(id) || availableMusicModels.contains(id);
 
   List<String> get availableVideoModels => supportsModelKind(AiModelKind.video)
       ? _normalizeModels(videoModels)
@@ -1181,6 +1225,7 @@ extension AiProviderX on AiProvider {
       AiModelKind.image => availableImageModels,
       AiModelKind.video => availableVideoModels,
       AiModelKind.audio => availableAudioModels,
+      AiModelKind.music => availableMusicModels,
       AiModelKind.asr => availableAsrModels,
     };
   }
@@ -1268,7 +1313,10 @@ final class AiModelDirectory {
       options: options,
       preferredOptionId: defaultOptionId,
     ),
-    AiModelKind.video || AiModelKind.audio || AiModelKind.asr => null,
+    AiModelKind.video ||
+    AiModelKind.audio ||
+    AiModelKind.music ||
+    AiModelKind.asr => null,
   };
 
   String? reasoningEffortFor(
@@ -1658,7 +1706,10 @@ class AiSettings {
   String? defaultOptionIdForKind(AiModelKind kind) => switch (kind) {
     AiModelKind.chat => defaultChatModelId,
     AiModelKind.image => defaultImageModelId,
-    AiModelKind.video || AiModelKind.audio || AiModelKind.asr => null,
+    AiModelKind.video ||
+    AiModelKind.audio ||
+    AiModelKind.music ||
+    AiModelKind.asr => null,
   };
 
   AiSettings setDefaultOptionId(AiModelKind kind, String? optionId) {
@@ -1678,6 +1729,7 @@ class AiSettings {
       AiModelKind.image => copyWith(defaultImageModelId: optionId),
       AiModelKind.video ||
       AiModelKind.audio ||
+      AiModelKind.music ||
       AiModelKind.asr => throw UnsupportedError(
         '${kind.name} requests choose their model explicitly',
       ),

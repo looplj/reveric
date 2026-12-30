@@ -71,6 +71,7 @@ void main() {
 
 AiProvider _provider({String proxyUrl = ''}) {
   return AiProvider(
+    musicModels: const [],
     asrModels: const [],
     audioModels: const [],
     videoModels: const [],

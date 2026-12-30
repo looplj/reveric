@@ -584,6 +584,33 @@ class ProviderConfigForm extends HookWidget {
                     ),
                   ),
                 ],
+                if (config.supportsModelKind(AiModelKind.music)) ...[
+                  const SizedBox(height: RevericSpacing.lg),
+                  ProviderModelsEditor(
+                    key: ValueKey((config.id, AiModelKind.music)),
+                    label: context.t(LocaleKeys.providerMusicModelsLabel),
+                    hint: context.t(LocaleKeys.providerModelIdHint),
+                    models: config.availableMusicModels,
+                    allowManualAdd: false,
+                    onChanged: (models) => saveChange(
+                      (current) => current.copyWith(musicModels: models),
+                    ),
+                    fetchButton: _buildFetchButton(
+                      context,
+                      config,
+                      config.availableMusicModels,
+                      (models) => saveChange(
+                        (current) => current.copyWith(musicModels: models),
+                      ),
+                      kind: AiModelKind.music,
+                    ),
+                  ),
+                  if (config.type == 'qwen')
+                    Text(
+                      context.t(LocaleKeys.providerMusicWorkspace),
+                      style: typo.uiSmall.copyWith(color: colors.textMuted),
+                    ),
+                ],
                 if (config.supportsModelKind(AiModelKind.asr)) ...[
                   const SizedBox(height: RevericSpacing.lg),
                   ProviderTranscriptionSettings(
@@ -718,7 +745,9 @@ class ProviderConfigForm extends HookWidget {
     AiModelKind kind = AiModelKind.chat,
   }) {
     final ready =
-        kind == AiModelKind.asr || provider.hasCredentialConfiguration;
+        kind == AiModelKind.asr ||
+        kind == AiModelKind.music ||
+        provider.hasCredentialConfiguration;
     return TextButton.icon(
       icon: RevericIcon(RevericIcons.download, size: 14),
       label: Text(context.t(LocaleKeys.providerFetchModels)),
@@ -999,6 +1028,12 @@ Future<List<String>> fetchProviderModels(
   AiModelKind kind = AiModelKind.chat,
   MediaCatalogCache? cache,
 }) async {
+  if (kind == AiModelKind.music) {
+    return {
+      ...musicModelsForProvider(config.type),
+      ...config.availableMusicModels,
+    }.toList();
+  }
   if (kind == AiModelKind.asr && config.typeEnum != AiProviderType.openrouter) {
     return asrModelsForProvider(config.type);
   }
@@ -1177,6 +1212,11 @@ Future<List<String>> fetchProviderModels(
             .toList(),
     };
 
+    if (kind == AiModelKind.chat && config.typeConfig.musicProtocol != null) {
+      models.removeWhere(
+        (id) => config.typeConfig.musicProtocol!.lookup(id) != null,
+      );
+    }
     if (config.typeEnum == AiProviderType.openrouter) {
       if (kind == AiModelKind.audio ||
           kind == AiModelKind.video ||

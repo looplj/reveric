@@ -29,6 +29,7 @@ List<String> configuredProviderModels(AiProvider provider, String kind) {
     'image' => provider.imageModels,
     'video' => provider.videoModels,
     'audio' => provider.audioModels,
+    'music' => provider.musicModels,
     'asr' => provider.asrModels,
     _ => const <String>[],
   };
@@ -48,7 +49,7 @@ Map<String, dynamic> providerModelResource(
   final capabilities = switch (kind) {
     'image' => _image(provider, model),
     'video' => _video(provider, model),
-    'audio' => _audio(provider, model),
+    'audio' || 'music' => _audio(provider, model),
     'asr' => _asr(provider, model),
     _ => null,
   };
@@ -62,7 +63,9 @@ Map<String, dynamic> providerModelResource(
       ? 'provider_disabled'
       : !provider.isPlatformSupported
       ? 'unsupported_platform'
-      : !provider.hasCredentialConfiguration || !provider.hasBaseUrl
+      : !provider.hasCredentialConfiguration ||
+            !provider.hasBaseUrl ||
+            (kind == 'music' && !provider.hasMusicEndpoint(model))
       ? 'configuration_required'
       : !provider.supportsModel(model, kind: modelKind)
       ? 'model_disabled_or_unsupported'
@@ -268,21 +271,30 @@ Map<String, dynamic>? _audio(AiProvider provider, String model) {
           caps.supportsAudioReferencePlaceholders,
       'requires_all_audio_references_mentioned':
           channel.protocolOptions.requiresAllAudioReferencesMentioned,
-      'output_formats': switch (provider.typeConfig.audioProtocol!) {
-        AudioProtocol.seed_audio ||
-        AudioProtocol.qwen_tts ||
-        AudioProtocol.compshare_tts => ['wav'],
-        AudioProtocol.atlascloud_audio => [
-          channel.requestDefaults.responseFormat!,
-        ],
-        AudioProtocol.openai_speech ||
-        AudioProtocol.moss_audio ||
-        AudioProtocol.mimo_tts => ['mp3', 'wav'],
-        AudioProtocol.minimax_music => ['mp3'],
-        AudioProtocol.openrouter_speech => ['pcm', 'mp3'],
-        AudioProtocol.new_api_speech =>
-          channel.catalogId.contains('gemini-') ? ['wav'] : ['mp3', 'wav'],
+      if (channel.music case final music?) ...{
+        'supports_lyrics': music.acceptsLyrics,
+        'requires_lyrics': music.requiresLyrics,
+        'max_lyrics_characters': music.maxLyrics,
       },
+      'output_formats': channel.music != null
+          ? ['mp3']
+          : switch (provider.typeConfig.audioProtocol!) {
+              AudioProtocol.seed_audio ||
+              AudioProtocol.qwen_tts ||
+              AudioProtocol.compshare_tts => ['wav'],
+              AudioProtocol.atlascloud_audio => [
+                channel.requestDefaults.responseFormat!,
+              ],
+              AudioProtocol.openai_speech ||
+              AudioProtocol.moss_audio ||
+              AudioProtocol.mimo_tts => ['mp3', 'wav'],
+              AudioProtocol.minimax_music => ['mp3'],
+              AudioProtocol.openrouter_speech => ['pcm', 'mp3'],
+              AudioProtocol.new_api_speech =>
+                channel.catalogId.contains('gemini-')
+                    ? ['wav']
+                    : ['mp3', 'wav'],
+            },
       'references': {
         for (final entry in caps.references.entries)
           entry.key: {

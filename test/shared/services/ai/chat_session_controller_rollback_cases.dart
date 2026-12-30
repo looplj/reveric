@@ -3124,6 +3124,7 @@ void main() {
 const _materializationModel = 'fake-chat';
 
 final _materializationProvider = AiProvider(
+  musicModels: const [],
   asrModels: const [],
   audioModels: const [],
   videoModels: const [],

@@ -27,7 +27,7 @@ void main() {
   });
   setUp(() => rootBundle.clear());
   for (final (platform, type, model) in [
-    (TargetPlatform.macOS, 'minimax', 'music-3.0'),
+    (TargetPlatform.macOS, 'minimax', 'speech-2.8-hd'),
     (TargetPlatform.android, 'doubao_audio', 'seed-audio-1.0'),
   ]) {
     testWidgets('$type audio models can be added and removed on $platform', (
@@ -79,6 +79,14 @@ void main() {
       );
       expect(find.byType(RevericCheckbox), findsNothing);
       expect(find.text('existing-audio-model'), findsOneWidget);
+      if (type == 'minimax') {
+        await tester.enterText(find.byType(TextField), 'music-3.0');
+        await tester.tap(find.text('Add'));
+        await tester.pump();
+        expect(provider.audioModels, ['existing-audio-model']);
+        expect(find.byType(SnackBar), findsOneWidget);
+        await tester.pumpAndSettle();
+      }
       await tester.enterText(find.byType(TextField), model);
       await tester.tap(find.text('Add'));
       await tester.pump();

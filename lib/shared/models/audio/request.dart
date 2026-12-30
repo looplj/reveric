@@ -12,6 +12,7 @@ import '../ai_provider.dart';
 import 'exception.dart';
 import 'catalog.dart';
 import 'channels.dart';
+import 'music.dart';
 export 'config.dart' show AudioRequestDefaults, ConfigValue;
 
 class AudioReference {
@@ -126,6 +127,19 @@ class AudioCapabilities {
   AudioChannelModel? get _channel => providerType == null
       ? null
       : audioModelOptions(providerType!, modelId, providerId: providerId);
+  MusicModel? get music {
+    if (providerType != null) {
+      return _channel?.music;
+    }
+    for (final protocol in MusicProtocol.values) {
+      final model = protocol.models[modelId];
+      if (model != null) {
+        return model;
+      }
+    }
+    return null;
+  }
+
   bool get supportsVoiceSelection =>
       _channel?.supportsVoiceSelection ?? model.requiresVoice;
 
@@ -134,14 +148,17 @@ class AudioCapabilities {
       return _channel?.capabilities ??
           (throw const AudioException('invalid_config'));
     }
-    return lookupAudioModel(modelId)?.capabilities ??
+    return music?.entry.capabilities ??
+        lookupAudioModel(modelId)?.capabilities ??
         (throw const AudioException('invalid_config'));
   }
 
   static bool supports(AiProvider provider) =>
-      provider.typeConfig.audioProtocol != null;
+      provider.typeConfig.audioProtocol != null ||
+      provider.typeConfig.musicProtocol != null;
   bool supportsProvider(AiProvider provider) =>
-      (supports(provider) && provider.availableAudioModels.contains(modelId)) ||
+      (supports(provider) && provider.hasAudioGenerationModel(modelId)) ||
+      provider.typeConfig.musicProtocol?.lookup(modelId) != null ||
       lookupAudioChannelModel(
             provider.type,
             modelId,
@@ -215,10 +232,28 @@ class AudioCapabilities {
   void validate(AudioRequest request) {
     final model = this.model;
     final limit = model.maxPromptCharacters;
+    final song = music;
+    final prompt =
+        song?.prompt(request.prompt, request.parameters.lyrics) ??
+        request.prompt;
     if (request.modelId != modelId ||
         request.prompt.trim().isEmpty ||
-        (limit != null && request.prompt.runes.length > limit)) {
+        (limit != null && prompt.runes.length > limit)) {
       throw const AudioException('audio_prompt_length');
+    }
+    final lyrics = request.parameters.lyrics;
+    if (lyrics != null &&
+        (song == null ||
+            !song.acceptsLyrics ||
+            lyrics.trim().isEmpty ||
+            (song.maxLyrics != null &&
+                lyrics.runes.length > song.maxLyrics!))) {
+      throw const AudioException('invalid_config');
+    }
+    if (song != null &&
+        ((song.requiresLyrics && lyrics == null) ||
+            request.parameters.voice != null)) {
+      throw const AudioException('invalid_config');
     }
     if (model.requiresVoice &&
         request.references.isEmpty &&
@@ -306,6 +341,7 @@ AudioRequest resolveAudioRequest(String providerType, AudioRequest request) {
     providerId: request.providerId,
   ).validate(resolved);
   if (resolved.parameters.responseFormat == null ||
+      (channel.music != null && resolved.parameters.responseFormat != 'mp3') ||
       (resolved.parameters.sampleRate != null &&
           resolved.parameters.sampleRate! <= 0) ||
       (resolved.parameters.bitrate != null &&

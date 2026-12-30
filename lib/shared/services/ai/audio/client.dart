@@ -43,6 +43,7 @@ abstract class AudioClient {
   Uri get requestUrl;
   Uri submissionUrl(AudioRequest request) => requestUrl;
   Map<String, String> get headers;
+  Map<String, String> get submitHeaders => const {};
   bool isSuccessfulStatus(int status) => status == 200;
   Map<String, dynamic> encode(
     AudioRequest request, {
@@ -72,6 +73,7 @@ abstract class AudioClient {
       'POST',
       endpoint,
       body: body,
+      extraHeaders: submitHeaders,
       audioRequest: request,
       abortTrigger: abortTrigger,
     );

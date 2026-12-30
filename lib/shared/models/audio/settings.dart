@@ -1,4 +1,4 @@
-// 职责: 从音频节点样式读取与当前供应商和模型匹配的语音参数。
+// 职责: 从音频节点样式读取与当前供应商和模型匹配的语音参数和歌词。
 // 关联文件:
 //   lib/shared/models/audio/config.dart
 //   lib/shared/services/production/canvas_service.dart
