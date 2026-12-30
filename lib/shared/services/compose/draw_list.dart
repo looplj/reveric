@@ -162,10 +162,36 @@ class ComposeConfig {
   };
 }
 
+/// 一次脚本加载共用的编译产物。帧指令只引用列表下标和当帧的参数。
+class ComposeProgram {
+  const ComposeProgram({
+    required this.name,
+    required this.key,
+    required this.bundle,
+    required this.input,
+    required this.uniformCount,
+    this.vertices,
+    this.indices,
+  });
+  final String name, key;
+  final Uint8List bundle;
+  final bool input;
+  final int uniformCount;
+  final Float32List? vertices;
+  final Uint16List? indices;
+  bool get mesh => vertices != null;
+}
+
 class ComposeFramePlan {
   /// 仅供测试构造可信指令。脚本输入必须经 [ComposeFramePlan.fromJson] 校验。
   @visibleForTesting
-  const ComposeFramePlan({required this.frame, required this.ops});
+  const ComposeFramePlan({
+    required this.frame,
+    required this.ops,
+    this.programs = const [],
+  });
+
+  final List<ComposeProgram> programs;
 
   final int frame;
 
@@ -174,9 +200,13 @@ class ComposeFramePlan {
 
   /// 仅比较绘制内容。帧号用于计算画面持续时间，不参与判重。
   bool hasSameDrawingAs(ComposeFramePlan other) =>
-      _sameDrawValue(ops, other.ops);
+      identical(programs, other.programs) && _sameDrawValue(ops, other.ops);
 
-  factory ComposeFramePlan.fromJson(int frame, Object? raw) {
+  factory ComposeFramePlan.fromJson(
+    int frame,
+    Object? raw, {
+    List<ComposeProgram> programs = const [],
+  }) {
     if (raw is! List) {
       throw ComposeException(
         'invalid_script',
@@ -189,6 +219,32 @@ class ComposeFramePlan {
         'Frame $frame exceeded maximum $composeMaxOpsPerFrame draw operations.',
       );
     }
+    var shaderCalls = 0;
+    void checkProgram(Map call, int index, {bool input = false}) {
+      final id = call['program'], values = call['values'];
+      if (id is! int ||
+          id < 0 ||
+          id >= programs.length ||
+          programs[id].input != input ||
+          programs[id].mesh != (!input && call['op'] == 'drawMesh') ||
+          values is! List ||
+          values.length != 4 * (1 + programs[id].uniformCount) ||
+          values.any((x) => x is! num || x.abs() > 3.4028234e38)) {
+        throw ComposeException(
+          'invalid_script',
+          'Invalid shader invocation.',
+          details: {'frame': frame, 'op_index': index, 'field': 'program'},
+        );
+      }
+      if (++shaderCalls > 32) {
+        throw ComposeException(
+          'resource_limit',
+          'At most 32 custom shader calls per frame.',
+          details: {'frame': frame, 'op_index': index},
+        );
+      }
+    }
+
     final ops = <Map<String, dynamic>>[];
     for (var i = 0; i < raw.length; i++) {
       final item = raw[i];
@@ -208,6 +264,18 @@ class ComposeFramePlan {
         );
       }
       _validateDrawing(op, frame, i);
+      if (type == 'drawMesh' ||
+          (type == 'drawShader' && op.containsKey('program'))) {
+        checkProgram(op, i);
+      }
+      final effects = op['effects'];
+      if (effects is List) {
+        for (final effect in effects) {
+          if (effect is Map && effect['type'] == 'custom') {
+            checkProgram(effect, i, input: true);
+          }
+        }
+      }
       ops.add(op);
     }
     for (final (i, op) in ops.indexed) {
@@ -240,7 +308,11 @@ class ComposeFramePlan {
         }
       }
     }
-    return ComposeFramePlan(frame: frame, ops: List.unmodifiable(ops));
+    return ComposeFramePlan(
+      frame: frame,
+      ops: List.unmodifiable(ops),
+      programs: programs,
+    );
   }
 }
 
@@ -307,6 +379,7 @@ const _knownDrawOps = <String>{
   'drawVideo',
   'drawImage',
   'drawShader',
+  'drawMesh',
   'drawParticles',
   'drawVertices',
   'drawAtlas',

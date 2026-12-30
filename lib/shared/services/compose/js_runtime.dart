@@ -16,6 +16,7 @@ import 'package:fjs/fjs.dart';
 import '../javascript.dart';
 import 'draw_list.dart';
 import 'prelude.dart';
+import 'shader_compiler.dart';
 import 'text_layout.dart';
 
 class ComposeRuntimeLimits {
@@ -40,7 +41,9 @@ class ComposeRuntimeLimits {
 
 /// 持有单个已加载合成脚本的 QuickJS 会话，可跨多个分块高效复用，无需每块重新编译脚本。
 class ComposeJsSession {
-  ComposeJsSession._(this._engine, this.config, this._limits);
+  ComposeJsSession._(this._engine, this.config, this._limits, this.programs);
+
+  final List<ComposeProgram> programs;
 
   final JsEngine _engine;
   final ComposeConfig config;
@@ -94,6 +97,12 @@ class ComposeJsSession {
         stage: 'config',
         limits: limits,
       );
+      if (configRaw is JsValue_Array) {
+        final packet = _unpack(configRaw, 'programs');
+        final config = ComposeConfig.fromJson(packet['config']);
+        final programs = await compileComposeShaders(packet['programs']);
+        return ComposeJsSession._(engine, config, limits, programs);
+      }
       if (configRaw is! JsValue_String) {
         throw const ComposeException(
           'invalid_script',
@@ -101,7 +110,7 @@ class ComposeJsSession {
         );
       }
       final config = ComposeConfig.fromJson(jsonDecode(configRaw.field0));
-      return ComposeJsSession._(engine, config, limits);
+      return ComposeJsSession._(engine, config, limits, const []);
     } catch (_) {
       await _safeClose(engine);
       rethrow;
@@ -257,7 +266,13 @@ class ComposeJsSession {
             'Missing frame ${frames[i]}.',
           );
         }
-        plans.add(ComposeFramePlan.fromJson(frames[i], entry['ops']));
+        plans.add(
+          ComposeFramePlan.fromJson(
+            frames[i],
+            entry['ops'],
+            programs: programs,
+          ),
+        );
       }
       return plans;
     }

@@ -1,6 +1,6 @@
 # 文件访问与移动端存储
 
-适用于文件选择、目录选择、附件、导入、导出、备份、临时文件、`File` / `Directory`、`XFile`、`getDirectoryPath`、Android 原生文件桥接等改动。
+适用于磁盘缓存目录、文件选择、目录选择、附件、导入、导出、备份、临时文件、`File` / `Directory`、`XFile`、`getDirectoryPath`、Android 原生文件桥接等改动。
 
 ## 核心模型
 
@@ -8,6 +8,12 @@
 - `dart:io File/Directory` 只直接用于：App 自己的 `applicationSupport` / `documents` / `cache` / `temporary` 目录，以及桌面端明确可访问的普通文件系统路径。移动端用户目录必须经过平台适配层。
 - 文件选择与目录选择不是同一份契约：某些插件会把单文件复制到缓存后返回可读路径，但目录选择可能只返回不可直接遍历的 URI 或转换后的裸路径。必须分别验证，不能用单文件导入成功推断目录导入可用。
 - 先区分资源的三种身份：系统 URI（访问授权）、App 临时副本路径（`dart:io` 读取）和展示名称（数据库标题/UI）。展示名称不能从临时副本路径推导。
+
+## 磁盘缓存目录
+
+- 新增的应用级、跨会话复用的磁盘缓存统一放在 `<ApplicationSupport>/cache/<模块名>/` 下。用 `p.join(RevericPaths.supportRoot, 'cache', 'compose_shaders')` 构造 Compose 着色器缓存路径，其他模块使用各自的子目录。
+- 缓存根目录不随用户选择的文件工作区迁移。不要用 `getApplicationCacheDirectory()` 另建跨会话缓存目录。导入、导出等单次操作的临时副本仍遵循下方的临时文件规则。
+- 各模块只管理自己的缓存子目录，不得整体清空 `cache/`。已有独立目录（如 `<ApplicationSupport>/network_image_cache/`）沿用原有路径和清理范围，删除边界见 `.agents/rules/data-deletion.md`。
 
 ## 作品登记与内容库路径
 

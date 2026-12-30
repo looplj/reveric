@@ -66,7 +66,7 @@
 | 新增、修改或删除用户可见文案、AI 提示词 | `.agents/rules/i18n.md` |
 | 撰写应用内更新说明、补录历史版本或准备发布文案 | `.agents/rules/change-logs.md` |
 | 搜索、过滤或昂贵 query | `.agents/rules/search-debounce.md` |
-| 作品归属与身份、内容库路径、文件选择、目录选择、附件、导入、导出、备份、临时文件或移动端路径 | `.agents/rules/file-access.md` |
+| 作品归属与身份、内容库路径、磁盘缓存目录、文件选择、目录选择、附件、导入、导出、备份、临时文件或移动端路径 | `.agents/rules/file-access.md` |
 | 错误、fallback、必备依赖或 DB 写日志 | `.agents/rules/error-handling.md` |
 | 第三方 library / SDK 或本地 dependency override | `.agents/rules/local-dependencies.md` |
 | 在根目录 `third/` 引入、修改、升级或移除第三方源码及其补丁 | `.agents/rules/third-party.md` |

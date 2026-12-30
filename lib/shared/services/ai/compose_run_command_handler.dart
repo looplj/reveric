@@ -483,7 +483,10 @@ Map<String, dynamic> _composeFailure(ComposeException error) => {
     'conflict' => 'conflict',
     'cancelled' => 'cancelled',
     'timeout' || 'memory_limit' || 'resource_limit' => 'resource_exhausted',
-    'invalid_argument' || 'invalid_script' => 'invalid_argument',
+    'invalid_argument' ||
+    'invalid_script' ||
+    'shader_compile_error' => 'invalid_argument',
+    'unsupported' => 'unsupported',
     _ => 'failed_precondition',
   },
   'error': error.message,

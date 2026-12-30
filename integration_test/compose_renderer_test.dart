@@ -15,6 +15,7 @@ import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/frame_decoder.dart';
 import 'package:reveric/shared/services/compose/js_runtime.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/utils/storage_paths.dart';
 
 class _TextureDecoder extends ComposeFrameDecoder {
   _TextureDecoder(this.texture)
@@ -325,6 +326,123 @@ void main() {
         }
       }
     },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'desktop shader inputs preserve crop, alpha, transforms and seams',
+    () async {
+      final recording = ui.PictureRecorder();
+      final canvas = ui.Canvas(recording);
+      canvas.drawColor(const ui.Color(0xff0000ff), ui.BlendMode.src);
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(0, 0, 80, 160),
+        ui.Paint()..color = const ui.Color(0xffff0000),
+      );
+      final picture = recording.endRecording();
+      final texture = await picture.toImage(160, 160);
+      picture.dispose();
+      addTearDown(texture.dispose);
+      final decoder = _TextureDecoder(texture);
+      addTearDown(decoder.dispose);
+      final renderer = ComposeCanvasRenderer();
+      addTearDown(renderer.releaseTextures);
+      await RevericPaths.initialize();
+      final session = await ComposeJsSession.open(r"""
+      const field=std.fragment('vec4 mainImage(vec2 uv){return vec4(uv,progress,1.0);}');
+      const flip=std.fragment({input:true,fragment:
+        'vec4 mainImage(vec2 uv){return sampleSource(vec2(1.-uv.x,uv.y));}'});
+      const tile=std.mesh({grid:[2,2], uniforms:{x:'float',color:'vec3'},varyings:{tint:'vec3'},
+        vertex:'vec2 mainVertex(vec2 uv,vec4 attr){tint=color;return uv*40.0+vec2(x,0.0);}',
+        fragment:'vec4 mainImage(vec2 uv){return vec4(tint,1.0);}'});
+      compose({config:{width:320,height:180,fps:24,durationFrames:2,sources:{test:{path:'image.png'}}},
+        renderFrame(c,f){
+          c.layer({effects:[{type:flip}]},d=>d.drawShader(field));
+          c.drawImage('test',{srcRect:[0,0,80,160],dstRect:[0,0,80,80],effects:[{type:flip}],opacity:0.5});
+          c.drawVideo('test',0,{dstRect:[240,0,80,80],effects:[{type:flip},{type:flip}]});
+          c.layer({position:[100.5,90],scale:1.25},d=>{
+            d.drawMesh(tile,{params:{x:0,color:[1,0,0]}});
+            d.drawMesh(tile,{params:{x:40,color:[0,1,0]}});
+          });
+        }});
+    """);
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([1, 0, 1]);
+      for (final scale in [1.0, .5]) {
+        Uint8List? first;
+        for (final plan in plans) {
+          final raw = await renderer.renderFrame(
+            plan,
+            width: 320,
+            height: 180,
+            decoder: decoder,
+            scale: scale,
+          );
+          List<int> at(int x, int y) {
+            final index =
+                4 *
+                ((y * scale).floor() * (320 * scale).round() +
+                    (x * scale).floor());
+            return raw.sublist(index, index + 3);
+          }
+
+          expect(at(40, 40)[0], closeTo(239, 3));
+          expect(at(40, 40)[2], closeTo(127 * plan.frame, 3));
+          expect(at(128, 40)[0], closeTo(153, 3));
+          expect(at(128, 40)[1], closeTo(57, 3));
+          expect(at(128, 40)[2], closeTo(255 * plan.frame, 2));
+          expect(at(250, 40), [255, 0, 0]);
+          expect(at(310, 40), [0, 0, 255]);
+          expect(at(120, 110), [255, 0, 0]);
+          expect(at(180, 110), [0, 255, 0]);
+          expect(at(150, 110)[2], lessThan(3));
+          if (plan.frame == 1) {
+            first ??= raw;
+            expect(raw, first);
+          }
+        }
+      }
+      // 在 Metal 上也覆盖非 Apple 的像素上传路径。只有静态图片进入图集缓存。
+      final upload = ComposeCanvasRenderer(wrapGpuImages: false);
+      addTearDown(upload.releaseTextures);
+      List<Object>? previous;
+      for (final plan in plans) {
+        final pixels = await upload.renderFrame(
+          plan,
+          width: 320,
+          height: 180,
+          decoder: decoder,
+        );
+        expect(pixels[(40 * 320 + 128) * 4 + 2], closeTo(255 * plan.frame, 2));
+        expect(upload.cachedGpuImageCount, 1);
+        final textures = upload.shaderUploadTextures;
+        expect(textures, hasLength(3)); // 离屏层、视频源、第一道滤镜输出。
+        expect(textures.toSet(), hasLength(3));
+        if (previous != null) {
+          for (var i = 0; i < textures.length; i++) {
+            expect(textures[i], same(previous[i]));
+          }
+        }
+        previous = textures;
+      }
+      await upload.renderFrame(
+        ComposeFramePlan(frame: 0, ops: const [], programs: session.programs),
+        width: 320,
+        height: 180,
+        decoder: decoder,
+      );
+      expect(upload.shaderUploadTextures, isEmpty);
+      expect(upload.cachedGpuImageCount, 1);
+      final png = await renderer.renderFrame(
+        plans.first,
+        width: 320,
+        height: 180,
+        decoder: decoder,
+        asPng: true,
+      );
+      expect(png.take(4), [137, 80, 78, 71]);
+    },
+    skip: Platform.isIOS || Platform.isAndroid,
     timeout: const Timeout(Duration(minutes: 1)),
   );
 

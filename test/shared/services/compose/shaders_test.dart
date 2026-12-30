@@ -1,0 +1,452 @@
+// 职责: 在桌面端用 QuickJS 和同版 impellerc 验证自定义着色器的注册、传输和诊断。
+// 关联文件:
+//   lib/shared/services/compose/shader_compiler.dart
+//   lib/shared/services/compose/shader_prelude.dart
+//   lib/shared/services/compose/js_runtime.dart
+//   lib/shared/services/compose/render_orchestrator.dart
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:reveric/shared/services/compose/draw_list.dart';
+import 'package:reveric/shared/services/compose/js_runtime.dart';
+import 'package:reveric/shared/services/compose/render_orchestrator.dart';
+import 'package:reveric/shared/services/compose/shader_compiler.dart';
+import 'package:reveric/shared/services/compose/spec.dart';
+import 'package:reveric/shared/utils/storage_paths.dart';
+
+import '../../../helpers/fjs_library.dart';
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.root);
+  final Directory root;
+  @override
+  Future<String> getApplicationSupportPath() async => root.path;
+}
+
+class _CompilerFile extends Fake implements File {
+  _CompilerFile(this.path);
+  @override
+  final String path;
+  int reads = 0;
+
+  @override
+  Future<bool> exists() async => true;
+
+  @override
+  Stream<List<int>> openRead([int? start, int? end]) {
+    if (++reads == 1) {
+      return Stream.error(const FileSystemException('temporary read failure'));
+    }
+    return File(path).openRead(start, end);
+  }
+}
+
+// 每个 isolate 有独立的编译器摘要缓存，避免依赖测试执行顺序。
+Future<(String, int)> _retryCompilerRead(Directory root) async {
+  PathProviderPlatform.instance = _Paths(root);
+  await RevericPaths.initialize();
+  const definitions = [
+    {
+      'name': 'test',
+      'uniforms': <String, String>{},
+      'fragment': 'vec4 mainImage(vec2 uv){return vec4(1.);}',
+    },
+  ];
+  late _CompilerFile compiler;
+  String? code;
+  try {
+    await IOOverrides.runZoned(
+      () => compileComposeShaders(definitions),
+      createFile: (path) => compiler = _CompilerFile(path),
+    );
+  } on ComposeException catch (error) {
+    code = error.code;
+  }
+  await compileComposeShaders(definitions);
+  await compileComposeShaders(definitions);
+  return (code!, compiler.reads);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(initFjsForTest);
+  late Directory root;
+  setUp(() async {
+    final previous = PathProviderPlatform.instance;
+    root = await Directory.systemTemp.createTemp('compose_glsl_test_');
+    PathProviderPlatform.instance = _Paths(root);
+    addTearDown(() async {
+      PathProviderPlatform.instance = previous;
+      await root.delete(recursive: true);
+    });
+    await RevericPaths.initialize();
+  });
+
+  String script(String init, String draw) =>
+      '''
+  $init
+  compose({config:{width:320,height:180,fps:24,durationFrames:48},
+    renderFrame(ctx,f,t){$draw}
+  });
+  ''';
+  test(
+    'local clock, typed params, input effects and immutable mesh data',
+    () async {
+      final source = script(
+        r"""
+      const bg=std.fragment('vec4 mainImage(vec2 uv){return vec4(uv,progress,1.);}');
+      const fx=std.fragment({input:true,fragment:'vec4 mainImage(vec2 uv){return sampleSource(uv);}'});
+      let count=0;
+      const surface=std.mesh({name:'kite',grid:[2,1],attributes:(u,v)=>{count++;return [u,v,0,1];},
+        uniforms:{size:'vec2',gain:'float',tint:'vec3',bias:'vec4'},varyings:{color:'vec4'},
+        vertex:'vec2 mainVertex(vec2 uv,vec4 attr){color=vec4(attr.xy,0.,1.)+bias;return uv*size;}',
+        fragment:'vec4 mainImage(vec2 uv){return color*vec4(tint*gain,1.);}'});
+      const effects=[{type:fx}];
+    """,
+        r"""
+      ctx.sequence(6,5,c=>{
+        c.drawShader(bg);
+        c.layer({effects},d=>d.drawMesh(surface,{params:{
+          size:[300,160],gain:count,tint:[.5,.25,0],bias:[0,0,0,0]}}));
+      });
+    """,
+      );
+      final session = await ComposeJsSession.open(source);
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([8, 6, 10, 8]);
+      expect(plans.first.hasSameDrawingAs(plans.last), isTrue);
+      final mesh = session.programs.last;
+      expect(mesh.vertices, hasLength(36));
+      expect(mesh.indices, [0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5]);
+      for (final (i, plan) in plans.indexed) {
+        expect(plan.programs, same(session.programs));
+        final draw = plan.ops.singleWhere((o) => o['op'] == 'drawMesh');
+        expect(draw['values'].sublist(4), [
+          300,
+          160,
+          0,
+          0,
+          6,
+          0,
+          0,
+          0,
+          .5,
+          .25,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+        ]);
+        expect(draw.containsKey('data'), false);
+        final effect = plan.ops
+            .singleWhere((o) => o['op'] == 'saveLayer')['effects']
+            .single;
+        final t = [2, 0, 4, 2][i];
+        for (final op in [
+          draw,
+          effect,
+          plan.ops.singleWhere((o) => o['op'] == 'drawShader'),
+        ]) {
+          expect(op['values'].sublist(0, 4), [t / 24, t, t / 4, 1]);
+        }
+      }
+    },
+  );
+
+  test(
+    'a transient compiler read failure permits retry and caches success',
+    () async {
+      final directory = root;
+      final result = await Isolate.run(() => _retryCompilerRead(directory));
+      expect(result, ('shader_unavailable', 2));
+    },
+  );
+
+  test('cache hits reuse bytes and damaged entries are recompiled', () async {
+    final source = script(r"""
+      const s=std.fragment(`vec4 mainImage(vec2 uv){
+        float a=0.0; for(int i=0; i<6; i++){a+=sin(float(i)+uv.x);}
+        return vec4(uv,a,1.);
+      }`);
+    """, 'ctx.drawShader(s);');
+    final render = ComposeRenderOrchestrator();
+    await render.validate(source);
+    final file =
+        await root
+                .list(recursive: true)
+                .where((f) => f.path.endsWith('.shaderbundle'))
+                .single
+            as File;
+    expect(file.parent.path, p.join(root.path, 'cache', 'compose_shaders'));
+    final first = await file.readAsBytes();
+    final key = first
+        .take(32)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    expect(p.basename(file.path), '$key.shaderbundle');
+    await file.setLastModified(DateTime(2020));
+    final stamp = await file.lastModified();
+    await render.validate(source);
+    expect(await file.lastModified(), stamp);
+    await file.writeAsBytes(first..last ^= 1);
+    final next = await ComposeJsSession.open(source);
+    addTearDown(next.close);
+    expect(next.programs.single.bundle, (await file.readAsBytes()).sublist(64));
+    expect(next.programs.single.bundle.last, isNot(first.last));
+  });
+
+  test(
+    'shader eviction bounds count and bytes without touching unrelated files',
+    () async {
+      final dir = await Directory(
+        p.join(root.path, 'cache', 'compose_shaders'),
+      ).create(recursive: true);
+      File entry(int n) => File(
+        p.join(
+          dir.path,
+          '${n.toRadixString(16).padLeft(64, '0')}.shaderbundle',
+        ),
+      );
+      for (var i = 0; i < 256; i++) {
+        await entry(i).create();
+      }
+      await entry(0).setLastModified(DateTime(2000));
+      final unrelated = await File(
+        p.join(dir.path, 'keep.shaderbundle'),
+      ).create();
+      await unrelated.setLastModified(DateTime(1999));
+      final nested = await Directory(
+        p.join(dir.path, 'compile-other'),
+      ).create();
+      final other = await File(
+        p.join(nested.path, p.basename(entry(0).path)),
+      ).create();
+      final render = ComposeRenderOrchestrator();
+      Future<void> compile(int n) async {
+        await render.validate(
+          script(
+            "std.fragment('vec4 mainImage(vec2 uv){return vec4($n.0);}');",
+            '',
+          ),
+        );
+      }
+
+      await compile(0);
+      expect(await entry(0).exists(), isFalse);
+      expect(await entry(1).exists(), isTrue);
+      await entry(1).delete();
+      await entry(2).delete();
+      final large = await entry(256).open(mode: FileMode.write);
+      try {
+        await large.truncate(128 * 1024 * 1024);
+      } finally {
+        await large.close();
+      }
+      await entry(256).setLastModified(DateTime(2000));
+      await compile(1);
+      expect(await entry(256).exists(), isFalse);
+      expect(await unrelated.exists(), isTrue);
+      expect(await other.exists(), isTrue);
+      expect(await dir.list().where((e) => e is File).length, 256);
+    },
+  );
+
+  test('only rejected loops get loop guidance', () async {
+    for (final (code, hint) in [
+      ('while(true){}', 'literal bound'),
+      ('uniform float x;', 'shader options'),
+      ('void helper(inout float x){}', 'unqualified'),
+      ('layout(location=1) out vec4 x;', 'layout'),
+      ('vec2 p=gl_FragCoord.xy;', 'reserved'),
+      ('sampler2D tex;', 'sampleSource'),
+    ]) {
+      await expectLater(
+        ComposeJsSession.open(script("std.fragment('$code');", '')),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.details?['line'], 'line', 1)
+              .having((e) => e.details?['message'], 'hint', contains(hint))
+              .having(
+                (e) => e.message.contains('for(int'),
+                'loop hint',
+                code.startsWith('while'),
+              ),
+        ),
+      );
+    }
+  });
+
+  test('shader handles cannot cross roles or omit declared values', () async {
+    final session = await ComposeJsSession.open(
+      script(
+        r"""
+      const bg=std.fragment({uniforms:{tint:'vec3'},fragment:'vec4 mainImage(vec2 uv){return vec4(tint,1.);}'});
+      const fx=std.fragment({input:true,fragment:'vec4 mainImage(vec2 uv){return sampleSource(uv);}'});
+    """,
+        r"""
+      const p={params:{tint:[0,1,0]}};
+      const cases=[
+        ()=>ctx.drawMesh(bg,p),
+        ()=>ctx.drawShader(fx),
+        ()=>ctx.drawShader(bg),
+        ()=>ctx.drawShader(bg,{params:{other:1}}),
+        ()=>ctx.drawShader(bg,{params:{tint:[1,0]}}),
+        ()=>ctx.drawVideo('x',0,{effects:[{type:bg}]}),
+        ()=>std.fragment('bad'),
+        ()=>{for(let i=0;i<33;i++){ctx.drawShader(bg,p);}},
+        ()=>ctx._ops.push({op:'drawMesh',program:99,values:[]})
+      ];
+      cases[f]();
+    """,
+      ),
+    );
+    addTearDown(session.close);
+    for (final (i, field) in [
+      'drawMesh',
+      'drawShader',
+      'drawShader.params.tint',
+      'drawShader.params.other',
+      'drawShader.params.tint',
+      'effect',
+      'fragment',
+      null,
+      'program',
+    ].indexed) {
+      await expectLater(
+        session.evaluateFrames([i]),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.details?['frame'], 'frame', i)
+              .having((e) => e.details?['field'], 'field', field),
+        ),
+      );
+    }
+  });
+
+  test('only lexically nested loop bounds multiply, up to 256', () async {
+    final source = script(r"""
+      const s=std.fragment(`
+        float ripple(float x) {
+          for(int k=0;k<20;k++){ x+=0.01*sin(x); }
+          return x;
+        }
+        vec4 mainImage(vec2 uv) {
+          float x=uv.x;
+          for(int i=0;i<20;i++){ x=ripple(x); }
+          for(int j=0;j<20;++j){ x+=0.01*cos(x); }
+          for(int i=0;i<16;i++){
+            if(x>0.0){
+              for(int j=0;j<16;j++){ x*=0.99; }
+            }else{
+              for(int j=0;j<16;j++){ x+=0.01; }
+            }
+          }
+          return vec4(uv,x,1.0);
+        }
+      `);
+    """, 'ctx.drawShader(s);');
+    await ComposeRenderOrchestrator().validate(source);
+  });
+
+  test(
+    'nested bound violations point to the offending loop across blocks',
+    () async {
+      final source = script(r"""
+      std.fragment(`vec4 mainImage(vec2 uv){
+        for(int i=0;i<2;i++){
+          if(uv.x>0.0){ uv.x*=0.5; } // }
+          for(int j=0;j<8;j++){
+            /* } */ for(int k=0;k<17;k++){ uv.y*=0.99; }
+          }
+        }
+        return vec4(uv,0.,1.);
+      }`);
+    """, '');
+      await expectLater(
+        ComposeRenderOrchestrator().validate(source),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.code, 'code', 'shader_compile_error')
+              .having((e) => e.details?['line'], 'line', 5)
+              .having((e) => e.message, 'budget', contains('256')),
+        ),
+      );
+    },
+  );
+
+  test(
+    'reject unsafe directives, unbounded loops and oversized meshes',
+    () async {
+      for (final code in [
+        '#include "input"',
+        'while(true){}',
+        'for(int i=0;i<257;++i){}',
+        'for(int i=0;i<32;i++){for(int j=0;j<32;j++){}}',
+        'layout(location=4) out vec4 x;',
+        'uniform sampler2D unknown;',
+      ]) {
+        await expectLater(
+          ComposeJsSession.open(script("std.fragment('$code');", '')),
+          throwsA(
+            isA<ComposeException>().having(
+              (e) => e.code,
+              'code',
+              'shader_compile_error',
+            ),
+          ),
+        );
+      }
+      await expectLater(
+        ComposeJsSession.open(script("std.mesh({grid:[256,256]});", '')),
+        throwsA(
+          isA<ComposeException>().having(
+            (e) => e.message,
+            'message',
+            contains('mesh.grid'),
+          ),
+        ),
+      );
+      expect(
+        await root.list(recursive: true).where((e) => e is File).isEmpty,
+        true,
+      );
+    },
+  );
+
+  for (final topic in ['shaders', 'mesh']) {
+    test('documented $topic script compiles and seeks', () async {
+      final spec = composeSpec(topic)['spec'] as String;
+      final script = spec.split('```js')[1].split('```').first;
+      final session = await ComposeJsSession.open(script);
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([24, 0, 24]);
+      expect(plans.first.hasSameDrawingAs(plans.last), isTrue);
+      expect(plans.first.hasSameDrawingAs(plans[1]), isFalse);
+      expect(plans.first.ops.any((op) => op['program'] != null), isTrue);
+    });
+  }
+
+  test('validate reports user lines and stage for failed builds', () async {
+    for (final stage in ['fragment', 'vertex']) {
+      final init = stage == 'fragment'
+          ? r"""const s=std.fragment({name:'test',fragment:'vec4 mainImage(vec2 p){\nreturn vec4(p,missing,1.);}' });"""
+          : r"""const s=std.mesh({name:'test',grid:[1,1],vertex:'vec2 mainVertex(vec2 p,vec4 a){\nreturn p+missing;}',fragment:'vec4 mainImage(vec2 uv){return vec4(1.);}' });""";
+      await expectLater(
+        ComposeRenderOrchestrator().validate(script(init, '')),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.code, 'code', 'shader_compile_error')
+              .having((e) => e.details?['stage'], 'stage', stage)
+              .having((e) => e.details?['line'], 'line', 2)
+              .having((e) => e.details?['shader'], 'shader', 'test')
+              .having((e) => e.message, 'reason', contains('missing')),
+        ),
+      );
+    }
+  });
+}

@@ -6,17 +6,19 @@
 
 | subcommand | options 与说明 |
 |---|---|
-| `spec` | 可选 `topic`（默认 `core`，可选 `drawing`、`stdlib`、`motion`、`shaders`、`audio`、`examples`）。查询 Layer 1 正交原语、Layer 2 `std.*` 标准库与可组合 GPU 着色器参数 |
+| `spec` | 可选 `topic`（默认 `core`，可选 `drawing`、`stdlib`、`motion`、`shaders`、`mesh`、`audio`、`examples`）。查询 Layer 1 正交原语、Layer 2 `std.*` 标准库与可组合 GPU 着色器参数 |
 | `list` | 分页查看当前作品已保存的合成脚本摘要。可选 `offset`、`limit` |
 | `read` | 必填 `compose_id`，可选 `revision`（默认最新版）。读取完整源码与诊断 |
 | `write` | 必填 `name`（1–60 字符）、完整 `source`（JS 代码）。修订已有脚本时同时传 `compose_id` 和当前 `expected_revision`。保存前自动校验配置、首尾帧 DrawList 与音频计划 |
 | `patch` | 必填 `compose_id`、`expected_revision` 和 `edits: [{old_text, new_text}, ...]`。对基准版本做 1–128 处精确替换。每段原文非空、只出现一次且互不重叠。替换后按 `write` 的规则校验，全部成功才生成一个新版本，保留名称 |
-| `validate` | 传未保存的 `source` 或已保存的 `compose_id`（可选 `revision`）。默认检查首尾帧，可传非空 `frames` 数组检查指定帧，或传 `all_frames: true` 检查全片。只校验脚本、绘制指令和音频计划，不发布、不渲染画面 |
+| `validate` | 传未保存的 `source` 或已保存的 `compose_id`（可选 `revision`）。默认检查首尾帧，可传非空 `frames` 数组检查指定帧，或传 `all_frames: true` 检查全片。校验脚本、绘制指令和音频计划，编译自定义着色器，不发布、不渲染画面 |
 | `frames` | 必填 `compose_id`、`frames`（1–16 个帧号整数），可选 `revision`、`scale`（0.25–1.0）。秒级渲染指定帧拼图并直接返回图片供视觉验收与微调 |
 | `preview` | 必填 `compose_id`，可选 `revision`、`scale`（0.25–1.0，默认 0.5）、`start_sec`（默认 0）、`end_sec`（默认片尾）。后台渲染原时间线中与 `[start_sec, end_sec)` 相交的完整帧和对应音频。局部预览结果包含对齐到帧的起止秒数 |
 | `export` | 必填 `compose_id`，可选 `revision`、`episode_id`。后台渲染全分辨率 MP4 并导出为作品视频资产与画布节点 |
 
 ## 密集网格与粒子动效的写法
+
+桌面端需要逐像素图案或单输入滤镜时，查 `shaders` 的 `std.fragment`。需要密集规则网格变形或逐顶点光照时，查 `mesh` 的 `std.mesh` 和 `ctx.drawMesh`。在帧回调外注册程序和静态属性，逐帧只传动态参数。先用 `validate` 编译，按 `details.shader`、`stage`、`line` 修正 GLSL，再抽帧检查坐标、透明度与拼接处。移动端或跨平台作品使用内置效果和 JS 绘图。
 
 写逐顶点或逐粒子循环时，先按数据的变化频率安排计算。
 

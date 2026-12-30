@@ -39,11 +39,7 @@ class _GpuRenderer {
       if (library == null) {
         throw StateError('Invalid compose shader bundle.');
       }
-      return _GpuRenderer(
-        context,
-        library,
-        wrapsImages ?? shouldWrapImages(),
-      );
+      return _GpuRenderer(context, library, wrapsImages ?? shouldWrapImages());
     } catch (error, stack) {
       _gpuLog.error(
         'Flutter GPU unavailable, using Canvas.',
@@ -74,6 +70,7 @@ class _GpuRenderer {
   gpu.Texture? _effectSource;
   final _effectTargets = List<gpu.Texture?>.filled(2, null);
   final _uploadedImages = LinkedHashMap<ui.Image, gpu.Texture>.identity();
+  _GpuPrograms? programs;
   bool _busy = false;
   bool _usedEffects = false;
   int _layers = 0;
@@ -96,11 +93,13 @@ class _GpuRenderer {
   }
 
   void end() {
+    programs?.end();
     _commands.clear();
     _busy = false;
   }
 
   void releaseTextures() {
+    programs = null;
     _readTarget = null;
     _effectSource = null;
     _effectTargets.fillRange(0, _effectTargets.length, null);
@@ -153,7 +152,8 @@ class _GpuRenderer {
 
   Future<ByteData> _imageRgbaBytes(ui.Image image) async {
     final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (bytes == null || bytes.lengthInBytes != image.width * image.height * 4) {
+    if (bytes == null ||
+        bytes.lengthInBytes != image.width * image.height * 4) {
       throw StateError('Failed to read image pixels for Flutter GPU upload.');
     }
     return bytes;
@@ -163,12 +163,15 @@ class _GpuRenderer {
     if (_wrapsImages) {
       return gpu.Texture.fromImage(_context, image);
     }
+    return _effectSource = await _uploadImage(image, _effectSource);
+  }
+
+  Future<gpu.Texture> _uploadImage(
+    ui.Image image,
+    gpu.Texture? previous,
+  ) async {
     final bytes = await _imageRgbaBytes(image);
-    final texture = _effectSource = _uploadTexture(
-      _effectSource,
-      image.width,
-      image.height,
-    );
+    final texture = _uploadTexture(previous, image.width, image.height);
     texture.overwrite(bytes);
     return texture;
   }
@@ -182,9 +185,7 @@ class _GpuRenderer {
       _uploadedImages[image] = cached;
       return cached;
     }
-    final bytes = await _imageRgbaBytes(image);
-    final texture = _uploadTexture(null, image.width, image.height);
-    texture.overwrite(bytes);
+    final texture = await _uploadImage(image, null);
     _uploadedImages[image] = texture;
     while (_uploadedImages.length > _maxUploadedImages) {
       _uploadedImages.remove(_uploadedImages.keys.first);

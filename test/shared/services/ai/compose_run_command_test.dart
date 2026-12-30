@@ -149,6 +149,27 @@ void main() {
     },
   );
 
+  test('validate and write return the GLSL stage and user line', () async {
+    for (final action in ['validate', 'write']) {
+      final result = await run(action, {
+        if (action == 'write') 'name': 'test shader',
+        'source':
+            r"""std.fragment({name:'glass', fragment:'vec4 mainImage(vec2 uv){\nreturn vec4(missing);}' });""" +
+            _script,
+      });
+      expect(
+        result['error_code'],
+        'invalid_argument',
+        reason: result.toString(),
+      );
+      expect(result['details']['compose_code'], 'shader_compile_error');
+      expect(result['details']['shader'], 'glass');
+      expect(result['details']['stage'], 'fragment');
+      expect(result['details']['line'], 2);
+    }
+    expect((await run('list', {}))['entries'], isEmpty);
+  });
+
   test('failed replacements and invalid scripts publish nothing', () async {
     final id = await save();
     for (final (old, reason) in [

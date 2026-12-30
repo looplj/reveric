@@ -7,6 +7,7 @@
 //   lib/shared/services/compose/motion.dart
 
 import 'motion.dart';
+import 'shader_prelude.dart';
 
 /// 注入到 QuickJS 的合成预置环境。
 /// 暴露数学/物理/样条/矩阵工具、Layer 1 `ctx` 原语、Layer 2 `std.*` 动效组件、`Sequence` 与 `compose({...})` 注册入口。
@@ -533,10 +534,14 @@ const String composeJsPrelude =
     }
   }
 
-  function checkFlowEffects(effects) {
+  function prepareEffects(ctx, op) {
+    const effects=op.effects;
     if (!Array.isArray(effects)) { return; }
     for (let i = 0; i < effects.length; i++) {
-      if (effects[i]?.type === 'flowDisplacement') {
+      if (typeof effects[i]?.type === 'object') {
+        if (op.effects === effects) { op.effects=effects.slice(); }
+        op.effects[i]=shaderCall(ctx,effects[i].type,effects[i],'effect');
+      } else if (effects[i]?.type === 'flowDisplacement') {
         checkFieldParams('effects[' + i + ']', effects[i], true);
       }
     }
@@ -552,13 +557,16 @@ const String composeJsPrelude =
     if (typeof fn !== 'function') { invalid(field, 'expected a drawing callback'); }
   }
 
-  function withFrame(ctx, frame, draw) {
+  function withFrame(ctx, frame, draw, duration) {
+    const savedDuration=ctx._shaderDuration;
+    if (duration!==undefined) { ctx._shaderDuration=duration; }
     const previous = ctx.frame;
     ctx.frame = frame;
     ctx.t = frame / ctx.fps;
     try {
       draw(ctx);
     } finally {
+      ctx._shaderDuration=savedDuration;
       ctx.frame = previous;
       ctx.t = previous / ctx.fps;
     }
@@ -576,7 +584,7 @@ const String composeJsPrelude =
     const progress = duration === 1 ? 1 : clamp(local / (duration - 1));
     ctx.save();
     try {
-      withFrame(ctx, local, c => fn(c, c.frame, c.t, progress));
+      withFrame(ctx, local, c => fn(c, c.frame, c.t, progress),duration);
     } finally {
       ctx.restore();
     }
@@ -905,7 +913,7 @@ const String composeJsPrelude =
       saveLayer: function (opts) {
         var o = Object.assign({ op: 'saveLayer' }, opts || {});
         if (o.rect) o.rect = copyRect(o.rect);
-        if (o.effects) { checkFlowEffects(o.effects); }
+        if (o.effects) { prepareEffects(ctx,o); }
         ops.push(o);
       },
 
@@ -970,17 +978,24 @@ const String composeJsPrelude =
         var o = Object.assign({ op: 'drawVideo', source: source, timeSec: timeSec || 0 }, opts || {});
         if (o.srcRect) o.srcRect = copyRect(o.srcRect);
         if (o.dstRect) o.dstRect = copyRect(o.dstRect);
-        if (o.effects) { checkFlowEffects(o.effects); }
+        if (o.effects) { prepareEffects(ctx,o); }
         ops.push(o);
       },
       drawImage: function (source, opts) {
         var o = Object.assign({ op: 'drawImage', source: source }, opts || {});
         if (o.srcRect) o.srcRect = copyRect(o.srcRect);
         if (o.dstRect) o.dstRect = copyRect(o.dstRect);
-        if (o.effects) { checkFlowEffects(o.effects); }
+        if (o.effects) { prepareEffects(ctx,o); }
         ops.push(o);
       },
-      drawShader: function (shaderName, opts) {
+      drawMesh: function (mesh, opts = {}) {
+        ops.push(shaderCall(ctx,mesh,opts,'drawMesh'));
+      },
+      drawShader: function (shaderName, opts = {}) {
+        if (typeof shaderName !== 'string') {
+          ops.push(shaderCall(ctx,shaderName,opts,'drawShader'));
+          return;
+        }
         var o = Object.assign({ op: 'drawShader', shader: shaderName }, opts || {});
         if (o.rect) o.rect = copyRect(o.rect);
         if (shaderName === 'noise' || shaderName === 'fbm' || shaderName === 'voronoi') {
@@ -1690,7 +1705,7 @@ const String composeJsPrelude =
   };
 
 '''
-    '\n$composeMotion\n'
+    '\n$composeMotion\n$composeShaderPrelude\n'
     r'''
   function makeAudio() {
     var plan = { events: [], limiter: { drive: 1.0, ceiling: 0.96 }, crossfadeCut: null };
@@ -1788,7 +1803,10 @@ const String composeJsPrelude =
     if (!registered) {
       throw new Error('Script did not call compose({ config, renderFrame }).');
     }
-    return safeStringify(registered.config);
+    shadersSealed=true;
+    if (!shaderDefs.length) { return safeStringify(registered.config); }
+    const defs=shaderDefs.splice(0);
+    return packPayload({config:registered.config,programs:defs},defs,true);
   };
 
   // Keep numeric buffers out of JSON. Copy mutable views at the drawing call,
@@ -1810,12 +1828,12 @@ const String composeJsPrelude =
 
   // Each packet contains one JSON string followed by its binary buffers.
   // Keep the indices local to the packet, including after a host request.
-  function packPayload(value, ops) {
+  function packPayload(value, ops, programs = false) {
     var packet = [null];
     for (var i = 0; i < ops.length; i++) {
       var op = ops[i];
       if (op.op !== 'drawParticles' && op.op !== 'drawAtlas' && op.op !== 'drawVertices' &&
-          op.kind !== 'pcm') { continue; }
+          op.kind !== 'pcm' && !programs) { continue; }
       Object.keys(op).forEach(function (field) {
         var view = op[field];
         if (!ArrayBuffer.isView(view)) { return; }

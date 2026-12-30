@@ -15,6 +15,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_gpu/gpu.dart' as gpu;
+import 'package:vector_math/vector_math_64.dart' show Matrix4;
 
 import '../../logger/app_logger.dart';
 import 'draw_list.dart';
@@ -23,6 +24,7 @@ import 'svg_path_parser.dart';
 import 'text_layout.dart';
 
 part 'gpu_particles.dart';
+part 'gpu_programs.dart';
 part 'gpu_renderer.dart';
 
 const _maxParticlesPerOp = 4096;
@@ -40,6 +42,13 @@ class ComposeCanvasRenderer {
   int get gpuReadbacks => _gpu?.readbacks ?? 0;
   int get gpuParticleLayers => _gpu?.particleLayers ?? 0;
   int get gpuEffectPasses => _gpu?.effectPasses ?? 0;
+
+  @visibleForTesting
+  int get cachedGpuImageCount => _gpu?._uploadedImages.length ?? 0;
+
+  @visibleForTesting
+  List<Object> get shaderUploadTextures =>
+      List.unmodifiable(_gpu?.programs?._uploads ?? const []);
 
   final _layers = <String, ui.Image>{};
   int _layerBytes = 0;
@@ -147,12 +156,31 @@ class ComposeCanvasRenderer {
     );
 
     final renderer = _gpu;
-    if (asPng || renderer == null || !renderer.begin(outW, outH)) {
+    final custom = plan.programs.isNotEmpty;
+    if ((asPng && !custom) || renderer == null || !renderer.begin(outW, outH)) {
+      if (custom) {
+        throw const ComposeException(
+          'shader_unavailable',
+          'Custom shaders require an available Flutter GPU renderer.',
+        );
+      }
       return draw(null);
     }
     try {
+      if (custom) {
+        if (!identical(renderer.programs?.definitions, plan.programs)) {
+          renderer.programs = _GpuPrograms(renderer, plan.programs);
+        }
+        renderer.programs!.begin(outW, outH);
+      }
       return await draw(renderer);
     } on _GpuFailure catch (error, stack) {
+      if (custom) {
+        throw ComposeException(
+          'shader_render_error',
+          'GPU submission failed: ${error.cause}',
+        );
+      }
       _gpuLog.error(
         'Flutter GPU failed on frame ${plan.frame}, retrying with Canvas.',
         error: error.cause,
@@ -416,7 +444,43 @@ class ComposeCanvasRenderer {
               isImage: kind == 'drawImage',
               tempImages: tempImages,
             );
+          case 'drawMesh':
+            opIndex =
+                await gpuRenderer!.programs!.mesh(
+                  canvas,
+                  plan.ops,
+                  opIndex,
+                  logicalBounds.size,
+                  tempImages,
+                ) -
+                1;
           case 'drawShader':
+            if (op.containsKey('program')) {
+              final dst = _readRect(op['rect']) ?? logicalBounds;
+              if (!dst.isEmpty) {
+                final image = await gpuRenderer!.programs!.texture(
+                  op,
+                  math.max(1, (dst.width * sx).round()),
+                  math.max(1, (dst.height * sy).round()),
+                  dst.size,
+                );
+                tempImages.add(image);
+                canvas.drawImageRect(
+                  image,
+                  ui.Rect.fromLTWH(
+                    0,
+                    0,
+                    image.width.toDouble(),
+                    image.height.toDouble(),
+                  ),
+                  dst,
+                  ui.Paint()
+                    ..blendMode = _parseBlendMode(op['blendMode'])
+                    ..filterQuality = ui.FilterQuality.low,
+                );
+              }
+              continue;
+            }
             await _drawProceduralShader(
               target,
               op,
@@ -458,13 +522,21 @@ class ComposeCanvasRenderer {
       ui.Image? image;
       try {
         image = await picture.toImage(outW, outH);
-        final data = gpuRenderer == null
+        final data = gpuRenderer == null || asPng
             ? await image.toByteData(
                 format: asPng
                     ? ui.ImageByteFormat.png
                     : ui.ImageByteFormat.rawRgba,
               )
             : await gpuRenderer.read(image);
+        if (asPng &&
+            gpuRenderer != null &&
+            (await Future.wait(gpuRenderer._commands)).contains(false)) {
+          throw const ComposeException(
+            'shader_render_error',
+            'GPU submission failed during frame capture.',
+          );
+        }
         if (data == null) {
           throw const ComposeException(
             'render_failed',
@@ -836,6 +908,7 @@ class ComposeCanvasRenderer {
       colorMatrix: colorMatrix,
       effects: effects,
       tempImages: tempImages,
+      cacheSource: isImage,
     );
 
     canvas.restore();
@@ -876,6 +949,7 @@ class ComposeCanvasRenderer {
     required List<double>? colorMatrix,
     required List<Map<String, dynamic>> effects,
     required List<ui.Image> tempImages,
+    bool cacheSource = false,
   }) async {
     final canvas = target.canvas;
     final needsLayerForBlur = blur > 0.1;
@@ -903,7 +977,10 @@ class ComposeCanvasRenderer {
       var activeSrc = src;
       final tw = math.max(2, (dst.width * sx).round());
       final th = math.max(2, (dst.height * sy).round());
-      final bakeAll = target.hasLocalTransform || colorMatrix != null;
+      final bakeAll =
+          target.hasLocalTransform ||
+          colorMatrix != null ||
+          effects.last['type'] == 'custom';
       final lastBakeIndex = bakeAll ? effects.length : effects.length - 1;
 
       for (var i = 0; i < lastBakeIndex; i++) {
@@ -924,6 +1001,21 @@ class ComposeCanvasRenderer {
           continue;
         }
         final effect = effects[i];
+        if (effect['type'] == 'custom') {
+          final image = await _gpu!.programs!.texture(
+            effect,
+            tw,
+            th,
+            dst.size,
+            source: activeImage,
+            crop: activeSrc,
+            cacheSource: cacheSource && i == 0,
+          );
+          tempImages.add(image);
+          activeImage = image;
+          activeSrc = ui.Rect.fromLTWH(0, 0, tw.toDouble(), th.toDouble());
+          continue;
+        }
         final baked = await _bakeShaderPass(tw, th, (c, rect) {
           _applyPostShader(
             c,

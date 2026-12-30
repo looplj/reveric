@@ -57,14 +57,14 @@ compose({
 
 Frame callbacks must be synchronous and deterministic. Use frame/t or seeded rng, never mutable counters. Uncached source metadata or text layout can restart the current frame. Plan static curves outside renderFrame.
 - For multi-track animation, path following, shape morphs, repeaters, particles or a perspective camera, read `Run compose spec` with topic `motion`.
-- `ctx.frame` and `ctx.t` (seconds) start at zero in each sequence and staggered copy. `ctx.absoluteFrame` and `ctx.absoluteT` always refer to the full composition. `ctx.fps` and `ctx.durationFrames` describe the full output. Drawing callbacks receive the current context first. Use `stdlib` for rectangle layout, sequences, animated text and transitions. See `shaders` for noise, fbm, voronoi and flowDisplacement.
+- `ctx.frame` and `ctx.t` (seconds) start at zero in each sequence and staggered copy. `ctx.absoluteFrame` and `ctx.absoluteT` always refer to the full composition. `ctx.fps` and `ctx.durationFrames` describe the full output. Drawing callbacks receive the current context first. Use `stdlib` for rectangle layout, sequences, animated text and transitions. See `shaders` for built-in effects and desktop GLSL fragments and filters. See `mesh` for desktop vertex animation.
 - `Run compose validate` checks frame plans and audio. Supply source or compose_id, optionally frames or all_frames:true. For saved scripts use `compose frames` with 1–16 exact frame indices to see pixels. To review motion use `compose preview` and pass the completed MP4 file_path to `videos visualize` as path. See the media skill for interval and audio checks.
 - `patch` applies unique, non-overlapping `edits:[{old_text,new_text}]` against `compose_id` + `expected_revision`. `preview` accepts `start_sec` and `end_sec` on the original timeline.
 
 Limits:
 - Source size <= 256 KiB; width/height even integers in 160..3840; fps in 12..60; durationFrames in 1..3600; <= 1024 draw ops/frame.
 - No network, filesystem, or DOM access inside the script.
-- Use `Run compose spec` with `topic` = `drawing`, `stdlib`, `motion`, `shaders`, `audio`, or `examples`.
+- Use `Run compose spec` with `topic` = `drawing`, `stdlib`, `motion`, `shaders`, `mesh`, `audio`, or `examples`.
 ''',
   'drawing': '''# Layer 1 Drawing Primitives (`ctx`)
 
@@ -128,7 +128,8 @@ Use logical canvas pixels from the top left (+x right, +y down). Normalized imag
 - `ctx.draw(src.at(19).crop(46,354,760,424), {center:[540,960], width:938, radius:32})` derives the missing dimension from the crop aspect ratio and returns the destination rectangle. Alternatively supply dstRect; fit is stretch, contain, or cover. For cover, animate focus:[u,v] in normalized crop coordinates to reframe. Supports normal media paint options.
 - `ctx.drawVideo(sourceKey, timeSec, { srcRect, dstRect, radius, opacity, blendMode, blur, colorMatrix, border: { color, width }, effects: [...] })`
 - `ctx.drawImage(sourceKey, { srcRect, dstRect, radius, opacity, blendMode, blur, colorMatrix, border, effects })`
-- `ctx.drawShader(shaderName, { rect?, opacity?, blendMode?, params: {...} })`
+- `ctx.drawShader(nameOrFragment, { rect?, opacity?, blendMode?, params: {...} })` (see shaders)
+- `ctx.drawMesh(mesh, { opacity?, blendMode?, params? })` (desktop, see mesh)
 ''',
   'stdlib': '''# Layer 2 Pure-JS Standard Library (`std.*`)
 
@@ -252,9 +253,43 @@ Built-in globals (no imports needed):
 - `mat4` — `{ identity(), multiply(a, b), compose(...mats), translate(x,y,z), scale(sx,sy,sz), perspective(d), rotateX(r), rotateY(r), rotateZ(r) }`
 - `colorMatrix` — `{ identity(), grayscale(a), saturate(s), brightness(b), contrast(c), sepia(a), invert(a) }`
 ''',
-  'shaders': '''# Built-in Composable GPU Shaders
+  'shaders': '''# Composable GPU shaders
 
-All shaders run cross-platform on Flutter Impeller/Skia with zero external dependencies.
+## Custom GLSL (desktop only)
+Declare once outside callbacks. `std.fragment(glsl)` is shorthand for `std.fragment({fragment:glsl})`. Options are name (diagnostic label), fragment (required), uniforms and input (default false). Use the returned handle directly. Built-in shader names remain strings.
+- Write `vec4 mainImage(vec2 uv)`. UV runs from top left (0,0) to bottom right (1,1). Return straight RGBA, 0..1. The engine premultiplies alpha and applies opacity. GLSL globals are vec2 resolution (logical draw size), float time (local seconds), frame (local frame), progress (0..1 in current sequence or composition), PI and TAU.
+- Declare up to 16 `uniforms` by name with type 'float', 'vec2', 'vec3' or 'vec4'. Supply every value in `params` as a finite number or array of exactly that length. Do not declare uniforms in GLSL.
+- Draw procedural textures with `ctx.drawShader(handle,{rect,params,opacity,blendMode})`. All options are optional except declared params. Default rect covers the composition.
+- For a single source, set `input:true` and call `sampleSource(uv)` for straight RGBA clamped to the crop. Use `effects:[{type:handle,params}]` on images, videos or layers. Effects run in order, including built-ins.
+- Compose uses a subset of GLSL 4.60 core compiled by impellerc. You can use helper functions, structs, local vectors and matrices (`mat2`, `mat3`, `mat4`) and standard math such as `mix`, `smoothstep` and `dot`. Use unqualified helper parameters and return values. Explicit `in`, `out` and `inout` qualifiers are forbidden even in helpers. Use `dFdx`, `dFdy` and `fwidth` only in fragment code. Read textures through `sampleSource`. The engine supplies the version, bindings, stage inputs/outputs and main(). Omit preprocessor directives, includes and sampler declarations. Names starting with gl_ or rv_ are reserved.
+- Use `for(int i=0;i<8;i++){...}` with braces, a decimal literal bound from 1 to 256 and `i++` or `++i`. The compiler rejects `while`, `do` and dynamic bounds. Use `break` for early exit.
+- The product of bounds along each loop nesting chain must be at most 256. Two successive 20-step loops are valid. Nested 16×16 passes and 16×17 fails. The check treats each function independently, so account for repeated helper calls when estimating per-pixel cost.
+- Desktop Flutter GPU allows up to 8 programs per script, 32 calls per frame and 16 KiB per stage in Compose. `validate` compiles all definitions. For shader_compile_error check details.shader, stage and 1-based line in that GLSL string.
+
+```js
+const waves = std.fragment({
+  name:'waves', uniforms:{tint:'vec3'},
+  fragment:`vec4 mainImage(vec2 uv){
+    float light=0.5+0.5*cos(20.0*uv.y+3.0*sin(uv.x*TAU+time));
+    return vec4(tint*light,1.0);
+  }`
+});
+const glass = std.fragment({
+  name:'glass',input:true,uniforms:{amount:'float'},
+  fragment:`vec4 mainImage(vec2 uv){
+    return sampleSource(uv+vec2(0.0,amount*sin(uv.x*24.0-time)));
+  }`
+});
+compose({config:{width:640,height:360,fps:24,durationFrames:72},
+  renderFrame(ctx){
+    ctx.layer({effects:[{type:glass,params:{amount:0.04}}]},
+      c=>c.drawShader(waves,{params:{tint:[0.3,0.9,1]}}));
+  }
+});
+
+```
+
+## Built-ins (all platforms)
 
 ## Procedural Shaders (via `ctx.drawShader(name, { rect?, opacity?, blendMode?, params })`)
 1. `proceduralBg` uses the same parameters as `std.ambientBg`. Up to three lights, x/y in fractions of width/height. Higher falloff narrows the light.
@@ -287,6 +322,35 @@ compose({
     panels.forEach((rect,i) => ctx.drawShader(textures[i], {rect, params}));
     ctx.layer({effects:[{type:'flowDisplacement',time:ctx.t,strength:0.035}]},
       c => c.fillRect([0,118,480,4], '#fff'));
+  }
+});
+```
+''',
+  'mesh': '''# Animated grid meshes (desktop Flutter GPU)
+Declare `std.mesh({name?,grid,attributes?,uniforms?,varyings?,vertex,fragment})` outside frame and audio callbacks. See shaders for shared GLSL limits, uniforms and local time. A mesh has no input texture.
+- grid:[columns,rows] counts cells, both positive integers. (columns+1)*(rows+1) must be at most 65535, with at most 131072 vertices across all meshes.
+- Optional JS `attributes(u,v)` runs once per grid vertex at registration, u and v in 0..1. Return four finite numbers for attr (default four zeros).
+- `vec2 mainVertex(vec2 uv,vec4 attr)` returns local pixel coordinates. `vec4 mainImage(vec2 uv)` returns straight RGBA. UV interpolates across triangles. For extra interpolated data, declare up to four varyings using the same types as uniforms, write them in mainVertex and read them in mainImage.
+- `ctx.drawMesh(handle,{params,opacity,blendMode})` inherits Canvas transforms and clips. resolution is the logical composition size.
+- Meshes use 4× MSAA when the GPU supports offscreen multisampling, otherwise single sampling. Draw touching meshes consecutively with the default `srcOver` and no intervening commands so they share one pass. Other blend modes such as `screen` and `plus` use separate passes. They still get MSAA when supported, but shared edges may show seams.
+
+```js
+const silk = std.mesh({
+  name:'silk',grid:[64,24],
+  attributes:(u,v)=>[u*400-200,v*160-80,u*8,0],
+  uniforms:{amplitude:'float'},varyings:{tint:'vec3'},
+  vertex:`vec2 mainVertex(vec2 uv, vec4 attr){
+    float wave=sin(attr.z-3.0*time);
+    tint=vec3(0.4+0.3*wave,0.7,1.0);
+    return attr.xy+vec2(0.0,amplitude*wave);
+  }`,
+  fragment:`vec4 mainImage(vec2 uv){return vec4(tint,1.0);}`
+});
+compose({config:{width:640,height:360,fps:24,durationFrames:72},
+  renderFrame(ctx){
+    ctx.clear('#101828');
+    ctx.layer({position:[320,180],rotation:0.15},
+      c=>c.drawMesh(silk,{params:{amplitude:30}}));
   }
 });
 ```

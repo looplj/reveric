@@ -115,6 +115,12 @@ install(CODE "file(REMOVE \"\${CMAKE_INSTALL_PREFIX}/depth/bin/depth-native.exe\
 install(DIRECTORY "${DEPTH_RUNTIME_DIR}/" DESTINATION "${CMAKE_INSTALL_PREFIX}/depth"
   COMPONENT Runtime)
 
+# Ship the same compiler as the Flutter engine used by this build.
+get_directory_property(COMPOSE_SDK DIRECTORY "${FLUTTER_MANAGED_DIR}" DEFINITION FLUTTER_ROOT)
+get_directory_property(COMPOSE_PLATFORM DIRECTORY "${FLUTTER_MANAGED_DIR}" DEFINITION FLUTTER_TARGET_PLATFORM)
+install(PROGRAMS "${COMPOSE_SDK}/bin/cache/artifacts/engine/${COMPOSE_PLATFORM}/impellerc.exe"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
+
 set(BOB_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/director/embed_bob.py")
 set(BOB_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/director/bob.LICENSE")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BOB_SCRIPT}" "${BOB_LICENSE}")
