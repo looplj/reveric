@@ -201,6 +201,16 @@ class AiProviderInitializer {
               _config.typeEnum == AiProviderType.qwen ||
               _config.typeEnum == AiProviderType.qwen_token_plan,
         );
+      case AiProviderType.aiapi_network:
+        // 推理强度只走 reasoning_effort，不使用各厂商的私有开关字段。
+        return OpenAiClient(
+          apiKey: _config.effectiveApiKey,
+          baseUrl: _config.effectiveBaseUrl,
+          model: _chatModel,
+          httpClient: transport,
+          streamClientFactory: _createStreamHttpClient,
+          traceHeadersProvider: _traceHeadersProvider,
+        );
       case AiProviderType.minimax:
         return AnthropicClient(
           apiKey: _config.effectiveApiKey,

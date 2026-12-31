@@ -207,6 +207,7 @@
   "provider.description_tokendance": "Use one TokenDance API key for chat, image generation, and video generation.",
   "provider.description_modelgo": "Use one ModelGo API key for chat, image and video generation, and text to speech.",
   "provider.description_openrouter": "Access models from multiple providers through OpenRouter with one API key and account balance.",
+  "provider.description_aiapi_network": "Access chat models from multiple labs through AI API (aiapi.network) with one API key and prepaid credit.",
   "provider.description_xai": "Access xAI Grok models for chat and image generation.",
   "provider.description_anthropic": "Access the Claude family of chat models from Anthropic.",
   "provider.description_qwen": "Access the Qwen platform for chat, image, video, and speech generation.",

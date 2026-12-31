@@ -185,11 +185,12 @@ void main() {
   });
   test('Sand AI appears between AtlasCloud and Agnes in the picker', () {
     final types = providerTypePickerTypes();
-    expect(types.skipWhile((type) => type != 'atlascloud').take(5), [
+    expect(types.skipWhile((type) => type != 'atlascloud').take(6), [
       'atlascloud',
       'sand_ai',
       'agnes',
       'openrouter',
+      'aiapi_network',
       'openai_compatible',
     ]);
   });

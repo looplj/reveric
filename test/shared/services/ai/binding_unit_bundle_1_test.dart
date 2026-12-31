@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'agent_skills_run_command_handler_cases.dart'
     as t0_agent_skills_run_command_handler;
+import 'aiapi_network_cases.dart' as aiapi_network;
 import 'apibar_cases.dart' as apibar;
 import 'atlascloud_image_cases.dart' as t1_atlascloud_image;
 import 'canvas_preview_cases.dart' as t2_canvas_preview;
@@ -37,6 +38,7 @@ void main() {
     'agent_skills_run_command_handler',
     t0_agent_skills_run_command_handler.main,
   );
+  group('aiapi_network', aiapi_network.main);
   group('apibar', apibar.main);
   group('atlascloud_image', t1_atlascloud_image.main);
   group('canvas_preview', t2_canvas_preview.main);

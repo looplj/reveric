@@ -1196,6 +1196,12 @@ Future<List<String>> fetchProviderModels(
       ),
       AiProviderType.atlascloud when kind == AiModelKind.image =>
         _atlasCloudImageModelIds(body),
+      AiProviderType.aiapi_network =>
+        (body['data'] as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .where((m) => m['type'] == 'text')
+            .map((m) => m['id'] as String)
+            .toList(),
       AiProviderType.openrouter
           when kind == AiModelKind.image ||
               kind == AiModelKind.audio ||
