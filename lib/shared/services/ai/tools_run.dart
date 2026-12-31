@@ -492,6 +492,10 @@ mixin _AiToolManagerRunMixin
     ),
     'editing': _RunCommandDefinition(
       codemode: const {
+        'analyze_mix': _RunCodemodeAccess.read(),
+        'auto_mix': _RunCodemodeAccess.write(),
+        'clear_auto_mix': _RunCodemodeAccess.write(),
+
         'list': _RunCodemodeAccess.read(),
         'read': _RunCodemodeAccess.read(),
         'create': _RunCodemodeAccess.write(),
@@ -509,6 +513,10 @@ mixin _AiToolManagerRunMixin
       },
       media: true,
       subcommands: const {
+        'analyze_mix': RunPermission.none(),
+        'auto_mix': RunPermission.none(),
+        'clear_auto_mix': RunPermission.none(),
+
         'list': RunPermission.none(),
         'create': RunPermission.none(),
         'duplicate': RunPermission.none(),

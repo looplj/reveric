@@ -21,6 +21,7 @@ import '../../localization/locale_keys.dart';
 import '../../models/editing/document.dart';
 import '../../services/editing/commands.dart';
 import '../../theme/theme.dart';
+import 'auto_mix_dialog.dart';
 import 'clip.dart';
 import 'controller.dart';
 import 'host.dart';
@@ -142,7 +143,7 @@ class EditingTimeline extends HookWidget {
             _Toolbar(
               controller: controller,
               pps: secondPx,
-              touch: touch,
+              presentPanel: presentPanel,
               onZoom: zoom,
               onFit: () => pps.value = null,
             ),
@@ -247,13 +248,14 @@ class _Toolbar extends StatelessWidget {
     required this.pps,
     required this.onZoom,
     required this.onFit,
-    required this.touch,
+    required this.presentPanel,
   });
   final EditingController controller;
   final double pps;
   final ValueChanged<double> onZoom;
   final VoidCallback onFit;
-  final bool touch;
+  final EditingPanelPresenter? presentPanel;
+  bool get touch => presentPanel != null;
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
@@ -312,6 +314,13 @@ class _Toolbar extends StatelessWidget {
             RevericIcons.add,
             context.t(LocaleKeys.editingAudioTrack),
             () => controller.addAudioTrack(context),
+          ),
+          RevericIconButton(
+            icon: RevericIcons.waveform,
+            tooltip: context.t(LocaleKeys.editingAutoMix),
+            onPressed: session.commandBusy
+                ? null
+                : () => showEditingAutoMix(context, session, presentPanel),
           ),
         ],
         if (!touch) const Spacer(),

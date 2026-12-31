@@ -6,7 +6,9 @@
 //   lib/shared/services/ai/tool_operations.dart
 import 'dart:async';
 import 'dart:io';
+
 import 'package:path/path.dart' as p;
+
 import '../../../agent/agent_tool_dispatcher.dart';
 import '../../../logger/app_logger.dart';
 import '../../../database/novel_content_database.dart'
@@ -16,6 +18,7 @@ import '../../../models/tool_permission.dart';
 import '../../../models/production/media.dart';
 import '../../../models/production/settings.dart';
 import '../../editing/service.dart';
+import '../../editing/auto_mix.dart';
 import '../../editing/compose_sources.dart';
 import '../../compose/library.dart';
 import '../../compose/draw_list.dart';
@@ -187,6 +190,9 @@ class EditingToolHost {
     if (!{
       'read',
       'duplicate',
+      'analyze_mix',
+      'auto_mix',
+      'clear_auto_mix',
       'apply',
       'undo',
       'redo',
@@ -204,6 +210,12 @@ class EditingToolHost {
       );
     }
     keys(options, switch (action) {
+      'analyze_mix' || 'auto_mix' => {
+        'editing_id',
+        'expected_revision',
+        'target_lufs',
+        'duck_db',
+      },
       'read' => {'editing_id', 'track_id', 'start_frame', 'end_frame'},
       'duplicate' => {'editing_id', 'title', 'expected_revision'},
       'inspect_audio' ||
@@ -341,6 +353,19 @@ class EditingToolHost {
       if (session.revision != expected) {
         throw const EditingConflict();
       }
+      if (action == 'clear_auto_mix') {
+        if (session.document!.autoMix != null) {
+          await session.transact<void>(
+            expected,
+            (doc, name) async => (
+              document: doc.copyWith(clearAutoMix: true),
+              title: name,
+              result: null,
+            ),
+          );
+        }
+        return summary();
+      }
       if (action == 'apply') {
         final commands = EditingAgentCommands.parse(options['commands']);
         final before = session.document!;
@@ -412,6 +437,12 @@ class EditingToolHost {
         () => ComposeLibrary(service.work.workId),
       );
       final exporting = action == 'export';
+      final mixAction = action == 'analyze_mix' || action == 'auto_mix';
+      final targetLufs = (options['target_lufs'] as num?)?.toDouble() ?? -16.0;
+      final duckDb = (options['duck_db'] as num?)?.toDouble() ?? 10.0;
+      if (mixAction) {
+        EditingAutoMix.checkTargets(targetLufs, duckDb);
+      }
       final requested =
           options['resolution'] ?? ProductionSettings.defaultResolution;
       final resolution = ProductionSettings.resolutions.firstWhere(
@@ -451,7 +482,7 @@ class EditingToolHost {
         toolName: 'Run',
         targetLabel: title,
         // 预览要渲染整条时间线，固定后台；抽帧很快且结果要立即查看。
-        background: action == 'preview' || exporting,
+        background: action == 'preview' || exporting || mixAction,
         input: options,
         verifyTarget: () async {
           if (exporting) {
@@ -477,6 +508,65 @@ class EditingToolHost {
           );
           try {
             operation.checkCancelled();
+            if (mixAction) {
+              final active = sessions.get(service, id);
+              final done = active.retain();
+              try {
+                await active.ensureLoaded();
+                if (active.revision != expected || active.dirty) {
+                  throw const EditingConflict();
+                }
+                final before = active.document!;
+                final report = <String, dynamic>{};
+                EditingDocument? next;
+                final mix = await analyzeEditingMix(
+                  service,
+                  before,
+                  cancellation: token,
+                  targetLufs: targetLufs,
+                  duckDb: duckDb,
+                );
+                report['mix'] = mix.toJson();
+                if (action == 'auto_mix') {
+                  if (!mix.hasDialogue) {
+                    throw const ToolOperationException(
+                      'failed_precondition',
+                      'No audible dialogue on dialogue tracks.',
+                    );
+                  }
+                  next = before.copyWith(autoMix: mix);
+                }
+                operation.checkCancelled();
+                if (next != null) {
+                  final result = next;
+                  await active.transact<void>(expected, (doc, name) async {
+                    operation.checkCancelled();
+                    if (!identical(doc, before)) {
+                      throw const EditingConflict();
+                    }
+                    return (document: result, title: name, result: null);
+                  });
+                  report['changes'] = EditingAgentCommands.changes(
+                    before,
+                    result,
+                  );
+                }
+                return {
+                  'ok': true,
+                  'editing_id': id,
+                  'revision': active.revision,
+                  ...report,
+                };
+              } on EditingConflict {
+                throw const ToolOperationException(
+                  'conflict',
+                  'Timeline changed. Read it again.',
+                );
+              } finally {
+                done();
+                sessions.prune();
+              }
+            }
             if (action == 'analyze_beats') {
               final start = number(options, 'start_frame'),
                   end = number(options, 'end_frame');

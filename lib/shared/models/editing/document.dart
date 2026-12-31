@@ -3,6 +3,9 @@
 //   lib/shared/services/editing/commands.dart
 //   lib/shared/database/type_converters.dart
 import 'dart:math' as math;
+import 'auto_mix.dart';
+
+export 'auto_mix.dart';
 
 part 'visuals.dart';
 part 'keyframes.dart';
@@ -552,6 +555,7 @@ class EditingClip {
 class EditingDocument {
   EditingDocument({
     required this.ratio,
+    this.autoMix,
     required List<EditingTrack> tracks,
     required List<EditingClip> clips,
     this.fps = editingFps,
@@ -566,6 +570,7 @@ class EditingDocument {
        markers = List.unmodifiable(markers),
        colorGrade = Map.unmodifiable(colorGrade);
   final int fps;
+  final EditingAutoMix? autoMix;
   final List<EditingTransition> transitions;
   final List<EditingRangeEffect> effects;
   final Map<String, double> colorGrade;
@@ -599,6 +604,8 @@ class EditingDocument {
         ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
   EditingDocument copyWith({
     String? ratio,
+    EditingAutoMix? autoMix,
+    bool clearAutoMix = false,
     List<EditingTrack>? tracks,
     List<EditingClip>? clips,
     int? fps,
@@ -608,6 +615,16 @@ class EditingDocument {
     Map<String, double>? colorGrade,
   }) => EditingDocument(
     ratio: ratio ?? this.ratio,
+    autoMix: clearAutoMix
+        ? null
+        : autoMix ??
+              (clips == null
+                  ? this.autoMix
+                  : this.autoMix?.retain({
+                      for (final c in clips)
+                        if (c.content is EditingAudioContent)
+                          c.media!.source.assetId,
+                    })),
     tracks: tracks ?? this.tracks,
     clips: clips ?? this.clips,
     fps: fps ?? this.fps,
@@ -652,6 +669,7 @@ class EditingDocument {
   Map<String, dynamic> toJson() => {
     'format': 'reveric.editing',
     'version': 1,
+    if (autoMix != null) 'auto_mix': autoMix!.toJson(),
     'fps': fps,
     if (transitions.isNotEmpty)
       'transitions': transitions.map((t) => t.toJson()).toList(),
@@ -670,6 +688,9 @@ class EditingDocument {
     }
     final doc = EditingDocument(
       ratio: j['ratio'] as String,
+      autoMix: j['auto_mix'] == null
+          ? null
+          : EditingAutoMix.fromJson(_fields(j['auto_mix'])),
       fps: j['fps'] as int,
       transitions: (j['transitions'] as List? ?? const [])
           .map((t) => EditingTransition.fromJson(_fields(t)))

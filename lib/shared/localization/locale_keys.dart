@@ -1935,6 +1935,11 @@ abstract final class LocaleKeys {
   static const commentResolvedTitle = 'comment.resolved_title';
   static const commentStatusLabel = 'comment.status_label';
   static const commentTitle = 'comment.title';
+  static const editingAutoMix = 'screenplay.editing.autoMix';
+  static const editingAutoMixHint = 'screenplay.editing.autoMixHint';
+  static const editingAutoMixClear = 'screenplay.editing.autoMixClear';
+  static const editingAutoMixNoVoice = 'screenplay.editing.autoMixNoVoice';
+  static const editingAutoMixFailed = 'screenplay.editing.autoMixFailed';
   static const editingTitle = 'screenplay.editing.title';
   static const editingMobileTrim = 'screenplay.editing.mobileTrim';
   static const editingMobileEarlier = 'screenplay.editing.mobileEarlier';

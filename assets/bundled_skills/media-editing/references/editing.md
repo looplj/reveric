@@ -25,6 +25,8 @@ editing 负责组织素材并剪辑成片，FFmpeg 负责素材加工。需要�
 | `frames` | `editing_id`、`expected_revision`、`frames` | 返回合成时间线的画面拼图 |
 | `preview` | `editing_id`、`expected_revision` | 返回 480p MP4 |
 | `export` | `editing_id`、`expected_revision` | 可选 `resolution`、`video_codec`（默认 `h264`，也可选 `hevc`）。在剪辑所在的制作画布生成关联视频节点 |
+| `analyze_mix` / `auto_mix` | `editing_id`、`expected_revision` | 可选 `target_lufs`（−30..−10，默认 −16）、`duck_db`（0..24，默认 10）。前者只分析，后者应用 |
+| `clear_auto_mix` | `editing_id`、`expected_revision` | 清除自动混音，保留手动音量和关键帧 |
 | `cleanup` | `run_id` | 清理已结束预览任务的会话输出，重复执行安全 |
 
 ## 定位与读取
@@ -201,3 +203,9 @@ cleanup 只删除该已结束预览任务记录的会话视频及其副本；不
 1. 确定水印的素材、位置和显示时段。图形、Logo 或已有排版的制作署名用带真实透明区域的 PNG；背景不透明时，按[媒体加工](ffmpeg.md)的「图片去底」处理。纯文字可在独立文字轨上添加，不占字幕轨。
 2. 读取工程，确认目标轨的时段空闲。图片用 `add_media` 放到 `overlay` 角色的叠加轨（默认 V2）；纯文字用 `add_text` 放到普通文字轨，没有时先用 `add_text_track`。再用 `trim_clip` 调整时长，用 `update_clip` 设置位置、大小和透明度。全片水印从第 0 帧覆盖到原片尾，不要延长成片。多个角标需同时出现时可用 `add_video_track` 添加叠加轨。
 3. 用 `frames` 检查显示区间首尾及相邻帧，确认水印清晰、有边距，不遮挡字幕或人物。导出后抽查实际 MP4，不只凭时间线预览判断交付完成。
+
+## 混音
+
+这些操作除 `clear_auto_mix` 外均通过后台任务返回结果。用 `operations wait` 或完成通知核对终态，同一工程的下一次修改使用最新 revision。
+
+- 自动混音只分析独立对白与音乐轨。先核对轨道角色，混合原声需要先取得干净对白；不会分离人声。对白移动后音乐避让随之移动。新素材上轨后重新分析。应用后抽听对白与音乐交叠处。

@@ -1,11 +1,14 @@
-// 职责: 验证采用片段导入不会覆盖并发编辑、离页状态或现有轨道配置。
+// 职责: 验证采用片段导入和自动混音不会覆盖未确认或失效的编辑。
 // 关联文件:
 //   lib/shared/widgets/editing/region.dart
 //   lib/shared/widgets/editing/controller.dart
 //   lib/shared/services/editing/service.dart
+//   lib/shared/widgets/editing/auto_mix_dialog.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 import 'package:reveric/desktop/features/editing/platform.dart';
 import 'dart:async';
 import 'dart:io';
@@ -130,6 +133,22 @@ void main() {
     await tester.tap(find.text('Import adopted clips'));
     await tester.pump();
   }
+
+  testWidgets('auto mix reports an empty dialogue track without saving', (
+    tester,
+  ) async {
+    await mount(tester, EditingDocument.empty('16:9'));
+    await tester.tap(find.byTooltip('Auto mix'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Add audible speech'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect((await db.editingDao.get('editing'))!.revision, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('delayed import preserves intervening manual edits', (
     tester,

@@ -87,13 +87,14 @@ class _RenderTask {
     );
   }
 
+  late final _mixEnvelope = EditingMixEnvelope(document);
   late final _audioWindows = [
     for (final clip in document.clips)
       if (EditingRenderService._hasAudio(
         document.track(clip.trackId),
         clip.content,
       ))
-        EditingAudioWindow(document, clip),
+        EditingAudioWindow(document, clip, envelope: _mixEnvelope),
   ];
   late final EditingComposeBridge _bridge;
   late final _timeline = EditingTimelineEvaluator(
@@ -326,9 +327,13 @@ class _RenderTask {
 /// 不足的音频余量保持静音，不重复边界音频。关闭交叉淡化时重叠区
 /// 在中点硬切，以免两个片段的原声同时以满音量叠加。
 class EditingAudioWindow {
-  EditingAudioWindow(EditingDocument doc, this.clip)
-    : first = clip.startFrame,
-      end = clip.endFrame {
+  EditingAudioWindow(
+    EditingDocument doc,
+    this.clip, {
+    EditingMixEnvelope? envelope,
+  }) : _envelope = envelope ?? EditingMixEnvelope(doc),
+       first = clip.startFrame,
+       end = clip.endFrame {
     for (final transition in doc.transitions) {
       final incoming = transition.toClipId == clip.id;
       if (!incoming && transition.fromClipId != clip.id) {
@@ -362,13 +367,16 @@ class EditingAudioWindow {
     }
   }
   final EditingClip clip;
+  final EditingMixEnvelope _envelope;
   int first, end;
   (int, int)? _in, _out;
 
   double gainAt(int frame) {
     final m = clip.media!;
     final offset = frame - clip.startFrame;
-    final db = clip.valueAt('gain_db', offset, m.gainDb);
+    final db =
+        clip.valueAt('gain_db', offset, m.gainDb) +
+        _envelope.gainDb(clip, frame);
     var gain = math.pow(10, db / 20).toDouble();
     if (m.fadeInFrames > 0) {
       gain *= (offset / m.fadeInFrames).clamp(0.0, 1.0);

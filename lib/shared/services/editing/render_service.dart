@@ -35,6 +35,7 @@ import '../production/audio_inspection.dart';
 import '../production/frame_capture.dart';
 import '../remote_access/playback.dart' show RemoteMediaProxy;
 import 'service.dart';
+import 'auto_mix.dart';
 import 'disk_space.dart';
 import 'compose_bridge.dart';
 import 'compose_sources.dart';
@@ -169,8 +170,9 @@ class EditingRenderService implements EditingRenderer {
   Future<void> get whenIdle => _tail;
   MediaCancellation? _preview;
   Future<Directory>? _cache;
-  static const _masterLimiter =
-      'alimiter=limit=0.95:attack=5:release=50:level=false:latency=true';
+  static String _masterLimiter(EditingDocument doc) => doc.autoMix == null
+      ? 'alimiter=limit=0.95:attack=5:release=50:level=false:latency=true'
+      : 'aresample=192000,alimiter=limit=0.89125:attack=5:release=50:level=false:latency=true,aresample=$editingSampleRate';
   static const chunkFrames = 120;
   static const cacheLimit = 2 * 1024 * 1024 * 1024;
 
@@ -580,7 +582,7 @@ class EditingRenderService implements EditingRenderer {
         '-i',
         '${dir.path}/audio.f32',
         '-af',
-        _masterLimiter,
+        _masterLimiter(task.document),
         if (inspectClip == null) ...['-ar', '$audioPreviewRate'],
         '-f',
         inspectClip == null ? 's16le' : 'f32le',
@@ -820,6 +822,21 @@ class EditingRenderService implements EditingRenderer {
           utf8.encode(
             jsonEncode({
               'renderer': part == EditingRenderPart.audio ? 8 : 10,
+              if (part != EditingRenderPart.video && doc.autoMix != null) ...{
+                'auto_mix': doc.autoMix!.toJson(),
+                // 相邻块的对白也影响此块内的提前压低和延迟恢复。
+                'mix_tracks': [
+                  for (final t in doc.tracks)
+                    if (t.role == EditingRole.music ||
+                        t.role == EditingRole.dialogue)
+                      t.toJson(),
+                ],
+                'dialogue': [
+                  for (final c in doc.clips)
+                    if (doc.track(c.trackId).role == EditingRole.dialogue)
+                      c.toJson(),
+                ],
+              },
               'fps': doc.fps,
               'transitions': joins,
               'dependencies': dependencies,
@@ -1037,7 +1054,7 @@ class EditingRenderService implements EditingRenderer {
           'copy',
           if (videoCodec == 'hevc') ...['-tag:v', 'hvc1'],
           '-af',
-          _masterLimiter,
+          _masterLimiter(doc),
           '-c:a',
           'aac',
           '-b:a',
