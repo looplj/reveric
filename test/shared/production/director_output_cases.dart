@@ -42,7 +42,8 @@ class Frames implements FrameRenderer {
 }
 
 class _BobFrames extends BobRenderer {
-  _BobFrames({this.failAt}) : super((resolution: '2160p', samples: 32));
+  _BobFrames({this.failAt})
+    : super((resolution: '2160p', samples: 32, fast: true, transparent: false));
   final int? failAt;
   final frames = <(int, String)>[];
 
@@ -191,6 +192,8 @@ void main() {
       final manifest = jsonDecode(await File(record.path).readAsString());
       expect(manifest['engine'], 'bob');
       expect(manifest['samples'], 32);
+      expect(manifest['fast'], isTrue);
+      expect(manifest['transparent'], isFalse);
       expect(manifest['frames'].last['sourceFrame'], 119);
       expect(manifest['frames'].last.containsKey('file'), false);
       final asset = (await db.assetDao.watchAssets().first).single;

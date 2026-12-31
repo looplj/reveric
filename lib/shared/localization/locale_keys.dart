@@ -6180,6 +6180,7 @@ abstract final class LocaleKeys {
   static const toolRunDirectorPreview = 'tool.run_director_preview';
   static const toolRunDirectorOutput = 'tool.run_director_output';
   static const toolRunDirectorRender = 'tool.run_director_render';
+  static const toolRunDirectorSceneRender = 'tool.run_director_scene_render';
   static const toolRunDirectorImportTexture =
       'tool.run_director_import_texture';
   static const toolRunDirectorModelSpec = 'tool.run_director_model_spec';
@@ -8082,6 +8083,9 @@ abstract final class LocaleKeys {
   static const directorBobFrame = 'director.bob_frame';
   static const directorBobResolution = 'director.bob_resolution';
   static const directorBobSamples = 'director.bob_samples';
+  static const directorBobFast = 'director.bob_fast';
+  static const directorBobFastHint = 'director.bob_fast_hint';
+  static const directorBobTransparent = 'director.bob_transparent';
   static const directorBobHint = 'director.bob_hint';
   static const directorBobRender = 'director.bob_render';
   static const directorBobRendering = 'director.bob_rendering';

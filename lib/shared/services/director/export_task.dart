@@ -1,14 +1,17 @@
-// 职责: 编排本次修订的逐帧输出、规格校验、取消与运行内暂停。
+// 职责: 编排导演台逐帧导出与独立 Bob 场景渲染、空间预检、取消和交付。
 // 关联文件:
+//   lib/shared/services/director/bob_scene_runner.dart
 //   lib/shared/models/director/document.dart
 //   lib/shared/services/director/renderer.dart
 //   lib/shared/services/director/storage.dart
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import '../../logger/app_logger.dart';
 import '../../models/director/sampling.dart';
 import 'bob_renderer.dart';
 import 'bob_runner.dart';
+import 'bob_scene_runner.dart';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
@@ -17,6 +20,21 @@ import 'package:uuid/uuid.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
 import 'package:reveric/shared/services/director/storage.dart';
+
+final _log = AppLogger.forModule('DirectorExport');
+
+const _spaceReserve = 64 * 1024 * 1024;
+
+// PNG 按 RGBA 原始大小的 35% 估算，CRF 视频按每像素每帧 1 bit 估算。
+// 同盘峰值包含帧序列和两份 MP4。编码后仍按实际文件大小复查目标盘。
+({int temporary, int output}) _bobVideoSpace(int pixels) {
+  final frames = (pixels * 4 * .35).ceil();
+  final video = (pixels + 7) ~/ 8;
+  return (
+    temporary: frames + 256 * 1024 * 1024 + 2 * video,
+    output: video + _spaceReserve,
+  );
+}
 
 enum OutputState {
   idle,
@@ -37,17 +55,23 @@ class ExportTaskOrchestrator extends ChangeNotifier {
   Directory? result;
   int written = 0, total = 0;
   BobRenderer? _bob;
+  Completer<void>? _sceneCancellation;
   Future<int> Function(String)? _spaceProbe;
 
   Future<void> requireSpace(String path, int bytes) async {
+    Never fail(String code) {
+      errorCode = code;
+      throw StateError(code);
+    }
+
     final int available;
     try {
       available = await _spaceProbe!(path);
     } catch (_) {
-      throw StateError('storage_probe_failed');
+      fail('storage_probe_failed');
     }
     if (available < bytes) {
-      throw StateError('storage_full');
+      fail('storage_full');
     }
   }
 
@@ -67,6 +91,10 @@ class ExportTaskOrchestrator extends ChangeNotifier {
     if (active) {
       _cancel = true;
       _bob?.cancel();
+      final scene = _sceneCancellation;
+      if (scene != null && !scene.isCompleted) {
+        scene.complete();
+      }
       unawaited(cancelEncoding?.call());
       state = OutputState.cancelling;
       _resume?.complete();
@@ -107,6 +135,108 @@ class ExportTaskOrchestrator extends ChangeNotifier {
         throw const _Cancelled();
       }
       state = previous;
+      notifyListeners();
+    }
+  }
+
+  /// 独立脚本整段交给同一进程。只登记成品，不在导演台创建文档或修订。
+  Future<T> runScene<T>({
+    required Directory root,
+    required String source,
+    required BobSceneSettings settings,
+    required Future<T> Function(Directory, Json) onRendered,
+    Future<int> Function(String)? spaceProbe,
+  }) async {
+    if (active) {
+      throw StateError('output_busy');
+    }
+    BobRenderLock.acquire(this);
+    final token = _sceneCancellation = Completer<void>();
+    final id = operationId = const Uuid().v4();
+    _cancel = false;
+    errorCode = null;
+    diagnostic = null;
+    result = null;
+    registersAssets = true;
+    total = settings.frames;
+    written = 0;
+    state = OutputState.preparing;
+    notifyListeners();
+    void checkCancelled() {
+      if (_cancel) {
+        throw const BobException('cancelled', 'Bob render cancelled.');
+      }
+    }
+
+    Directory? temp;
+    try {
+      temp = await Directory.systemTemp.createTemp('reveric_bob_scene_');
+      _spaceProbe = spaceProbe ?? DirectorStorage(root, temp).availableBytes;
+      final pixels = settings.width * settings.height * total;
+      // 独立场景的帧和编码文件都在系统临时目录，临时盘只需检查一次。
+      final space = total == 1
+          ? (
+              temporary: pixels * 8 + _spaceReserve,
+              output: pixels * 4 + _spaceReserve,
+            )
+          : _bobVideoSpace(pixels);
+      await requireSpace(temp.path, space.temporary);
+      await root.create(recursive: true);
+      await requireSpace(root.path, space.output);
+      checkCancelled();
+      state = OutputState.rendering;
+      notifyListeners();
+      diagnostic = await const BobSceneRunner().render(
+        temp,
+        source: source,
+        settings: settings,
+        cancelled: token.future,
+      );
+      checkCancelled();
+      written = total;
+      state = OutputState.packaging;
+      notifyListeners();
+      // 监听器可在切换到打包阶段时同步取消。
+      checkCancelled();
+      final output = await onRendered(temp, {
+        'format': 'bob.scene',
+        'operationId': id,
+        'kind': total == 1 ? 'still' : 'motion',
+        'engine': 'bob',
+        'engineVersion': BobRunner.version,
+        'width': settings.width,
+        'height': settings.height,
+        'fps': settings.fps,
+        'frameCount': total,
+      });
+      state = OutputState.completed;
+      return output;
+    } catch (error, stack) {
+      state = _cancel ? OutputState.cancelled : OutputState.failed;
+      if (error is FileSystemException) {
+        _log.error(
+          'Bob scene IO failed platform=${Platform.operatingSystem} frames=$written code=${error.osError?.errorCode}',
+          error: error.runtimeType,
+          stackTrace: stack,
+        );
+        throw BobException('storage_error', error.message);
+      }
+      rethrow;
+    } finally {
+      _spaceProbe = null;
+      _sceneCancellation = null;
+      BobRenderLock.release(this);
+      if (temp != null) {
+        try {
+          await temp.delete(recursive: true);
+        } catch (error, stack) {
+          _log.error(
+            'Bob scene cleanup failed platform=${Platform.operatingSystem}',
+            error: error.runtimeType,
+            stackTrace: stack,
+          );
+        }
+      }
       notifyListeners();
     }
   }
@@ -172,19 +302,15 @@ class ExportTaskOrchestrator extends ChangeNotifier {
           ? (width: document.width, height: document.height)
           : bobRenderSize(document, bob, video: bobVideo);
       await temp.create(recursive: true);
-      final frameBytes = width * height * 4;
+      final pixels = width * height * total;
       _spaceProbe = spaceProbe ?? workspace.availableBytes;
-      const reserve = 64 * 1024 * 1024;
       if (encodeOnly) {
-        // CRF 无固定码率，按每像素每帧 1 bit 估算。编码和复制时 PNG 都还在，
-        // 同盘峰值包含临时和最终两份 MP4。编码后再按实际大小核对目标盘。
-        final video = (width * height * total + 7) ~/ 8;
-        final frames = (frameBytes * total * .35).ceil();
-        await requireSpace(temp.path, frames + 256 * 1024 * 1024 + 2 * video);
-        await requireSpace(Directory.systemTemp.path, video + reserve);
-        await requireSpace(workspace.root.path, video + reserve);
+        final space = _bobVideoSpace(pixels);
+        await requireSpace(temp.path, space.temporary);
+        await requireSpace(Directory.systemTemp.path, space.output);
+        await requireSpace(workspace.root.path, space.output);
       } else {
-        final required = (frameBytes * total * 3 * 1.2).ceil() + reserve;
+        final required = (pixels * 4 * 3 * 1.2).ceil() + _spaceReserve;
         await requireSpace(temp.path, required);
         await requireSpace(workspace.root.path, required);
       }
@@ -261,6 +387,8 @@ class ExportTaskOrchestrator extends ChangeNotifier {
           'engineVersion': BobRunner.version,
           'samples': bob.samples,
           'resolution': bob.resolution,
+          'fast': bob.fast,
+          'transparent': bob.transparent,
         },
         'fps': document.fps,
         'startFrame': start,
@@ -320,17 +448,14 @@ class ExportTaskOrchestrator extends ChangeNotifier {
       state = OutputState.cancelled;
     } catch (error, stack) {
       state = _cancel ? OutputState.cancelled : OutputState.failed;
-      final message = error is StateError ? error.message.toString() : '';
       if (error is DocumentError) {
         diagnostic = {
           'frameTargetProperty': error.path,
           'reason': error.reason,
         };
       }
-      errorCode = error is DocumentError
+      errorCode ??= error is DocumentError
           ? 'validation_failed'
-          : ['storage_full', 'storage_probe_failed'].contains(message)
-          ? message
           : error is FileSystemException
           ? (error.osError?.errorCode == 28
                 ? 'storage_full'

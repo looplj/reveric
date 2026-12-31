@@ -38,6 +38,7 @@ const _commands = <String, List<String>>{
     'model-list',
     'model-read',
     'model-build',
+    'scene-render',
     'render',
     'schema',
     'presets',

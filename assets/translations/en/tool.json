@@ -47,6 +47,7 @@
   "tool.run_director_preview": "Refresh director preview",
   "tool.run_director_output": "Export director output",
   "tool.run_director_render": "Render director scene with Bob",
+  "tool.run_director_scene_render": "Render standalone 3D scene with Bob",
   "tool.run_director_import_texture": "Import prop texture",
   "tool.run_director_model_spec": "Read modeling syntax",
   "tool.run_director_model_build": "Build 3D model",

@@ -33,6 +33,7 @@ import '../../models/work_ref.dart';
 import '../../providers/asset_resources.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../services/director/bob_renderer.dart' show BobRenderSettings;
 import '../../services/director/bob_runner.dart';
 import '../../services/director/export_task.dart';
 import '../../services/director/file_output.dart' show DirectorPreviews;
@@ -98,9 +99,9 @@ class DirectorExportButton extends StatelessWidget {
       final cameraId = still && session.cameraMode == 'fixed'
           ? session.viewCameraId
           : null;
-      ({String resolution, int samples})? bob;
+      BobRenderSettings? bob;
       if (kind == _ExportKind.bob || kind == _ExportKind.bob_video) {
-        bob = await showRevericDialog<({String resolution, int samples})>(
+        bob = await showRevericDialog<BobRenderSettings>(
           context: context,
           builder: (_) => BobRenderDialog(
             document: snapshot.document,
@@ -230,7 +231,7 @@ class _DirectorExportDialog extends HookConsumerWidget {
   /// 截图导出的帧和机位；为空机位时按切镜序列取机位。视频按切镜序列导出整段。
   final int? frame;
   final String? cameraId;
-  final ({String resolution, int samples})? bob;
+  final BobRenderSettings? bob;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

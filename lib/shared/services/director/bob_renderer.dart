@@ -33,7 +33,12 @@ import 'scene_builder.dart';
 
 final _log = AppLogger.forModule('BobRenderer');
 
-typedef BobRenderSettings = ({String resolution, int samples});
+typedef BobRenderSettings = ({
+  String resolution,
+  int samples,
+  bool fast,
+  bool transparent,
+});
 
 ({int width, int height}) bobRenderSize(
   DirectorDocument document,
@@ -47,6 +52,9 @@ typedef BobRenderSettings = ({String resolution, int samples});
   };
   if (settings.samples < 1 || settings.samples > 64) {
     throw const FormatException('samples must be between 1 and 64.');
+  }
+  if (video && settings.transparent) {
+    throw const FormatException('transparent is supported only for stills.');
   }
   final w = document.width, h = document.height;
   final scale = math.min(short / math.min(w, h), 4096 / math.max(w, h));
@@ -118,13 +126,18 @@ String bobModelLights(Iterable<ModelLight> lights, v.Matrix4 matrix) {
   return source.toString();
 }
 
-String _lights(SceneBuilder builder, v.Matrix4 matrix) {
+String _lights(
+  SceneBuilder builder,
+  v.Matrix4 matrix, {
+  required bool transparent,
+}) {
   final scene = builder.scene, sky = builder.sky, fog = scene.fog;
   final key = scene.directionalLight!;
   final background = sky == null
       ? 'color="#ffffff"'
       : 'top=${_color(sky.zenithColor)},horizon=${_color(sky.horizonColor)},bottom=${_color(sky.groundColor)}';
-  final mist = fog.enabled
+  // 光追时雾会覆盖未命中几何的像素，使透明天空变成不透明的雾色。
+  final mist = fog.enabled && !transparent
       ? ',fog=${fog.density},fog_color=${_color(fog.color)}'
       : '';
   final source = StringBuffer()
@@ -151,6 +164,24 @@ String _lights(SceneBuilder builder, v.Matrix4 matrix) {
   return source.toString();
 }
 
+/// 导演台逐帧导出与原生场景脚本共用一个渲染槽，覆盖整段序列。
+abstract final class BobRenderLock {
+  static Object? _active;
+
+  static void acquire(Object owner) {
+    if (_active != null) {
+      throw const BobException('busy', 'Another Bob render is running.');
+    }
+    _active = owner;
+  }
+
+  static void release(Object owner) {
+    if (identical(_active, owner)) {
+      _active = null;
+    }
+  }
+}
+
 class BobRenderer implements FrameRenderer {
   BobRenderer(
     this.settings, {
@@ -160,7 +191,6 @@ class BobRenderer implements FrameRenderer {
   final BobRenderSettings settings;
   final BobRunner runner;
   final BackgroundImageOrchestrator? backgrounds;
-  static BobRenderer? _active;
   bool _cancelled = false;
   Completer<void>? _process;
   BobGeometryWriter? _sequence;
@@ -189,10 +219,7 @@ class BobRenderer implements FrameRenderer {
         'Bob rendering requires a local desktop.',
       );
     }
-    if (_active != null) {
-      throw const BobException('busy', 'Another Bob render is running.');
-    }
-    _active = this;
+    BobRenderLock.acquire(this);
   }
 
   /// 临时目录归导出任务所有，整段视频独占一次 Bob，避免被另一任务插入后在中途失败。
@@ -227,9 +254,7 @@ class BobRenderer implements FrameRenderer {
     _background?.dispose();
     _background = null;
     _sequence = null;
-    if (identical(_active, this)) {
-      _active = null;
-    }
+    BobRenderLock.release(this);
   }
 
   @override
@@ -266,10 +291,13 @@ class BobRenderer implements FrameRenderer {
         _builder = SceneBuilder(
           document,
           props: await PropModels.load(document, images: backgrounds),
+          // 无显式 world 时移除默认棚拍地板，显式布景的地面和地形仍是实体。
+          showGround: !settings.transparent,
           offline: true,
         );
         _document = document;
-        if (document.backgroundImage case final digest?) {
+        if (document.backgroundImage case final digest?
+            when !settings.transparent) {
           _background = await (backgrounds ?? BackgroundImageOrchestrator())
               .load(digest);
         }
@@ -290,13 +318,15 @@ class BobRenderer implements FrameRenderer {
       final fov = camera.fovRadiansY * 180 / math.pi;
       final lens = builder.scene.depthOfField;
       final aperture = lens.enabled ? lens.focalLength / (2 * lens.fStop) : 0.0;
-      final composite = builder.sky == null;
+      // 透明底保留环境光，直接交付 Bob 的 RGBA，跳过纯色或图片背景合成。
+      final composite = builder.sky == null && !settings.transparent;
+      final transparent = settings.transparent || composite;
       final script =
           '''
 $geometry
-${_lights(builder, transform)}
+${_lights(builder, transform, transparent: settings.transparent)}
 camera((0,0,0),${_tuple(look)},fov=$fov,aperture=$aperture,focus=${lens.focusDistance})
-render(size=($width,$height),spp=${settings.samples},bounces=4,ground=false,studio=false,denoise=true,exposure=0,tonemap="agx",lens=0,bloom=0,transparent=$composite)
+render(size=($width,$height),spp=${settings.samples},bounces=4,ground=false,studio=false,denoise=true,exposure=0,tonemap="agx",lens=0,bloom=0,transparent=$transparent)
 ''';
       await File(p.join(dir.path, 'scene.pipe')).writeAsString(script);
       _check();
@@ -306,6 +336,7 @@ render(size=($width,$height),spp=${settings.samples},bounces=4,ground=false,stud
         dir,
         width: width,
         height: height,
+        fast: settings.fast,
         cancelled: token.future,
       );
       _process = null;

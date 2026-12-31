@@ -95,6 +95,10 @@ void main() {
           (await run('model-spec', {'topic': 'sculta'}))['spec'],
           contains('gear('),
         );
+        final drop = await run('model-spec', {'topic': 'drop'});
+        expect(drop['engine_version'], BobRunner.version);
+        expect(drop['spec'], contains('drop('));
+        expect(drop['spec'], isNot(contains('gear(')));
         const source =
             'wheel = gear(24,module=0.06,h=0.15,bore=0.18) | mat("brass")\n';
         final before = DirectorPropLibrary.generatedRevision.value;
@@ -217,6 +221,24 @@ return {first,second};
         } finally {
           scheduler.dispose();
         }
+        // 即使从动画复制了帧数，导入的静态道具也应在地面上，而非悬在初始高度。
+        const falling = '''
+render(frames=20, fps=10)
+brick = box(0.2) | move(0,0,1)
+drop("brick")
+''';
+        final brick = await run('model-build', {
+          'name': '落地砖块',
+          'source': falling,
+          'preview': false,
+        });
+        expect(brick['geometry_key'], startsWith('prop.local.'));
+        final bounds = brick['diagnostics']['parts']['brick']['bbox_min'];
+        expect(bounds[2], closeTo(0, .01));
+        expect(
+          (await run('model-read', {'model_id': brick['model_id']}))['source'],
+          falling,
+        );
       } finally {
         tools.dispose();
         ops.dispose();

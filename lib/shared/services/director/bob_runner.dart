@@ -2,7 +2,7 @@
 // 关联文件:
 //   scripts/director/embed_bob.py
 //   lib/shared/services/director/prop_glb.dart
-//   test/shared/director/bob_runner_test.dart
+//   test/shared/director/bob_runner_cases.dart
 // 遵循的 Rules:
 //   .agents/rules/file-access.md
 //   .agents/rules/error-handling.md
@@ -45,7 +45,7 @@ class BobRunner {
   });
 
   static const maxSourceBytes = 256 * 1024;
-  static const version = '1.3';
+  static const version = '1.4';
   static int _activeBuilds = 0;
   final String? executable;
   final Duration timeout;
@@ -66,27 +66,33 @@ class BobRunner {
   }
 
   Future<String> spec(String topic) async {
-    if (!const {'core', 'materials', 'sculta'}.contains(topic)) {
+    if (!RegExp(r'^[a-zA-Z_][a-zA-Z_0-9]{0,63}$').hasMatch(topic)) {
       throw const BobException(
         'invalid_argument',
-        'Expected core, materials or sculta.',
+        'Expected a Bob topic or a single function name without parentheses.',
       );
     }
-    final result = await _run(['spec', if (topic != 'core') topic]);
-    if (result.exit != 0 || result.out.trim().isEmpty) {
+    final result = await run(['spec', if (topic != 'core') topic]);
+    if (result.exit != 0 && result.err.contains('no spec topic')) {
+      throw BobException('invalid_argument', result.err);
+    }
+    if (result.exit != 0 || result.out.isEmpty) {
       throw BobException(
         'bob_failed',
         'Bob spec failed (${result.exit}): ${result.err}',
       );
     }
+    // Bob 在没有整词命中时也会返回子串匹配，避免把相近函数当作正确语法。
+    if (topic != 'core' && !RegExp('\\b$topic\\b').hasMatch(result.out)) {
+      throw BobException('invalid_argument', 'Unknown Bob spec topic: $topic.');
+    }
     return result.out;
   }
 
-  Future<BobBuild> build(
+  static void validateSource(
     String source, {
-    bool preview = true,
-    Future<void>? cancelled,
-  }) async {
+    Set<String> forbiddenNames = const {},
+  }) {
     if (source.length > maxSourceBytes ||
         utf8.encode(source).length > maxSourceBytes ||
         source.trim().isEmpty) {
@@ -95,7 +101,40 @@ class BobRunner {
         'Bob source must be nonempty and at most 256 KiB.',
       );
     }
-    _rejectExternalFiles(source);
+    _checkTokens(source, forbiddenNames);
+  }
+
+  static Map<String, dynamic> parseReport(
+    ({int exit, String out, String err}) result,
+  ) {
+    final dynamic report;
+    try {
+      report = jsonDecode(result.out);
+    } on FormatException {
+      throw BobException(
+        'bob_failed',
+        'Invalid Bob response (exit ${result.exit}): ${result.err} '
+            '${result.out.substring(0, result.out.length.clamp(0, 512))}',
+      );
+    }
+    if (report is! Map<String, dynamic>) {
+      throw const BobException('bob_failed', 'Invalid Bob diagnostic object.');
+    }
+    if (report['ok'] != true || result.exit != 0) {
+      throw BobException(
+        'bob_failed',
+        'Bob exit ${result.exit}: ${report['error'] ?? result.out} ${result.err}',
+      );
+    }
+    return report;
+  }
+
+  Future<BobBuild> build(
+    String source, {
+    bool preview = true,
+    Future<void>? cancelled,
+  }) async {
+    validateSource(source);
     if (_activeBuilds >= 2) {
       throw const BobException(
         'busy',
@@ -119,8 +158,13 @@ class BobRunner {
       if (cancelledEarly) {
         throw const BobException('cancelled', 'Bob operation cancelled.');
       }
-      await File(p.join(dir.path, 'model.pipe')).writeAsString(source);
-      final result = await _run(
+      // Bob 在应用 --frames 之前执行 drop()。同时覆盖脚本中的帧数，
+      // 让从动画脚本建模时导出的也是落地姿态，原始版本源码仍保持不变。
+      final script = source.contains('drop') && source.contains('frames')
+          ? '$source\nrender(frames=1)\n'
+          : source;
+      await File(p.join(dir.path, 'model.pipe')).writeAsString(script);
+      final result = await run(
         [
           'eval',
           '--json',
@@ -136,28 +180,7 @@ class BobRunner {
         directory: dir,
         cancelled: cancelled,
       );
-      final dynamic report;
-      try {
-        report = jsonDecode(result.out);
-      } on FormatException {
-        throw BobException(
-          'bob_failed',
-          'Invalid Bob response (exit ${result.exit}): ${result.err} '
-              '${result.out.substring(0, result.out.length.clamp(0, 512))}',
-        );
-      }
-      if (report is! Map<String, dynamic>) {
-        throw const BobException(
-          'bob_failed',
-          'Invalid Bob diagnostic object.',
-        );
-      }
-      if (report['ok'] != true || result.exit != 0) {
-        throw BobException(
-          'bob_failed',
-          'Bob exit ${result.exit}: ${report['error'] ?? result.out} ${result.err}',
-        );
-      }
+      final report = parseReport(result);
       if (report['parts'] is! Map || (report['parts'] as Map).isEmpty) {
         throw const BobException(
           'invalid_argument',
@@ -211,9 +234,18 @@ class BobRunner {
     required int width,
     required int height,
     required Future<void> cancelled,
+    bool fast = false,
   }) async {
-    final result = await _run(
-      ['eval', '-q', '--scene', '--render', 'frame.png', 'scene.pipe'],
+    final result = await run(
+      [
+        'eval',
+        '-q',
+        '--scene',
+        if (fast) '--fast',
+        '--render',
+        'frame.png',
+        'scene.pipe',
+      ],
       directory: directory,
       cancelled: cancelled,
     );
@@ -260,7 +292,8 @@ class BobRunner {
     return file.readAsBytes();
   }
 
-  Future<({int exit, String out, String err})> _run(
+  /// 仅供宿主构造 CLI 参数。用户源码写入工作目录前必须经过 validateSource。
+  Future<({int exit, String out, String err})> run(
     List<String> args, {
     Directory? directory,
     Future<void>? cancelled,
@@ -362,14 +395,13 @@ class BobRunner {
 }
 
 // 与固定版本 Bob 的词法一致：引号内无转义，# 注释到换行。
-// 语法、求值与输出约束交由 Bob CLI（--frames 1 / --preview）及 GLB 校验承担，
-// 这里只拦截会读取临时目录外本机文件的关键字与贴图参数。
+// 数字含指数，后面可以紧跟下一个命名参数，不能把指数与参数拼成同一个标识符。
 final _tokens = RegExp(
-  r'''#[^\n]*|"[^"]*"|'[^']*'|[a-zA-Z_][a-zA-Z_0-9]*|\S''',
+  r'''#[^\n]*|"[^"]*"|'[^']*'|[0-9.]+(?:[eE][+-]?[0-9]+)?|[a-zA-Z_][a-zA-Z_0-9]*|\S''',
 );
 final _externalFiles = const {'load', 'import', 'texture', 'hdri'};
 
-void _rejectExternalFiles(String source) {
+void _checkTokens(String source, Set<String> forbiddenNames) {
   for (final m in _tokens.allMatches(source)) {
     final token = m[0]!;
     if (token.startsWith('#')) {
@@ -378,10 +410,16 @@ void _rejectExternalFiles(String source) {
     if (token == '"' || token == "'") {
       throw const BobException('invalid_argument', 'Unterminated string.');
     }
+    if (forbiddenNames.contains(token)) {
+      throw BobException(
+        'invalid_argument',
+        'This Bob setting is controlled by the host: $token.',
+      );
+    }
     if (_externalFiles.contains(token) || token.endsWith('_tex')) {
       throw BobException(
         'invalid_argument',
-        'External files are disabled in Bob models: $token.',
+        'External files are disabled in Bob scripts: $token.',
       );
     }
   }

@@ -237,66 +237,98 @@ void main() {
     },
   );
 
-  test('help and error hints expose only permitted actions in scripts', () async {
-    for (final alias in ['help', '--help']) {
-      final help = (await run({'command': alias}))['content'] as String;
-      for (final forbidden in [
-        'account:',
-        'notify:',
-        'maps:',
-        'view-image',
-        'frames',
-      ]) {
-        expect(help, isNot(contains(forbidden)));
+  test(
+    'help and error hints expose only permitted actions in scripts',
+    () async {
+      for (final alias in ['help', '--help']) {
+        final help = (await run({'command': alias}))['content'] as String;
+        for (final forbidden in [
+          'account:',
+          'notify:',
+          'maps:',
+          'view-image',
+          'frames',
+        ]) {
+          expect(help, isNot(contains(forbidden)));
+        }
+        List<String> actions(String command) {
+          final prefix = '$command: ';
+          return help
+              .split('\n')
+              .singleWhere((line) => line.startsWith(prefix))
+              .substring(prefix.length)
+              .split(', ');
+        }
+
+        expect(
+          actions('editing'),
+          containsAll([
+            'list',
+            'read',
+            'create',
+            'duplicate',
+            'apply',
+            'undo',
+            'redo',
+            'preview',
+            'export',
+            'cleanup',
+          ]),
+        );
+        expect(actions('videos'), containsAll(['metadata', 'inspect']));
+        expect(actions('images'), contains('inspect'));
+        expect(actions('audios'), containsAll(['metadata', 'inspect']));
+        expect(actions('production'), contains('capture-frame'));
+        expect(
+          actions('stagings'),
+          containsAll([
+            'model-build',
+            'scene-render',
+            'read',
+            'read-collection',
+            'read-object',
+          ]),
+        );
+        for (final group in [
+          'files',
+          'assets',
+          'stagings',
+          'editing',
+          'ffmpeg',
+          'account',
+          'maps',
+          'notify',
+        ]) {
+          final text =
+              (await run({'command': alias, 'subcommand': group}))['content']
+                  as String;
+          final reversed = await run({'command': group, 'subcommand': 'help'});
+          expect(reversed['ok'], isTrue, reason: group);
+          expect(reversed['content'], text);
+          expect(text, isNot(contains('view-image')));
+          expect(text, isNot(contains('visualize_audio')));
+          expect(text, isNot(contains('listen_audio')));
+          expect(text, isNot(contains('frames')));
+          expect(text, isNot(contains('subcommand=login')));
+        }
       }
+      final help =
+          (await run({'command': 'help'}, direct: true))['content'] as String;
+      expect(help, isNot(contains('account')));
+      final schema = tools
+          .allToolDefs()
+          .singleWhere((tool) => tool.name == 'Run')
+          .inputSchema;
+      await run({'command': 'help'});
       expect(
-        help,
-        contains(
-          'editing: list, read, create, duplicate, apply, undo, redo, preview, export, cleanup',
-        ),
+        tools
+            .allToolDefs()
+            .singleWhere((tool) => tool.name == 'Run')
+            .inputSchema,
+        schema,
       );
-      expect(help, contains('videos: metadata, inspect'));
-      expect(help, contains('images: inspect'));
-      expect(help, contains('audios: metadata, inspect'));
-      expect(help, contains('capture-frame'));
-      expect(help, contains('model-build'));
-      expect(help, contains('read, read-collection, read-object'));
-      for (final group in [
-        'files',
-        'assets',
-        'stagings',
-        'editing',
-        'ffmpeg',
-        'account',
-        'maps',
-        'notify',
-      ]) {
-        final text =
-            (await run({'command': alias, 'subcommand': group}))['content']
-                as String;
-        final reversed = await run({'command': group, 'subcommand': 'help'});
-        expect(reversed['ok'], isTrue, reason: group);
-        expect(reversed['content'], text);
-        expect(text, isNot(contains('view-image')));
-        expect(text, isNot(contains('visualize_audio')));
-        expect(text, isNot(contains('listen_audio')));
-        expect(text, isNot(contains('frames')));
-        expect(text, isNot(contains('subcommand=login')));
-      }
-    }
-    final help =
-        (await run({'command': 'help'}, direct: true))['content'] as String;
-    expect(help, isNot(contains('account')));
-    final schema = tools
-        .allToolDefs()
-        .singleWhere((tool) => tool.name == 'Run')
-        .inputSchema;
-    await run({'command': 'help'});
-    expect(
-      tools.allToolDefs().singleWhere((tool) => tool.name == 'Run').inputSchema,
-      schema,
-    );
-  });
+    },
+  );
 
   test(
     'Run writes are readable and summarized through the real dispatcher',

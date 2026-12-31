@@ -224,6 +224,7 @@ const _runActionKeys = <(String, String), String>{
   ('stagings', 'preview'): LocaleKeys.toolRunDirectorPreview,
   ('stagings', 'output'): LocaleKeys.toolRunDirectorOutput,
   ('stagings', 'render'): LocaleKeys.toolRunDirectorRender,
+  ('stagings', 'scene-render'): LocaleKeys.toolRunDirectorSceneRender,
   ('stagings', 'export'): LocaleKeys.productionExportMotion,
   ('stagings', 'model-spec'): LocaleKeys.toolRunDirectorModelSpec,
   ('stagings', 'model-build'): LocaleKeys.toolRunDirectorModelBuild,

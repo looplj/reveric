@@ -16,7 +16,12 @@ import 'package:vector_math/vector_math.dart' as v;
 
 void main() {
   final base = DirectorDocument.blank('Offline');
-  const settings = (resolution: '2160p', samples: 10);
+  const settings = (
+    resolution: '2160p',
+    samples: 10,
+    fast: false,
+    transparent: false,
+  );
 
   test('preserves aspect, caps the long edge and validates samples', () {
     for (final (w, h, x, y) in [
@@ -37,12 +42,26 @@ void main() {
       expect((doc.width, doc.height), (w, h));
     }
     for (final bad in [
-      (resolution: '2160p', samples: 0),
-      (resolution: '1080p', samples: 65),
-      (resolution: '360p', samples: 10),
+      (resolution: '2160p', samples: 0, fast: false, transparent: false),
+      (resolution: '1080p', samples: 65, fast: false, transparent: false),
+      (resolution: '360p', samples: 10, fast: false, transparent: false),
     ]) {
       expect(() => bobRenderSize(base, bad), throwsFormatException);
     }
+  });
+
+  test('transparent PNG is allowed for stills only', () {
+    const cutout = (
+      resolution: '1080p',
+      samples: 1,
+      fast: true,
+      transparent: true,
+    );
+    expect(bobRenderSize(base, cutout), (width: 1080, height: 1920));
+    expect(
+      () => bobRenderSize(base, cutout, video: true),
+      throwsFormatException,
+    );
   });
 
   test(
@@ -74,6 +93,12 @@ void main() {
       addTearDown(first.dispose);
       addTearDown(second.dispose);
       await first.beginVideo(dir);
+      final script = Object();
+      BobRenderLock.release(script);
+      expect(
+        () => BobRenderLock.acquire(script),
+        throwsA(isA<BobException>().having((e) => e.code, 'code', 'busy')),
+      );
       await expectLater(
         second.beginVideo(dir),
         throwsA(isA<BobException>().having((e) => e.code, 'code', 'busy')),
@@ -138,6 +163,74 @@ void main() {
       expect(task.state, OutputState.cancelled);
       expect(task.result, isNull);
       expect(root.listSync(), isEmpty);
+    },
+  );
+
+  test(
+    'standalone scene cleans its workspace and releases Bob on preflight failure or cancellation',
+    () async {
+      final root = await Directory.systemTemp.createTemp('bob_scene_target_');
+      addTearDown(() => root.delete(recursive: true));
+      final task = ExportTaskOrchestrator();
+      addTearDown(task.dispose);
+      final paths = <String>[];
+      // 6.4 亿像素的压缩序列能通过 1.5 GiB 预检，按原始 RGBA 估算则会误拒。
+      Future<void> run({required bool cancel, int tempMiB = 1536}) =>
+          task.runScene<void>(
+            root: root,
+            source: 'a=box(1)',
+            settings: (
+              width: 1600,
+              height: 1000,
+              fps: 24,
+              frames: 400,
+              samples: 1,
+              fast: true,
+              transparent: false,
+            ),
+            spaceProbe: (path) async {
+              if (path != root.path) {
+                paths.add(path);
+                return tempMiB * 1024 * 1024;
+              }
+              if (cancel) {
+                task.cancel();
+                return 1 << 40;
+              }
+              return 0;
+            },
+            onRendered: (_, _) async => fail('must not publish a scene'),
+          );
+      await expectLater(
+        run(cancel: true, tempMiB: 1024),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'code', 'storage_full'),
+        ),
+      );
+      expect(task.errorCode, 'storage_full');
+      await expectLater(
+        run(cancel: false),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'code', 'storage_full'),
+        ),
+      );
+      expect(task.state, OutputState.failed);
+      expect(task.errorCode, 'storage_full');
+      await expectLater(
+        run(cancel: true),
+        throwsA(isA<BobException>().having((e) => e.code, 'code', 'cancelled')),
+      );
+      expect(task.state, OutputState.cancelled);
+      expect(task.errorCode, isNull);
+      expect(paths.toSet(), hasLength(3));
+      for (final path in paths) {
+        expect(await Directory(path).exists(), isFalse);
+      }
+      expect(root.listSync(), isEmpty);
+      final renderer = BobRenderer(settings);
+      addTearDown(renderer.dispose);
+      await renderer.beginVideo(root);
+      await renderer.endVideo();
     },
   );
 

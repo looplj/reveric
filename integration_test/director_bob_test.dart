@@ -46,6 +46,107 @@ class _Host extends Fake implements ProductionToolHost {
   late final director = LocalDirectorOutputs(canvas);
 }
 
+// 不传导演台 ID，直接输出独立脚本，并用成品 ID 验证合成脚本能解析两种素材。
+Future<void> _checkSceneAssets(
+  AiToolManager tools,
+  ToolOperationManager ops,
+  ToolExecutionContext context,
+  ProductionCanvasService canvas,
+) async {
+  const source = '''
+ball = sphere(0.3) | move(-0.5 + t,0,0.4) | mat("plastic",color="#ee3322")
+camera((0,-3,0.4),(0,0,0.4), fov=40)
+render(ground=false)
+''';
+  Future<String> render(int frames) async {
+    final started = await tools.executeTool(
+      name: 'Run',
+      callId: 'scene-$frames',
+      context: context,
+      input: {
+        'command': 'stagings',
+        'subcommand': 'scene-render',
+        'options': {
+          'name': '移动的球',
+          'source': source,
+          'width': 320,
+          'height': 180,
+          'frames': frames,
+          'fps': 12,
+          'transparent': frames == 1,
+          'fast': true,
+        },
+      },
+    );
+    expect(started['run_id'], isA<String>(), reason: jsonEncode(started));
+    final finished = await ops.wait(
+      started['run_id'] as String,
+      context,
+      timeoutMs: 60000,
+    );
+    expect(finished['status'], 'completed', reason: jsonEncode(finished));
+    final result = finished['result'];
+    expect(result['frame_count'], frames);
+    expect(result['engine_version'], BobRunner.version);
+    final output = result['output'];
+    final node = await canvas.requireNode(output['node_id']);
+    final id = output['asset_id'] as String;
+    expect(node.mediaAssetId, id);
+    final asset = await canvas.requireAsset(id);
+    final path = canvas.library.resolve(asset);
+    if (frames == 1) {
+      expect(asset.type, 'image');
+      final codec = await ui.instantiateImageCodec(
+        await File(path).readAsBytes(),
+      );
+      final image = (await codec.getNextFrame()).image;
+      try {
+        final pixels = (await image.toByteData())!;
+        expect(pixels.getUint8(3), 0);
+        expect(pixels.getUint8((90 * 320 + 120) * 4 + 3), 255);
+      } finally {
+        image.dispose();
+        codec.dispose();
+      }
+    } else {
+      expect(asset.type, 'video');
+      final info = await canvas.library.media.probe(path);
+      expect(info.frameRate, 12);
+      expect(info.frameCount, frames);
+      expect(info.duration.inMilliseconds, 1000);
+    }
+    return id;
+  }
+
+  final still = await render(1);
+  final clip = await render(12);
+  final check = await tools.executeTool(
+    name: 'Run',
+    callId: 'scene-compose',
+    context: context,
+    input: {
+      'command': 'compose',
+      'subcommand': 'validate',
+      'options': {
+        'source':
+            '''
+compose({config:{width:320,height:180,fps:12,durationFrames:12,
+  sources:{still:{asset_id:"$still"}, clip:{asset_id:"$clip"}}},
+  renderFrame(c){
+    if(c.source("still").width !== 320 || c.source("clip").height !== 180){
+      throw Error("Invalid Bob source dimensions");
+    }
+    c.drawVideo("clip", c.t);
+    c.drawImage("still");
+  }
+});
+''',
+      },
+    },
+  );
+  expect(check['ok'], true, reason: jsonEncode(check));
+}
+
 // 走真实的 Run、后台任务、导演台服务和画布。图像生成等无关服务不参与。
 Future<void> _checkRun(
   ProductionCanvasService canvas,
@@ -53,12 +154,22 @@ Future<void> _checkRun(
   String nodeId,
 ) async {
   final content = NovelContentService(canvas.db);
+  final stages = <String, List<String>>{};
   final ops = ToolOperationManager(
     ownerSessionId: 'session',
     registry: ToolOperationRegistry(),
     gate: () => throw StateError('Unexpected approval'),
     onChanged: (_) {},
-    onRecord: (_) {},
+    onRecord: (record) {
+      if (record.kind.startsWith('stagings.')) {
+        final stage = record.terminal
+            ? record.status.name
+            : record.progress?['stage'];
+        if (stage is String) {
+          (stages[record.runId] ??= []).add(stage);
+        }
+      }
+    },
   );
   final host = _Host(canvas);
   final tools = AiToolManager(
@@ -79,33 +190,7 @@ Future<void> _checkRun(
       sessionId: 'session',
       sourceTurnId: 'turn',
     );
-    final started = await tools.executeTool(
-      name: 'Run',
-      callId: 'bob-still',
-      context: context,
-      input: {
-        'command': 'stagings',
-        'subcommand': 'render',
-        'options': {'node_id': nodeId, 'samples': 2},
-      },
-    );
-    expect(started['run_id'], isA<String>(), reason: jsonEncode(started));
-    final finished = await ops.wait(
-      started['run_id'] as String,
-      context,
-      timeoutMs: 60000,
-    );
-    expect(finished['status'], 'completed', reason: jsonEncode(finished));
-    final result = finished['result'];
-    expect(result['engine'], 'bob');
-    expect(result['frame'], 0);
-    expect(result['resolution'], '1080p');
-    expect(result['source_node_id'], nodeId);
-    final output = result['output'];
-    final node = await canvas.requireNode(output['node_id']);
-    expect(node.mediaAssetId, output['asset_id']);
-    expect((await canvas.requireAsset(output['asset_id'])).type, 'image');
-
+    await _checkSceneAssets(tools, ops, context, canvas);
     // 24 帧整段，红色道具在前半段向中心移动，第 12 帧切换到反打机位。
     final original = await canvas.requireNode(nodeId);
     final scenes = StagingEditService(canvas.db);
@@ -144,6 +229,55 @@ Future<void> _checkRun(
     } finally {
       history.dispose();
     }
+    final started = await tools.executeTool(
+      name: 'Run',
+      callId: 'bob-still',
+      context: context,
+      input: {
+        'command': 'stagings',
+        'subcommand': 'render',
+        'options': {'node_id': nodeId, 'fast': true, 'transparent': true},
+      },
+    );
+    expect(started['run_id'], isA<String>(), reason: jsonEncode(started));
+    final finished = await ops.wait(
+      started['run_id'] as String,
+      context,
+      timeoutMs: 60000,
+    );
+    expect(finished['status'], 'completed', reason: jsonEncode(finished));
+    final result = finished['result'];
+    expect(result['engine'], 'bob');
+    expect(result['fast'], isTrue);
+    expect(result['transparent'], isTrue);
+    expect(result['frame'], 0);
+    expect(result['resolution'], '1080p');
+    expect(result['source_node_id'], nodeId);
+    final output = result['output'];
+    final node = await canvas.requireNode(output['node_id']);
+    expect(node.mediaAssetId, output['asset_id']);
+    final asset = await canvas.requireAsset(output['asset_id']);
+    expect(asset.type, 'image');
+    final codec = await ui.instantiateImageCodec(
+      await File(canvas.library.resolve(asset)).readAsBytes(),
+    );
+    final still = (await codec.getNextFrame()).image;
+    try {
+      final pixels = (await still.toByteData())!;
+      expect(pixels.getUint8(3), 0);
+      expect(pixels.getUint8(pixels.lengthInBytes - 1), 0);
+      var opaque = 0;
+      for (var i = 3; i < pixels.lengthInBytes; i += 4 * 100) {
+        if (pixels.getUint8(i) == 255) {
+          opaque++;
+        }
+      }
+      expect(opaque, greaterThan(50));
+    } finally {
+      still.dispose();
+      codec.dispose();
+    }
+
     const uhd = bool.fromEnvironment('DIRECTOR_BOB_4K_VIDEO');
     final video = await tools.executeTool(
       name: 'Run',
@@ -170,8 +304,24 @@ Future<void> _checkRun(
       );
     } while (movie['timed_out'] == true);
     expect(movie['status'], 'completed', reason: jsonEncode(movie));
+    // 两条渲染路径各输出一张图片和一段视频，完成通知都必须在画布登记之后。
+    expect(stages, hasLength(4));
+    for (final sequence in stages.values) {
+      expect(
+        sequence,
+        containsAllInOrder([
+          'rendering',
+          'packaging',
+          'add_to_canvas',
+          'completed',
+        ]),
+      );
+      expect(sequence.indexOf('completed'), sequence.length - 1);
+    }
     final details = movie['result'];
     expect(details['kind'], 'video');
+    expect(details['fast'], isFalse);
+    expect(details['transparent'], isFalse);
     expect(details['resolution'], uhd ? '2160p' : '1080p');
     expect(details['camera_mode'], 'sequence');
     expect(details['frame_count'], 24);
@@ -245,6 +395,44 @@ void main() {
   if (!const BobRunner().supported) {
     return;
   }
+  test('cancelling at Bob packaging prevents scene publication', () async {
+    final root = await Directory.systemTemp.createTemp('bob_cancel_');
+    addTearDown(() => root.delete(recursive: true));
+    final task = ExportTaskOrchestrator();
+    addTearDown(task.dispose);
+    final states = <OutputState>[];
+    task.addListener(() {
+      states.add(task.state);
+      if (task.state == OutputState.packaging) {
+        task.cancel();
+      }
+    });
+    await expectLater(
+      task.runScene<void>(
+        root: root,
+        source: 'ball = sphere(0.3)',
+        settings: (
+          width: 160,
+          height: 90,
+          fps: 24,
+          frames: 2,
+          samples: 1,
+          fast: true,
+          transparent: false,
+        ),
+        onRendered: (_, _) async => fail('cancelled scene must not publish'),
+      ),
+      throwsA(isA<BobException>().having((e) => e.code, 'code', 'cancelled')),
+    );
+    expect(states, [
+      OutputState.preparing,
+      OutputState.rendering,
+      OutputState.packaging,
+      OutputState.cancelling,
+      OutputState.cancelled,
+    ]);
+  });
+
   testWidgets('Bob registers stills and a complete cut sequence via Run', (
     tester,
   ) async {
@@ -308,13 +496,20 @@ void main() {
           (document: document, version: snapshot.version),
           task,
           frame: at,
-          bob: (resolution: '1080p', samples: 2),
+          bob: (
+            resolution: '1080p',
+            samples: 2,
+            fast: false,
+            transparent: false,
+          ),
         );
         expect(task.state, OutputState.completed);
         final manifest = jsonDecode(
           await File('${task.result!.path}/manifest.json').readAsString(),
         );
         expect(manifest['engine'], 'bob');
+        expect(manifest['fast'], isFalse);
+        expect(manifest['transparent'], isFalse);
         expect(manifest['frames'][0]['cameraId'], camera);
         expect(manifest['startFrame'], at);
         expect(document.width, 640);
@@ -330,6 +525,7 @@ void main() {
         try {
           expect((image.width, image.height), (1920, 1080));
           final pixels = (await image.toByteData())!;
+          expect(pixels.getUint8(3), 255);
           // 原始红色道具应保持饱和，重复转换 sRGB 会让绿色通道过亮。
           final cube = (920 * 1920 + 300) * 4;
           expect(
@@ -373,6 +569,8 @@ void main() {
         final renderer = BobRenderer((
           resolution: '2160p',
           samples: 1,
+          fast: false,
+          transparent: false,
         ), backgrounds: store);
         try {
           final png = await renderer.capture(
@@ -393,6 +591,32 @@ void main() {
           }
         } finally {
           renderer.dispose();
+        }
+        // 即使原场景有天空，也必须交付透明底，并保留可见的实体。
+        final isolated = BobRenderer((
+          resolution: '1080p',
+          samples: 1,
+          fast: false,
+          transparent: true,
+        ), backgrounds: store);
+        try {
+          final png = await isolated.capture(
+            textured,
+            60,
+            textured.cameraAt(60),
+          );
+          final codec = await ui.instantiateImageCodec(png);
+          final frame = (await codec.getNextFrame()).image;
+          try {
+            final pixels = (await frame.toByteData())!;
+            expect(pixels.getUint8(3), 0);
+            expect(pixels.getUint8(pixels.lengthInBytes - 1), 255);
+          } finally {
+            frame.dispose();
+            codec.dispose();
+          }
+        } finally {
+          isolated.dispose();
         }
         await _checkRun(canvas, app, node.id);
       } finally {

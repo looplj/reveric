@@ -67,6 +67,25 @@ bool _fullStagingView(Map<String, dynamic> options) {
   return true;
 }
 
+bool _bobFlag(Map<String, dynamic> options, String key) {
+  if (!options.containsKey(key)) {
+    return false;
+  }
+  final value = options[key];
+  if (value is! bool) {
+    throw FormatException('$key must be a boolean.');
+  }
+  return value;
+}
+
+ToolOperationException _bobRenderError(BobException error) =>
+    ToolOperationException(switch (error.code) {
+      'busy' || 'timeout' => 'resource_exhausted',
+      'bob_failed' || 'unsupported' => 'failed_precondition',
+      'storage_error' => 'internal',
+      _ => error.code,
+    }, error.message);
+
 List<Map<String, dynamic>> _stagingEntries(
   Map<String, dynamic> document,
   String collection,
@@ -244,6 +263,18 @@ extension _StagingsCommands on _AiToolManagerBase {
       'write' => {'staging_id', 'document'},
       'restore' => {'staging_id', 'version'},
       'remove' || 'preview' => {'staging_id'},
+      'scene-render' => {
+        'source',
+        'name',
+        'episode_id',
+        'width',
+        'height',
+        'fps',
+        'frames',
+        'samples',
+        'fast',
+        'transparent',
+      },
       'render' => {
         'staging_id',
         'node_id',
@@ -253,6 +284,8 @@ extension _StagingsCommands on _AiToolManagerBase {
         'camera_id',
         'resolution',
         'samples',
+        'fast',
+        'transparent',
       },
       'export' => {'staging_id', 'node_id', 'expected_version'},
       _ => throw _RunCommandException(
@@ -314,6 +347,9 @@ extension _StagingsCommands on _AiToolManagerBase {
     }
     if (action.startsWith('model-')) {
       return _stagingModel(action, options);
+    }
+    if (action == 'scene-render') {
+      return _renderBobScene(options);
     }
     if (action == 'export' || action == 'render') {
       return _exportStagingNode(options, render: action == 'render');
@@ -737,6 +773,151 @@ extension _StagingsCommands on _AiToolManagerBase {
     }
   }
 
+  Future<Map<String, dynamic>> _renderBobScene(
+    Map<String, dynamic> options,
+  ) async {
+    final source = _productionCommandText(options, 'source');
+    final name = _productionCommandText(options, 'name').trim();
+    if (name.length > 60) {
+      throw const FormatException('name must be at most 60 characters.');
+    }
+    int number(String key, int value) => options.containsKey(key)
+        ? _productionCommandInteger(options, key)
+        : value;
+    final settings = (
+      width: number('width', 1280),
+      height: number('height', 720),
+      fps: number('fps', 24),
+      frames: number('frames', 1),
+      samples: number('samples', 10),
+      fast: _bobFlag(options, 'fast'),
+      transparent: _bobFlag(options, 'transparent'),
+    );
+    try {
+      BobSceneRunner.validate(source: source, settings: settings);
+    } on BobException catch (error) {
+      throw _bobRenderError(error);
+    }
+    final isCanvas = contentKind == contentKindCanvas;
+    if (isCanvas && options.containsKey('episode_id')) {
+      throw const FormatException('Omit episode_id for a canvas work.');
+    }
+    final episodeId = isCanvas
+        ? ''
+        : options.containsKey('episode_id')
+        ? _productionCommandText(options, 'episode_id')
+        : currentEpisodeId ?? '';
+    if (!isCanvas && episodeId.isEmpty) {
+      throw const FormatException('Provide episode_id for this screenplay.');
+    }
+    final build = operationHost?.production;
+    final operations = operationHost?.operations;
+    final context = _currentToolExecutionContext;
+    if (!const BobRunner().supported ||
+        build == null ||
+        operations == null ||
+        context == null) {
+      throw const ToolOperationException(
+        'unavailable',
+        'Bob scene rendering requires a local desktop work session.',
+      );
+    }
+    final canvas = (await build()).canvas;
+    if (!identical(canvas.db, _contentService.database) ||
+        canvas.novelId != _work.workId) {
+      throw const ToolOperationException(
+        'permission_denied',
+        'Bob output must target the current work.',
+      );
+    }
+    return operations.start(
+      context: context,
+      callId: _activeRunCallId ?? '',
+      workId: canvas.novelId,
+      kind: 'stagings.scene-render',
+      targetPath: isCanvas
+          ? '/production/canvas'
+          : '/episodes/$episodeId/production/canvas',
+      toolName: 'Run',
+      targetLabel: name,
+      background: true,
+      input: options,
+      verifyTarget: () async {
+        try {
+          await canvas.shots.requireEpisode(episodeId);
+        } on StoryboardException catch (error) {
+          throw ToolOperationException('failed_precondition', error.reason);
+        }
+      },
+      execute: (operation) async {
+        final task = ExportTaskOrchestrator();
+        final unlink = operation.cancellation.onCancel(task.cancel);
+        task.addListener(() {
+          // 渲染结束后还要登记画布节点，最终状态由后台任务统一发布。
+          if (task.active) {
+            operation.report(progress: {'stage': task.state.name});
+          }
+        });
+        try {
+          final asset = await task.runScene(
+            root: canvas.library.root,
+            source: source,
+            settings: settings,
+            onRendered: (frames, manifest) => DirectorOutputOrchestrator().run(
+              library: canvas.library,
+              novelId: canvas.novelId,
+              documentTitle: name,
+              cameraName: null,
+              frames: frames,
+              manifest: manifest,
+              task: task,
+            ),
+          );
+          operation.checkCancelled();
+          operation.report(
+            progress: {'stage': 'add_to_canvas', 'asset_id': asset.id},
+          );
+          final board = await canvas.ensureCanvas(episodeId);
+          operation.checkCancelled();
+          final node = await canvas.addMedia(board.id, asset.id);
+          return {
+            'ok': true,
+            'engine': 'bob',
+            'engine_version': BobRunner.version,
+            'kind': settings.frames == 1 ? 'still' : 'video',
+            'width': settings.width,
+            'height': settings.height,
+            'fps': settings.fps,
+            'frame_count': settings.frames,
+            'samples': settings.samples,
+            'fast': settings.fast,
+            'transparent': settings.transparent,
+            'diagnostics': task.diagnostic,
+            'output': await production_nodes.outputSummary(
+              canvas,
+              node,
+              episodeId,
+            ),
+          };
+        } on BobException catch (error) {
+          operation.checkCancelled();
+          throw _bobRenderError(error);
+        } on StoryboardException catch (error) {
+          throw ToolOperationException('failed_precondition', error.reason);
+        } on StateError catch (error) {
+          operation.checkCancelled();
+          throw ToolOperationException(
+            task.errorCode ?? 'export_failed',
+            error.message,
+          );
+        } finally {
+          unlink();
+          task.dispose();
+        }
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> _exportStagingNode(
     Map<String, dynamic> options, {
     required bool render,
@@ -751,6 +932,11 @@ extension _StagingsCommands on _AiToolManagerBase {
       throw const FormatException('kind must be still or video.');
     }
     final video = options['kind'] == 'video';
+    final fast = _bobFlag(options, 'fast');
+    final transparent = _bobFlag(options, 'transparent');
+    if (video && transparent) {
+      throw const FormatException('transparent is supported only for stills.');
+    }
     if (video && options.containsKey('frame')) {
       throw const FormatException(
         'kind=video renders the whole staging. Omit frame or use kind=still.',
@@ -827,6 +1013,8 @@ extension _StagingsCommands on _AiToolManagerBase {
           : null;
       final BobRenderSettings? bob = render
           ? (
+              fast: fast,
+              transparent: transparent,
               resolution: options.containsKey('resolution')
                   ? _productionCommandText(options, 'resolution')
                   : '1080p',
@@ -876,8 +1064,10 @@ extension _StagingsCommands on _AiToolManagerBase {
           final unlink = operation.cancellation.onCancel(task.cancel);
           (String, int)? lastProgress;
           void report() {
+            if (!task.active) {
+              return;
+            }
             if (operation.cancellation.isCancellationRequested &&
-                task.active &&
                 !task.cancelled) {
               task.cancel();
               return;
@@ -929,6 +1119,8 @@ extension _StagingsCommands on _AiToolManagerBase {
                 },
                 'resolution': bob.resolution,
                 'samples': bob.samples,
+                'fast': bob.fast,
+                'transparent': bob.transparent,
               },
               'output': await production_nodes.outputSummary(
                 canvas,
@@ -940,11 +1132,7 @@ extension _StagingsCommands on _AiToolManagerBase {
             throw ToolOperationException('failed_precondition', error.reason);
           } on BobException catch (error) {
             operation.checkCancelled();
-            throw ToolOperationException(switch (error.code) {
-              'busy' || 'timeout' => 'resource_exhausted',
-              'bob_failed' || 'unsupported' => 'failed_precondition',
-              _ => error.code,
-            }, error.message);
+            throw _bobRenderError(error);
           } on StateError catch (error) {
             operation.checkCancelled();
             throw ToolOperationException(

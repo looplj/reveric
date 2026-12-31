@@ -54,7 +54,8 @@ class DirectorOutputOrchestrator {
     final fps = manifest['fps'] as int;
     final count = manifest['frameCount'] as int;
     final duration = Duration(microseconds: (count * 1000000 / fps).round());
-    final source = File(p.join(frames.path, 'frame_000000.png'));
+    // Bob 原生序列使用四位下标，单帧不带下标。直接消费以免逐帧改名。
+    final nativeScene = manifest['format'] == 'bob.scene';
     final destination = File(p.join(library.root.path, path));
     await destination.parent.create(recursive: true);
     final partial = File(
@@ -65,11 +66,20 @@ class DirectorOutputOrchestrator {
     );
     var promoted = false;
     try {
+      if (task.cancelled) {
+        throw const MediaException(MediaFailure.cancelled);
+      }
       if (single) {
+        final source = File(
+          p.join(frames.path, nativeScene ? 'frame.png' : 'frame_000000.png'),
+        );
         await source.openRead().pipe(partial.openWrite());
       } else {
         final encoding = library.media.encodeVideo(
-          inputPath: p.join(frames.path, 'frame_%06d.png'),
+          inputPath: p.join(
+            frames.path,
+            nativeScene ? 'frame_%04d.png' : 'frame_%06d.png',
+          ),
           imageSequence: true,
           highQuality: manifest['engine'] == 'bob',
           width: manifest['width'] as int,

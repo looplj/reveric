@@ -8,13 +8,13 @@ import sys
 import tempfile
 
 
-VERSION = "1.3"
-# https://github.com/Bndrwe/bob/releases/download/v1.3/SHA256SUMS
+VERSION = "1.4"
+# https://github.com/Bndrwe/bob/releases/download/v1.4/SHA256SUMS
 CHECKSUMS = {
-    "macos-arm64": "52b59345aee9e5d2d2f7673235b1bc46070f7dff0623fdf0625c48049a894122",
-    "macos-x86_64": "27ca99a18ba76708a87effc656841ba2d269da0d676b663c33565957ee2142e7",
-    "windows-x86_64.exe": "39ae64aa19bb745cef1671aaa6828683031d19d1bb134e64b7780f730abee8a2",
-    "linux-x86_64": "fa9dfb012445d6ab010b5dea0eb769cd670c84f156440b87eafbb2426641693a",
+    "macos-arm64": "5b0856df44a9b0b3c1d0c03f1945a4eb114a3623a3dbff65cfbad150027b240d",
+    "macos-x86_64": "53772c83c162aae5d5977fa398278ce26d11c84716a29828ba7f18d64e1c0a4c",
+    "windows-x86_64.exe": "086e0b3cc08ebcf2597b311156ff30740c5593369c40c788a454b9f40fee518a",
+    "linux-x86_64": "2a3dd9dfe9662a1d1102e6c570ca616c8ec1fc40fb0a387c3bdc3e0955964b2f",
 }
 ROOT = Path(__file__).resolve().parents[2]
 

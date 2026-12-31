@@ -230,6 +230,47 @@ void main() {
   });
 
   test(
+    'Bob scene preflight preserves storage errors in the background result',
+    () async {
+      const channel = MethodChannel('ai.reveric.director/storage');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      for (final code in ['storage_full', 'storage_probe_failed']) {
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (code == 'storage_probe_failed') {
+            throw PlatformException(code: code);
+          }
+          return 0;
+        });
+        final started = await tools.executeTool(
+          name: 'Run',
+          callId: 'scene-$code',
+          context: context,
+          input: {
+            'command': 'stagings',
+            'subcommand': 'scene-render',
+            'options': {
+              'name': 'Ball',
+              'source': 'ball=sphere(1)',
+              'episode_id': episode,
+            },
+          },
+        );
+        expect(started['run_id'], isA<String>(), reason: jsonEncode(started));
+        final result = await operations.wait(
+          started['run_id'] as String,
+          context,
+        );
+        expect(result['status'], 'failed', reason: jsonEncode(result));
+        expect(result['error_code'], code);
+        expect(result['result']['error_code'], code);
+        expect(result['progress']['stage'], 'preparing');
+      }
+    },
+  );
+
+  test(
     'canvas edits can commit while an external media import awaits approval',
     () async {
       await permissions.setRule(

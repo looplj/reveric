@@ -11,6 +11,7 @@ import 'batch_commands_cases.dart' as t6_batch_commands;
 import 'bob_geometry_cases.dart' as t7_bob_geometry;
 import 'bob_renderer_cases.dart' as t8_bob_renderer;
 import 'bob_runner_cases.dart' as t9_bob_runner;
+import 'bob_scene_runner_cases.dart' as t18_bob_scene_runner;
 import 'bob_skin_cases.dart' as t10_bob_skin;
 import 'camera_cases.dart' as t11_camera;
 import 'commands_cases.dart' as t12_commands;
@@ -31,6 +32,7 @@ void main() {
   group('bob_geometry', t7_bob_geometry.main);
   group('bob_renderer', t8_bob_renderer.main);
   group('bob_runner', t9_bob_runner.main);
+  group('bob_scene_runner', t18_bob_scene_runner.main);
   group('bob_skin', t10_bob_skin.main);
   group('camera', t11_camera.main);
   group('commands', t12_commands.main);

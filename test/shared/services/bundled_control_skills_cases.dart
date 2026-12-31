@@ -204,10 +204,19 @@ void main() {
       expect(motion, contains('只有可通行的桥面会自动升降'));
       expect(motion, contains('台阶、山坡等高差需手动编排三维路径'));
       final model = guides['references/modeling.md']!;
-      final build = jsonDecode(model.split('```json').last.split('```').first);
+      final examples = <String, dynamic>{};
+      for (final section in model.split('```json').skip(1)) {
+        final example = jsonDecode(section.split('```').first);
+        examples[example['subcommand']] = example;
+      }
+      final build = examples['model-build'];
       expect(build['command'], 'stagings');
       expect(build['subcommand'], 'model-build');
       expect(build['options']['source'], isNotEmpty);
+      final scene = examples['scene-render'];
+      expect(scene['command'], 'stagings');
+      expect(scene['options']['frames'], greaterThan(1));
+      expect(scene['options']['source'], contains('drop('));
       expect(model, contains('expected_revision'));
       final guide = guides['references/stagings.md']!;
       expect(guide, contains('本次剧情依据'));

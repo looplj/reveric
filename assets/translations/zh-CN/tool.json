@@ -47,6 +47,7 @@
   "tool.run_director_preview": "刷新导演预览",
   "tool.run_director_output": "导出导演画面",
   "tool.run_director_render": "用 Bob 渲染导演台画面",
+  "tool.run_director_scene_render": "用 Bob 渲染独立三维场景",
   "tool.run_director_import_texture": "导入道具贴图",
   "tool.run_director_model_spec": "查询建模语法",
   "tool.run_director_model_build": "构建三维模型",

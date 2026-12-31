@@ -36,7 +36,7 @@
 | `sample` | `staging_id`、`frames` | 1–16 个整数帧，可以包含可编辑终点 |
 | `frames` | `staging_id`、`frames` | 1–16 个整数帧；`camera_mode=sequence` 默认按切镜，fixed 必须传 `camera_id` |
 | `preview` | `staging_id` | 刷新画布预览 |
-| `render` | `node_id` 或 `staging_id` 二选一 | 桌面本机离线渲染高清静帧或整段视频，可选 `kind`、`expected_version`、`frame`、`camera_id`、`resolution`、`samples` |
+| `render` | `node_id` 或 `staging_id` 二选一 | 桌面本机离线渲染高清静帧或整段视频，可选 `kind`、`expected_version`、`frame`、`camera_id`、`resolution`、`samples`、`fast`、`transparent` |
 | `export` | `node_id` 或 `staging_id` 二选一，可选 `expected_version` | 按切镜序列导出整段预演为关联视频节点 |
 
 从当前工作区的 `staging_id`、画布导演节点的 `ref_id` 或 `list` 条目的 `id` 取得导演台 ID。三个读取命令的 `options.id` 都是 `staging_id` 的别名。读取内部资源时把资源 ID 填入 `object_id`，不要用人物目录 ID 代替场内人物实例 ID。
@@ -142,9 +142,11 @@
 - 高清静帧用 `kind=still`（默认），`frame` 默认 0。例如 `{"node_id":"{node_id}","expected_version":3,"frame":48,"resolution":"2160p","samples":32}`。
 - 高清视频用 `kind=video`，不要传 `frame`。例如 `{"node_id":"{node_id}","expected_version":3,"kind":"video","resolution":"1080p","samples":10}`。渲染引擎按工程帧率逐帧渲染整段动画，编码为 MP4。结果中的 `fps` 和 `frame_count` 可用来核对时长。
 - 两种渲染都默认按切镜选机位。指定 `camera_id` 时只使用该机位，保留其运镜。分辨率选 `1080p`（默认）或 `2160p`，保持画幅比例，长边最多 4096 像素。每像素采样 1–64 次，默认 10 次。提高采样数能减少噪点，也会增加每帧的渲染时间。
+- `fast=true` 用快速光栅化检查构图和节奏，省略景深模糊、运动模糊和雨雪。定稿检查光影时用默认的光线追踪。
+- 静帧可设 `transparent=true` 输出透明 PNG，保留环境照明，隐藏天空、环境雾、背景图、纯色背景和默认棚拍地板。显式地面、地形和其他实体仍会出现在画面中。视频不支持透明。两项开关默认均为 false。
 
 离线渲染根据每帧的几何、姿态、灯光和材质重新计算，布光和景深与视口会有差异。各贴图需要共用一套 UV，金属度贴图取均值，独立遮蔽和发光贴图不参与渲染；场景须有可见几何，同一图元不能含非均一顶点色。本机离线渲染全局同时仅运行一个任务，并发占用与渲染超时都会返回 `error_code="resource_exhausted"`（结合 `error` 区分占用与超时），应等待当前任务完成后再发起下一次。遇到不支持的网格或纹理，说明原因，不要将预演或截图当成高清渲染结果。
 
-`render` 和 `export` 都需要画布上的导演台节点。从制作画布读取 `node_id`，或从导演台上下文取得 `staging_id`。同一工程关联多个节点时，指定 `node_id`。需要锁定版本时，将 `read` 返回的 `version` 填入 `expected_version`。用返回的 `run_id` 按「媒体处理与剪辑」的后台任务附件等待终态或完成通知，成功后用 `result.output.node_id` 或 `result.output.node_path` 引用新节点。
+`render` 和 `export` 都需要画布上的导演台节点。从制作画布读取 `node_id`，或从导演台上下文取得 `staging_id`。同一工程关联多个节点时，指定 `node_id`。需要锁定版本时，将 `read` 返回的 `version` 填入 `expected_version`。用返回的 `run_id` 按「媒体处理与剪辑」的后台任务附件等待终态或完成通知，成功后用 `result.output.node_id` 或 `result.output.node_path` 引用新节点。后续合成用 `result.output.asset_id`。
 
 独立文档用 `remove` 删除；仍被制作节点引用时需先处理引用。

@@ -130,6 +130,7 @@ import '../../models/director/schema.dart' as director;
 import '../director/background_image.dart' show BackgroundImageOrchestrator;
 import '../director/bob_renderer.dart' show BobRenderSettings, bobRenderSize;
 import '../director/bob_runner.dart' show BobException, BobRunner;
+import '../director/bob_scene_runner.dart';
 import '../director/model_build_orchestrator.dart';
 import '../director/query.dart' as director;
 import '../director/contact.dart' as director;
@@ -139,6 +140,7 @@ import '../director/file_output.dart'
     show DirectorPreviews, LocalDirectorPreviews;
 import '../director/export_task.dart' show ExportTaskOrchestrator;
 import '../production/staging_export_orchestrator.dart';
+import '../production/director_output_orchestrator.dart';
 import '../screenplay/staging.dart' show DirectorSnapshot;
 import '../director/batch_commands.dart' show directorCommandFields;
 import '../compose/draw_list.dart';

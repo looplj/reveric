@@ -19,6 +19,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/providers/production_view.dart';
 import 'package:reveric/shared/services/director/session.dart';
+import 'package:reveric/shared/services/director/bob_renderer.dart'
+    show BobRenderSettings;
 import 'package:reveric/shared/services/director/bob_runner.dart';
 import 'package:reveric/shared/services/director/export_task.dart';
 import 'package:reveric/shared/services/director/file_output.dart';
@@ -38,7 +40,7 @@ class _DelayedOutput implements DirectorOutputs {
   void Function(ExportTaskOrchestrator)? configure;
   int? frame;
   String? cameraId;
-  ({String resolution, int samples})? bob;
+  BobRenderSettings? bob;
 
   @override
   Future<DirectorResult> render(
@@ -47,7 +49,7 @@ class _DelayedOutput implements DirectorOutputs {
     ExportTaskOrchestrator task, {
     int? frame,
     String? cameraId,
-    ({String resolution, int samples})? bob,
+    BobRenderSettings? bob,
   }) {
     result = Completer<DirectorResult>();
     this.cameraId = cameraId;
@@ -307,7 +309,12 @@ void main() {
     await start('Render');
     expect(outputs.frame, 48);
     expect(outputs.cameraId, isNull);
-    expect(outputs.bob, (resolution: '1080p', samples: 10));
+    expect(outputs.bob, (
+      resolution: '1080p',
+      samples: 10,
+      fast: false,
+      transparent: false,
+    ));
     await cancel();
 
     session.viewCamera(wide);
@@ -316,9 +323,19 @@ void main() {
     await tester.tap(find.text('4K'));
     await tester.tap(find.text('64'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Transparent background'));
+    await tester.tap(find.text('Fast rendering'));
+    await tester.pumpAndSettle();
+    expect(find.text('Samples per pixel'), findsNothing);
+    expect(find.textContaining('depth of field'), findsOneWidget);
     await start('Render');
     expect(outputs.cameraId, wide);
-    expect(outputs.bob, (resolution: '2160p', samples: 64));
+    expect(outputs.bob, (
+      resolution: '2160p',
+      samples: 64,
+      fast: true,
+      transparent: true,
+    ));
     final snapshot = outputs.captured;
     outputs.result.completeError(
       const BobException('timeout', 'internal detail'),
@@ -332,7 +349,12 @@ void main() {
     expect(outputs.captured, snapshot);
     expect(outputs.frame, 48);
     expect(outputs.cameraId, wide);
-    expect(outputs.bob, (resolution: '2160p', samples: 64));
+    expect(outputs.bob, (
+      resolution: '2160p',
+      samples: 64,
+      fast: true,
+      transparent: true,
+    ));
     await cancel();
     expect(session.exportsRevision.value, 0);
   });
@@ -397,12 +419,20 @@ void main() {
     await tester.tap(find.text('4K'));
     await tester.tap(find.text('32'));
     await tester.pumpAndSettle();
+    expect(find.text('Transparent background'), findsNothing);
+    await tester.tap(find.text('Fast rendering'));
+    await tester.pumpAndSettle();
     await press('Render');
     final frozen = outputs.captured!;
     expect(frozen.document.cameraAt(48), close);
     expect(outputs.frame, isNull);
     expect(outputs.cameraId, isNull);
-    expect(outputs.bob, (resolution: '2160p', samples: 32));
+    expect(outputs.bob, (
+      resolution: '2160p',
+      samples: 32,
+      fast: true,
+      transparent: false,
+    ));
     expect(find.text('Rendering 17/${doc.durationFrames}'), findsOneWidget);
     expect(
       tester
@@ -429,7 +459,12 @@ void main() {
     expect(outputs.captured, frozen);
     expect(outputs.frame, isNull);
     expect(outputs.cameraId, isNull);
-    expect(outputs.bob, (resolution: '2160p', samples: 32));
+    expect(outputs.bob, (
+      resolution: '2160p',
+      samples: 32,
+      fast: true,
+      transparent: false,
+    ));
     expect(find.text('Encoding and saving the MP4…'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     expect(cancelled, isTrue);

@@ -23,6 +23,8 @@ void main() {
       'x=box(1) | mat("wood", # comment\n clearcoat_tex="a.png")',
       'x=box(1) | mat("#fff", bump_tex="a.png")',
       'x=box(1) | mat("a#b", rough_tex=str(1))',
+      'x=box(1) | mat("wood",roughness=1e1texture="x.png")',
+      'world(strength=1E2hdri="x.hdr")',
       'world(hdri="x.hdr")',
       'x = "a.glb" | import',
       'x = "unterminated',
@@ -35,14 +37,30 @@ void main() {
         reason: source.substring(0, source.length.clamp(0, 96)),
       );
     }
-    await expectLater(runner.spec('--help'), fails('invalid_argument'));
+    for (final topic in ['', '--help', 'gear()', 'gear drop', '../gear']) {
+      await expectLater(runner.spec(topic), fails('invalid_argument'));
+    }
     for (final valid in [
       'a=box(1)',
+      'a=box(0.2) | move(0,0,1)\ndrop("a")',
       'a = [box(1) | move(i,0,0) for i in range(3) if not (i == 1) and (i >= 0 or (i < 0))]',
       'a = box(1) | color(1, 0, 0) | rot(0, 0, rad(45)); print(a)',
     ]) {
       await expectLater(runner.build(valid), fails('unavailable'));
     }
+  });
+
+  test('reserved names ignore comments and quoted strings', () {
+    void check(String source) => BobRunner.validateSource(
+      source,
+      forbiddenNames: const {'fast', 'threads', 'transparent'},
+    );
+    check('print("threads=32") # transparent=true\nframe_fast = box(1)');
+    expect(() => check('render(fast=true)'), fails('invalid_argument'));
+    expect(
+      () => check('render(bounces=1e1threads=8)'),
+      fails('invalid_argument'),
+    );
   });
 
   if (Platform.isWindows) {
@@ -77,6 +95,20 @@ void main() {
     expect(path, contains('reveric_bob_'));
     expect(await Directory(path).exists(), isFalse);
   }
+
+  test('spec requests one name and rejects fuzzy or absent results', () async {
+    final runner = await fixture(r'''
+test "$1" = spec
+test "$#" = 2
+case "$2" in
+  gear|gea) echo 'gear(teeth,module=1,h=1)' ;;
+  *) echo 'error: no spec topic' >&2; exit 1 ;;
+esac
+''');
+    expect(await runner.spec('gear'), startsWith('gear('));
+    await expectLater(runner.spec('gea'), fails('invalid_argument'));
+    await expectLater(runner.spec('missing'), fails('invalid_argument'));
+  });
 
   test(
     'passes a single source file and collects preview, GLB and parts',
@@ -154,6 +186,20 @@ printf '\211PNG\r\n\032\n\000\000\000\015IHDR\000\000\000\001\000\000\000\001\01
     );
     stop.complete();
     await expectLater(pending, fails('cancelled'));
+  });
+  test('fast still requests rasterization and validates dimensions', () async {
+    final runner = await fixture(r'''
+test "$*" = 'eval -q --scene --fast --render frame.png scene.pipe'
+printf '\211PNG\r\n\032\n\000\000\000\015IHDR\000\000\000\001\000\000\000\001\010\006\000\000\000\000\000\000\000' > frame.png
+''');
+    final result = await runner.renderStill(
+      dir,
+      width: 1,
+      height: 1,
+      cancelled: Completer<void>().future,
+      fast: true,
+    );
+    expect(result, hasLength(33));
   });
 
   test('malformed JSON and oversized diagnostics are rejected', () async {

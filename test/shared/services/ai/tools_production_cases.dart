@@ -879,6 +879,51 @@ void main() {
     },
   );
 
+  test('Bob rejects invalid render requests before starting a job', () async {
+    final scene = {
+      'name': 'Scene',
+      'source': 'ball=sphere(1)',
+      'episode_id': episode,
+    };
+    for (final invalid in <Map<String, dynamic>>[
+      {'frames': 2, 'transparent': true},
+      {'width': 4097},
+      {'fast': 'true'},
+      {'source': 'x=load("file.glb")'},
+      {'output': 'file.png'},
+      {'node_id': 'staging'},
+    ]) {
+      final response = await director('scene-render', {...scene, ...invalid});
+      expect(
+        response['error_code'],
+        'invalid_argument',
+        reason: jsonEncode(response),
+      );
+    }
+    for (final invalid in <Map<String, dynamic>>[
+      {'kind': 'video', 'transparent': true},
+      {'fast': 1},
+      {'transparent': null},
+    ]) {
+      final response = await director('render', {
+        'node_id': 'node',
+        ...invalid,
+      });
+      expect(
+        response['error_code'],
+        'invalid_argument',
+        reason: jsonEncode(response),
+      );
+    }
+    final missingEpisode = await director('scene-render', {
+      'name': 'Scene',
+      'source': 'ball=sphere(1)',
+    });
+    expect(missingEpisode['error'], contains('episode_id'));
+    expect(await db.select(db.videoStagings).get(), isEmpty);
+    expect(await app.select(app.assets).get(), isEmpty);
+  });
+
   test('preview uses explicit work ID without a database file path', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final messenger =
