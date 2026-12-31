@@ -23,6 +23,7 @@ import '../production/asset_thumbnail.dart' show AssetFileImage;
 import '../../services/editing/commands.dart';
 import '../../theme/theme.dart';
 import 'controller.dart';
+import 'nested_timeline.dart';
 import 'support.dart';
 
 enum _Drag { move, reorder, left, right }
@@ -289,6 +290,9 @@ class EditingTimelineClip extends HookWidget {
       tint,
       colors.isDark ? .14 : .35,
     )!;
+    final nested = c.origin?.type == 'timeline'
+        ? NestedTimelineScope.maybeOf(context)
+        : null;
     final visual = source != null && track.kind == 'video';
 
     Widget handle(_Drag side) => Positioned(
@@ -375,6 +379,16 @@ class EditingTimelineClip extends HookWidget {
               child: GestureDetector(
                 dragStartBehavior: DragStartBehavior.down,
                 onTap: () => controller.select(c.id),
+                onDoubleTap: nested == null
+                    ? null
+                    : () => editingRun(
+                        context,
+                        () => nested.open(
+                          context,
+                          controller.session,
+                          c.origin!.id,
+                        ),
+                      ),
                 onPanStart: draggable
                     ? (_) => begin(track.main ? _Drag.reorder : _Drag.move)
                     : null,

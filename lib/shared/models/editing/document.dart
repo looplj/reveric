@@ -188,13 +188,36 @@ class EditingTransform {
   );
 }
 
-/// 制作来源只记录身份，不参与素材解析或渲染。
+/// 时间线来源附带最后一次渲染的版本。固定模式始终播放片段中登记的快照素材。
 class EditingOrigin {
-  const EditingOrigin({required this.type, required this.id});
+  const EditingOrigin({
+    required this.type,
+    required this.id,
+    this.revision,
+    this.follow = false,
+    this.digest,
+  });
   final String type, id;
-  Map<String, dynamic> toJson() => {'type': type, 'id': id};
-  factory EditingOrigin.fromJson(Map<String, dynamic> j) =>
-      EditingOrigin(type: j['type'] as String, id: j['id'] as String);
+  final int? revision;
+  final bool follow;
+  final String? digest;
+
+  Map<String, dynamic> toJson() => {
+    'type': type,
+    'id': id,
+    if (type == 'timeline') ...{
+      'revision': revision,
+      'follow': follow,
+      'digest': digest,
+    },
+  };
+  factory EditingOrigin.fromJson(Map<String, dynamic> j) => EditingOrigin(
+    type: j['type'] as String,
+    id: j['id'] as String,
+    revision: j['revision'] as int?,
+    follow: j['follow'] as bool? ?? false,
+    digest: j['digest'] as String?,
+  );
 }
 
 sealed class EditingContent {
@@ -834,6 +857,14 @@ class EditingDocument {
         'Invalid blend mode',
       );
       _validateGrade(c.colorGrade);
+      if (c.origin case final origin? when origin.type == 'timeline') {
+        require(
+          origin.id.isNotEmpty &&
+              (origin.revision ?? -1) >= 0 &&
+              c.media?.source.mediaType == 'video',
+          'Invalid timeline snapshot',
+        );
+      }
       EditingKeyframe.validate(c.keyframes, c.durationFrames);
       if (c.content is EditingAudioContent) {
         require(

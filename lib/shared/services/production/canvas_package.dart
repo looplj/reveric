@@ -30,6 +30,7 @@ import '../../models/asset_purpose.dart';
 import '../../models/content_kind.dart';
 import '../../models/director/document.dart';
 import '../editing/script_package.dart';
+import '../../models/editing/document.dart' show EditingOrigin;
 import '../../models/production/media.dart';
 import '../../models/production/settings.dart';
 import '../../models/production/style.dart';
@@ -790,6 +791,10 @@ Future<Map<String, Object?>> _documents(
   List<CanvasNode> nodes,
 ) async {
   final documents = <String, Object?>{};
+  final editingNodes = {
+    for (final node in nodes)
+      if (node.editingId != null) node.editingId!: node.id,
+  };
   for (final node in nodes) {
     if (node.stagingId != null) {
       final staging = await canvas.db.screenplayDao.getStaging(node.stagingId!);
@@ -808,7 +813,26 @@ Future<Map<String, Object?>> _documents(
         throw const ProductionCanvasPackageException('unsupported');
       }
       documents[node.id] = _documentFormat(
-        editing.document.toJson(),
+        editing.document
+            .copyWith(
+              clips: [
+                for (final clip in editing.document.clips)
+                  if (clip.origin case final link? when link.type == 'timeline')
+                    clip.copyWith(
+                      origin: EditingOrigin(
+                        type: 'timeline',
+                        id: editingNodes[link.id] ?? link.id,
+                        follow:
+                            link.follow && editingNodes.containsKey(link.id),
+                        revision: link.revision,
+                        digest: link.digest,
+                      ),
+                    )
+                  else
+                    clip,
+              ],
+            )
+            .toJson(),
         'reveric.editing',
         'editing',
       );
@@ -1527,10 +1551,27 @@ Future<({int dropped, Map<String, String> nodeIds})> _writeCanvas(
           'reveric.editing',
         ),
       );
+      final resolved = document.copyWith(
+        clips: [
+          for (final clip in document.clips)
+            if (clip.origin case final link? when link.type == 'timeline')
+              clip.copyWith(
+                origin: EditingOrigin(
+                  type: 'timeline',
+                  id: created[link.id]?.editingId ?? link.id,
+                  follow: link.follow && created[link.id]?.editingId != null,
+                  revision: link.revision,
+                  digest: link.digest,
+                ),
+              )
+            else
+              clip,
+        ],
+      );
       await canvas.db.editingDao.save(
         created[node.id]!.editingId!,
         expectedRevision: 0,
-        document: document,
+        document: resolved,
         title: node.title,
       );
     }

@@ -1,8 +1,9 @@
-// 职责: 验证采用片段导入和自动混音不会覆盖未确认或失效的编辑。
+// 职责: 验证采用片段导入、子时间线插入和自动混音不会覆盖未确认或失效的编辑。
 // 关联文件:
 //   lib/shared/widgets/editing/region.dart
 //   lib/shared/widgets/editing/controller.dart
 //   lib/shared/services/editing/service.dart
+//   lib/shared/widgets/editing/nested_timeline.dart
 //   lib/shared/widgets/editing/auto_mix_dialog.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
@@ -133,6 +134,35 @@ void main() {
     await tester.tap(find.text('Import adopted clips'));
     await tester.pump();
   }
+
+  testWidgets(
+    'timeline picker excludes itself, offers both modes and refuses empty snapshots',
+    (tester) async {
+      await mount(tester, EditingDocument.empty('16:9'));
+      await tester.tap(find.text('Insert timeline'));
+      await tester.pumpAndSettle();
+      expect(find.text('No other timelines in this work'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await db.editingDao.create(
+        'child',
+        'Opening',
+        EditingDocument.empty('16:9'),
+      );
+      await tester.tap(find.text('Insert timeline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Opening'), findsOneWidget);
+      expect(find.text('Fixed snapshot'), findsOneWidget);
+      await tester.tap(find.text('Follow latest'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('empty timeline'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect((await db.editingDao.get('editing'))!.revision, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('auto mix reports an empty dialogue track without saving', (
     tester,

@@ -44,12 +44,13 @@ import 'controller.dart';
 import 'export_dialog.dart';
 import 'host.dart';
 import 'inspector.dart';
+import 'nested_timeline.dart';
 import 'preview.dart';
 import '../../services/editing/session.dart';
 import 'support.dart';
 import 'timeline.dart';
 
-class EditingRegion extends StatelessWidget {
+class EditingRegion extends HookWidget {
   const EditingRegion({
     super.key,
     required WorkRef this.work,
@@ -83,6 +84,12 @@ class EditingRegion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final stack = useValueNotifier(<(String, String?)>[], [
+      work,
+      editingId,
+      episodeId,
+    ]);
+    final path = useValueListenable(stack);
     if (host case final external?) {
       return _EditingWorkspace(
         host: external,
@@ -91,15 +98,26 @@ class EditingRegion extends StatelessWidget {
         registerFlush: registerFlush,
       );
     }
-    return _WorkEditingRegion(
-      key: ValueKey((work, editingId)),
-      work: work!,
-      episodeId: episodeId,
-      initial: initial,
-      editingId: editingId,
-      onClose: onClose,
-      registerFlush: registerFlush!,
-      platform: platform!,
+    final (id, episode) = path.lastOrNull ?? (editingId, episodeId);
+    return NestedTimelineScope(
+      enter: (child, owner) {
+        if (child == editingId || path.any((e) => e.$1 == child)) {
+          throw const EditingConflict();
+        }
+        stack.value = [...path, (child, owner)];
+      },
+      child: _WorkEditingRegion(
+        key: ValueKey((work, id)),
+        work: work!,
+        episodeId: episode,
+        initial: path.isEmpty ? initial : null,
+        editingId: id,
+        onClose: path.isEmpty
+            ? onClose
+            : () => stack.value = path.sublist(0, path.length - 1),
+        registerFlush: registerFlush!,
+        platform: platform!,
+      ),
     );
   }
 }

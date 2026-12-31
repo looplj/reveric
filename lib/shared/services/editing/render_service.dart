@@ -295,7 +295,7 @@ class EditingRenderService implements EditingRenderer {
       _check(cancellation);
       return withVideoExportActivity(
         () async => _render(
-          await projects.pinCompose(document),
+          await projects.pinCompose(document, cancellation: cancellation),
           (
             resolution: resolution,
             subtitles: subtitles,
@@ -377,7 +377,10 @@ class EditingRenderService implements EditingRenderer {
         throw StateError('Empty timeline');
       }
       RangeError.checkValueInInterval(frame, 0, document.totalFrames - 1);
-      final pinned = await projects.pinCompose(document);
+      final pinned = await projects.pinCompose(
+        document,
+        cancellation: cancellation,
+      );
       final size = ProductionSettings.dimensions(document.ratio, resolution);
       final temporary = await Directory.systemTemp.createTemp(
         'reveric_editing_poster_',
@@ -524,7 +527,7 @@ class EditingRenderService implements EditingRenderer {
     final dir = await Directory.systemTemp.createTemp('reveric_editing_audio_');
     try {
       final task = _RenderTask(
-        await projects.pinCompose(document),
+        await projects.pinCompose(document, cancellation: cancellation),
         projects,
         runner,
         dir,
@@ -610,7 +613,10 @@ class EditingRenderService implements EditingRenderer {
     final result = _tail.then((_) async {
       document.validate();
       _check(cancellation);
-      final pinned = await projects.pinCompose(document);
+      final pinned = await projects.pinCompose(
+        document,
+        cancellation: cancellation,
+      );
       final size = ProductionSettings.dimensions(
         document.ratio,
         positions.length == 1 ? '1080p' : '480p',

@@ -6,9 +6,7 @@
 //   lib/shared/services/ai/tool_operations.dart
 import 'dart:async';
 import 'dart:io';
-
 import 'package:path/path.dart' as p;
-
 import '../../../agent/agent_tool_dispatcher.dart';
 import '../../../logger/app_logger.dart';
 import '../../../database/novel_content_database.dart'
@@ -19,6 +17,7 @@ import '../../../models/production/media.dart';
 import '../../../models/production/settings.dart';
 import '../../editing/service.dart';
 import '../../editing/auto_mix.dart';
+import '../../editing/nesting.dart';
 import '../../editing/compose_sources.dart';
 import '../../compose/library.dart';
 import '../../compose/draw_list.dart';
@@ -193,6 +192,7 @@ class EditingToolHost {
       'analyze_mix',
       'auto_mix',
       'clear_auto_mix',
+      'add_timeline',
       'apply',
       'undo',
       'redo',
@@ -215,6 +215,13 @@ class EditingToolHost {
         'expected_revision',
         'target_lufs',
         'duck_db',
+      },
+      'add_timeline' => {
+        'editing_id',
+        'expected_revision',
+        'child_id',
+        'index',
+        'follow',
       },
       'read' => {'editing_id', 'track_id', 'start_frame', 'end_frame'},
       'duplicate' => {'editing_id', 'title', 'expected_revision'},
@@ -443,6 +450,15 @@ class EditingToolHost {
       if (mixAction) {
         EditingAutoMix.checkTargets(targetLufs, duckDb);
       }
+      if (action == 'add_timeline') {
+        text(options, 'child_id');
+        if (options.containsKey('follow') && options['follow'] is! bool) {
+          throw const FormatException('follow must be boolean.');
+        }
+        if (options.containsKey('index')) {
+          number(options, 'index');
+        }
+      }
       final requested =
           options['resolution'] ?? ProductionSettings.defaultResolution;
       final resolution = ProductionSettings.resolutions.firstWhere(
@@ -482,7 +498,11 @@ class EditingToolHost {
         toolName: 'Run',
         targetLabel: title,
         // 预览要渲染整条时间线，固定后台；抽帧很快且结果要立即查看。
-        background: action == 'preview' || exporting || mixAction,
+        background:
+            action == 'preview' ||
+            exporting ||
+            mixAction ||
+            action == 'add_timeline',
         input: options,
         verifyTarget: () async {
           if (exporting) {
@@ -508,7 +528,9 @@ class EditingToolHost {
           );
           try {
             operation.checkCancelled();
-            if (mixAction) {
+            void progress(String stage, double value) =>
+                operation.report(progress: {'stage': stage, 'progress': value});
+            if (mixAction || action == 'add_timeline') {
               final active = sessions.get(service, id);
               final done = active.retain();
               try {
@@ -519,22 +541,43 @@ class EditingToolHost {
                 final before = active.document!;
                 final report = <String, dynamic>{};
                 EditingDocument? next;
-                final mix = await analyzeEditingMix(
-                  service,
-                  before,
-                  cancellation: token,
-                  targetLufs: targetLufs,
-                  duckDb: duckDb,
-                );
-                report['mix'] = mix.toJson();
-                if (action == 'auto_mix') {
-                  if (!mix.hasDialogue) {
-                    throw const ToolOperationException(
-                      'failed_precondition',
-                      'No audible dialogue on dialogue tracks.',
-                    );
+                if (mixAction) {
+                  final mix = await analyzeEditingMix(
+                    service,
+                    before,
+                    cancellation: token,
+                    targetLufs: targetLufs,
+                    duckDb: duckDb,
+                  );
+                  report['mix'] = mix.toJson();
+                  if (action == 'auto_mix') {
+                    if (!mix.hasDialogue) {
+                      throw const ToolOperationException(
+                        'failed_precondition',
+                        'No audible dialogue on dialogue tracks.',
+                      );
+                    }
+                    next = before.copyWith(autoMix: mix);
                   }
-                  next = before.copyWith(autoMix: mix);
+                } else if (service is EditingService) {
+                  next =
+                      await NestedTimelineOrchestrator(
+                        service,
+                        token,
+                        progress: progress,
+                      ).insert(
+                        before,
+                        parentId: id,
+                        childId: text(options, 'child_id'),
+                        follow: options['follow'] as bool? ?? true,
+                        index: options['index'] as int?,
+                      );
+                  report['clip_id'] = next
+                      .mainClips[options['index'] as int? ??
+                          before.mainClips.length]
+                      .id;
+                } else {
+                  throw UnsupportedError('Local editor required');
                 }
                 operation.checkCancelled();
                 if (next != null) {

@@ -17,6 +17,7 @@ export '../../database/novel_content_daos/editing_dao.dart'
 import '../../models/optional.dart';
 import '../../models/work_ref.dart';
 import 'commands.dart';
+import 'nesting.dart';
 import 'compose_sources.dart';
 import '../compose/library.dart';
 import '../../database/novel_content_database.dart';
@@ -191,6 +192,19 @@ class EditingService implements EditingProjects {
     return node!;
   }
 
+  /// 子工程可以来自同作品的另一集，打开它时按自身画布解析素材列表。
+  Future<String?> owningEpisode(String id) async {
+    final node = await nodeForEditing(id);
+    final table = database.screenplayEpisodes;
+    final query = database.selectOnly(table)
+      ..addColumns([table.id])
+      ..where(
+        table.canvasId.equals(node.canvasId) &
+            table.deletedAt.equals(notDeletedSentinel),
+      );
+    return (await query.getSingleOrNull())?.read(table.id);
+  }
+
   @override
   Future<AssetRow> importMedia(
     File file,
@@ -269,12 +283,25 @@ class EditingService implements EditingProjects {
     EditingDocument document,
     int expectedRevision, {
     Optional<String> title = const Optional.absent(),
-  }) => database.editingDao.save(
-    editingId,
-    document: document,
-    title: title is Present<String> ? title.value : null,
-    expectedRevision: expectedRevision,
-  );
+  }) {
+    Future<int> persist() => database.editingDao.save(
+      editingId,
+      document: document,
+      title: title is Present<String> ? title.value : null,
+      expectedRevision: expectedRevision,
+    );
+    if (!document.clips.any((c) => c.origin?.type == 'timeline')) {
+      return persist();
+    }
+    return database.transaction(() async {
+      await checkTimelineLinks(
+        editingId,
+        document,
+        (id) async => (await database.editingDao.get(id))?.document,
+      );
+      return persist();
+    });
+  }
 
   @override
   Future<EditingSource> source(
@@ -325,8 +352,21 @@ class EditingService implements EditingProjects {
 
   late final ComposeLibrary composeLibrary = ComposeLibrary(work.workId);
 
-  Future<EditingDocument> pinCompose(EditingDocument document) =>
-      document.pinned(() => composeLibrary);
+  final timelineSnapshots = <String, EditingSource>{};
+
+  Future<EditingDocument> pinCompose(
+    EditingDocument document, {
+    MediaCancellation? cancellation,
+  }) async {
+    final pinned = await document.pinned(() => composeLibrary);
+    if (!pinned.clips.any((c) => c.origin?.follow == true)) {
+      return pinned;
+    }
+    return NestedTimelineOrchestrator(
+      this,
+      cancellation ?? MediaCancellation(),
+    ).freeze(pinned);
+  }
 
   @override
   Future<void> verify(EditingDocument doc, MediaCancellation token) =>

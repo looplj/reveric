@@ -615,6 +615,14 @@ class EditingInspector extends StatelessWidget {
     return [
       head,
       sourceRow,
+      if (c.origin case final link? when link.type == 'timeline')
+        Text(
+          context.t(
+            link.follow
+                ? LocaleKeys.editingNestLatest
+                : LocaleKeys.editingNestFixed,
+          ),
+        ),
       ?speed,
       if (source.mediaType != 'image' && !video.audioDetached) volume,
       if (video.compose case final ref?)

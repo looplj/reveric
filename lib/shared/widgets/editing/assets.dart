@@ -34,6 +34,7 @@ import '../../theme/theme.dart';
 import '../production/library_menu_item.dart';
 import 'controller.dart';
 import 'host.dart';
+import 'nested_timeline.dart';
 import '../../services/editing/service.dart';
 import '../../database/novel_content_database.dart';
 import '../../models/screenplay.dart';
@@ -322,6 +323,11 @@ class EditingAssets extends HookConsumerWidget {
             ),
             children: [
               if (filter.value == 'video') ...[
+                if (!controller.readOnly && replacing == null)
+                  InsertTimelineButton(
+                    controller: controller,
+                    presenter: host.platform.presentPanel,
+                  ),
                 section(
                   context.t(LocaleKeys.editingAdoptedSegments),
                   count: segments.length,
