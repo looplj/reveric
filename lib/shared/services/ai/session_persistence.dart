@@ -691,8 +691,9 @@ class AiSessionPersistenceService {
     }
     try {
       await database.transaction(() async {
-        final rows = await database.aiChatMessageDao.getBySession(
+        final rows = await database.aiChatMessageDao.toolCallCandidates(
           record.sourceSessionId,
+          record.historyCallId ?? record.callId,
         );
         for (final row in rows) {
           if (!(row.blocks ?? []).whereType<AiToolCallBlock>().any(
@@ -729,24 +730,13 @@ class AiSessionPersistenceService {
     required NovelContentDatabase novelDatabase,
     AgentContextSnapshot? contextSnapshot,
   }) async {
-    final companions = _buildMessageCompanions(
-      sessionId: sessionId,
-      messages: messages,
-      contextSnapshot: contextSnapshot,
+    await _saveSnapshot(
+      sessionId,
+      messages,
+      novelDatabase,
+      contextSnapshot,
+      sync: true,
     );
-    try {
-      await novelDatabase.aiChatMessageDao.syncSession(
-        sessionId: sessionId,
-        messages: companions,
-      );
-    } catch (error, stackTrace) {
-      _log.error(
-        'table=ai_chat_messages operation=SYNC '
-        'sessionId=$sessionId error=$error',
-        stackTrace: stackTrace,
-      );
-      rethrow;
-    }
   }
 
   /// Upserts completed messages without deleting other rows in the session.
@@ -756,67 +746,54 @@ class AiSessionPersistenceService {
     required NovelContentDatabase novelDatabase,
     AgentContextSnapshot? contextSnapshot,
   }) async {
-    final companions = _buildMessageCompanions(
-      sessionId: sessionId,
-      messages: messages,
-      contextSnapshot: contextSnapshot,
+    await _saveSnapshot(
+      sessionId,
+      messages,
+      novelDatabase,
+      contextSnapshot,
+      sync: false,
     );
+  }
+
+  Future<void> _saveSnapshot(
+    String sessionId,
+    List<AiMessage> messages,
+    NovelContentDatabase database,
+    AgentContextSnapshot? contextSnapshot, {
+    required bool sync,
+  }) async {
     try {
-      await novelDatabase.aiChatMessageDao.upsertSessionMessages(
-        messages: companions,
+      final persisted = _buildPersistedMessages(
+        sessionId: sessionId,
+        messages: messages,
+        contextSnapshot: contextSnapshot,
+      );
+      // 操作状态可独立于消息更新。只重建有关联操作的消息，其他消息沿用原对象。
+      final records = operationRecords?.call(sessionId).toList() ?? const [];
+      if (records.isNotEmpty) {
+        final calls = {for (final r in records) r.historyCallId ?? r.callId};
+        for (final (i, msg) in persisted.indexed) {
+          if (msg.blocks.whereType<AiToolCallBlock>().any(
+            (b) => calls.contains(b.callId),
+          )) {
+            persisted[i] = mergeToolOperationHistory(msg, records);
+          }
+        }
+      }
+      await database.aiChatMessageDao.saveSnapshot(
+        sessionId: sessionId,
+        messages: persisted,
+        sync: sync,
       );
     } catch (error, stackTrace) {
       _log.error(
-        'table=ai_chat_messages operation=UPSERT '
+        '[DB] table=ai_chat_messages operation=${sync ? 'SYNC' : 'UPSERT'} '
         'sessionId=$sessionId error=$error',
+        error: error,
         stackTrace: stackTrace,
       );
       rethrow;
     }
-  }
-
-  List<AiChatMessagesCompanion> _buildMessageCompanions({
-    required String sessionId,
-    required List<AiMessage> messages,
-    AgentContextSnapshot? contextSnapshot,
-  }) {
-    final persistedMessages = _buildPersistedMessages(
-      sessionId: sessionId,
-      messages: messages,
-      contextSnapshot: contextSnapshot,
-    );
-    final companions = <AiChatMessagesCompanion>[];
-    for (var i = 0; i < persistedMessages.length; i++) {
-      final msg = mergeToolOperationHistory(
-        persistedMessages[i],
-        operationRecords?.call(sessionId) ?? const [],
-      );
-      if (msg.isStreaming) {
-        continue;
-      }
-      if (msg.role == AiMessageRole.system) {
-        continue;
-      }
-      companions.add(
-        AiChatMessagesCompanion.insert(
-          id: msg.id,
-          sessionId: sessionId,
-          role: msg.role.name,
-          type: Value(msg.type.name),
-          content: Value(msg.content),
-          blocks: Value(msg.blocks.isEmpty ? null : msg.blocks),
-          metadata: Value(msg.metadata),
-          inputTokens: Value(msg.usage?.inputTokens ?? 0),
-          outputTokens: Value(msg.usage?.outputTokens ?? 0),
-          cacheReadTokens: Value(msg.usage?.cacheReadTokens ?? 0),
-          cacheWriteTokens: Value(msg.usage?.cacheWriteTokens ?? 0),
-          reasoningTokens: Value(msg.usage?.reasoningTokens ?? 0),
-          sequence: Value(i),
-          createdAt: Value(msg.timestamp),
-        ),
-      );
-    }
-    return companions;
   }
 
   List<AiMessage> _buildPersistedMessages({

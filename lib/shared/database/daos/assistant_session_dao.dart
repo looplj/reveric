@@ -18,6 +18,7 @@ import '../../logger/app_logger.dart';
 import '../../models/ai_chat_models.dart';
 import '../../utils/random_id.dart';
 import '../app_database.dart';
+import '../message_upsert.dart';
 import '../../services/ai/context_message_matcher.dart';
 
 part 'assistant_session_dao.drift.dart';
@@ -157,7 +158,7 @@ class AssistantSessionDao extends DatabaseAccessor<AppDatabase>
     }
     try {
       await batch((batch) {
-        batch.insertAllOnConflictUpdate(assistantMessages, companions);
+        upsertChangedMessages(batch, assistantMessages, companions);
       });
       await touch(sessionId);
     } catch (error, stackTrace) {
@@ -183,15 +184,15 @@ class AssistantSessionDao extends DatabaseAccessor<AppDatabase>
       contextSnapshot: contextSnapshot,
     );
     try {
-      await transaction(() async {
-        await (delete(
-          assistantMessages,
-        )..where((table) => table.sessionId.equals(sessionId))).go();
-        if (companions.isNotEmpty) {
-          await batch((batch) {
-            batch.insertAll(assistantMessages, companions);
-          });
-        }
+      final keepIds = companions.map((row) => row.id.value).toList();
+      await batch((batch) {
+        upsertChangedMessages(batch, assistantMessages, companions);
+        batch.deleteWhere(assistantMessages, (table) {
+          final session = table.sessionId.equals(sessionId);
+          return keepIds.isEmpty
+              ? session
+              : session & table.id.isNotIn(keepIds);
+        });
       });
       await touch(sessionId);
     } catch (error, stackTrace) {

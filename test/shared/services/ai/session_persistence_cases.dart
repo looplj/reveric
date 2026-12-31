@@ -6,6 +6,7 @@
 //   lib/shared/agent/agent_context_manager.dart
 //   lib/shared/services/ai/context_message_matcher.dart
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,6 +16,8 @@ import 'package:reveric/shared/services/ai/files/session_files.dart';
 import 'package:reveric/shared/services/ai/files/attachments.dart';
 import 'package:reveric/shared/services/ai/media/audio.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:drift/drift.dart'
+    show BatchedStatements, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -386,6 +389,147 @@ void main() {
       );
     },
   );
+
+  test('a long live session sends only changed rows to the writer', () async {
+    final counter = _MessageBatches();
+    final history = [
+      for (var i = 0; i < 200; i++)
+        AiMessage.user(id: 'message_$i', content: 'Message $i'),
+    ];
+    Future<void> save() => service.upsertCompletedMessages(
+      sessionId: 'long',
+      messages: history,
+      novelDatabase: novelDb,
+    );
+    await novelDb.runWithInterceptor(() async {
+      await save();
+      await save();
+      history.add(AiMessage.assistant(id: 'new', content: 'answer'));
+      await save();
+      history[7] = history[7].copyWith(content: 'corrected');
+      await save();
+    }, interceptor: counter);
+    expect(counter.sizes, [200, 1, 1]);
+    final rows = await novelDb.aiChatMessageDao.getBySession('long');
+    expect(rows, hasLength(201));
+    expect(rows[7].content, 'corrected');
+    expect(rows.last.sequence, 200);
+  });
+
+  test('an overlapping save can restore the previous message', () async {
+    final original = AiMessage.user(id: 'question', content: 'original');
+    Future<void> save(AiMessage message) => service.upsertCompletedMessages(
+      sessionId: 'overlap',
+      messages: [message],
+      novelDatabase: novelDb,
+    );
+    await save(original);
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    final barrier = _MessageBatches()
+      ..beforeWrite = () async {
+        entered.complete();
+        await release.future;
+      };
+    final first = novelDb.runWithInterceptor(
+      () => save(original.copyWith(content: 'intermediate')),
+      interceptor: barrier,
+    );
+    late final Future<void> second;
+    try {
+      await entered.future.timeout(const Duration(seconds: 5));
+      second = save(original);
+    } finally {
+      release.complete();
+    }
+    await Future.wait([first, second]);
+    final rows = await novelDb.aiChatMessageDao.getBySession('overlap');
+    expect(rows.single.content, 'original');
+  });
+
+  test('rollback and deletion invalidate the last saved snapshot', () async {
+    final message = AiMessage.user(id: 'question', content: 'draft');
+    Future<void> save() => service.upsertCompletedMessages(
+      sessionId: 'retry',
+      messages: [message],
+      novelDatabase: novelDb,
+    );
+    await expectLater(
+      novelDb.transaction(() async {
+        await save();
+        throw StateError('abort outer transaction');
+      }),
+      throwsStateError,
+    );
+    final dao = novelDb.aiChatMessageDao;
+    expect(await dao.getBySession('retry'), isEmpty);
+    await save();
+    expect((await dao.getBySession('retry')).single.content, 'draft');
+    await dao.deleteBySession('retry');
+    await save();
+    expect((await dao.getBySession('retry')).single.content, 'draft');
+  });
+
+  for (final sync in [false, true]) {
+    final method = sync ? 'saveMessages' : 'upsertCompletedMessages';
+    test('$method writes only new, changed or reordered messages', () async {
+      const sessionId = 'incremental';
+      final save = sync
+          ? service.saveMessages
+          : service.upsertCompletedMessages;
+      // 测试库使用单连接，total_changes() 可以区分无变化与重复覆盖同一行。
+      Future<int> changes() async {
+        final row = await novelDb
+            .customSelect('SELECT total_changes() AS writes')
+            .getSingle();
+        return row.read<int>('writes');
+      }
+
+      Future<int> persist(List<AiMessage> messages) async {
+        final before = await changes();
+        await save(
+          sessionId: sessionId,
+          novelDatabase: novelDb,
+          messages: messages,
+        );
+        return await changes() - before;
+      }
+
+      final question = AiMessage.user(id: 'user', content: 'outline');
+      final answer = AiMessage.assistant(
+        id: 'answer',
+        content: 'first draft',
+        blocks: const [AiTextBlock(id: 'text', text: 'first draft')],
+        usage: const AiUsage(inputTokens: 12),
+      );
+      expect(await persist([question, answer]), 2);
+      expect(await persist([question.copyWith(), answer.copyWith()]), 0);
+
+      final followUp = AiMessage.user(id: 'next', content: 'continue');
+      expect(await persist([question, answer, followUp]), 1);
+
+      final updated = answer.copyWith(metadata: {'reviewed': true});
+      expect(await persist([question, updated, followUp]), 1);
+      final rows = await novelDb.aiChatMessageDao.getBySession(sessionId);
+      expect(rows[1].metadata, {'reviewed': true});
+
+      expect(await persist([question, followUp, updated]), 2);
+      final reordered = await novelDb.aiChatMessageDao.getBySession(sessionId);
+      expect(reordered.map((row) => (row.id, row.sequence)), [
+        ('user', 0),
+        ('next', 1),
+        ('answer', 2),
+      ]);
+
+      expect(await persist([question, followUp]), sync ? 1 : 0);
+      final remaining = await novelDb.aiChatMessageDao.getBySession(sessionId);
+      expect(remaining.map((row) => row.id), [
+        'user',
+        'next',
+        if (!sync) 'answer',
+      ]);
+    });
+  }
 
   group('AiSessionPersistenceService.saveMessages', () {
     test('syncs completed messages and removes old rows', () async {
@@ -1117,6 +1261,21 @@ void main() {
       expect(reasoningEffortFromSession(session!), 'high');
     });
   });
+}
+
+class _MessageBatches extends QueryInterceptor {
+  final sizes = <int>[];
+  Future<void> Function()? beforeWrite;
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) async {
+    sizes.add(statements.arguments.length);
+    await beforeWrite?.call();
+    return executor.runBatched(statements);
+  }
 }
 
 class _FeedbackReadFailurePersistence extends AiSessionPersistenceService {

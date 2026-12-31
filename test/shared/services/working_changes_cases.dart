@@ -168,6 +168,96 @@ void main() {
     },
   );
 
+  test(
+    'bulk acceptance preserves order and rolls back all batches on failure',
+    () async {
+      final template = await stage(first, 'first');
+      final foreign = await stage(second, 'second');
+      final ids = List.generate(401, (i) => 'change-$i');
+      await db.batch((batch) {
+        batch.insertAll(db.workingChanges, [
+          for (final id in ids) template.copyWith(id: id),
+          template.copyWith(id: 'manual', source: workingChangeSourceManual),
+          template.copyWith(
+            id: 'rejected',
+            status: workingChangeStatusRejected,
+          ),
+        ]);
+      });
+      final commands = await container.read(
+        workingChangeCommandsProvider(first).future,
+      );
+      final selection = [
+        foreign.id,
+        'missing',
+        'manual',
+        'rejected',
+        ...ids.reversed,
+        ids.last,
+      ];
+      await db.customStatement(
+        "CREATE TRIGGER fail_last_item BEFORE INSERT ON change_commit_items "
+        "WHEN NEW.working_change_id = 'change-0' "
+        "BEGIN SELECT RAISE(ABORT, 'last item failed'); END",
+      );
+      await expectLater(
+        commands.accept(first, selection),
+        throwsA(isA<SqliteException>()),
+      );
+      expect(await db.changeCommitDao.getAll(), isEmpty);
+      expect(await db.select(db.changeCommitItems).get(), isEmpty);
+      expect(
+        (await db.workingChangeDao.getById(ids.last))!.status,
+        workingChangeStatusActive,
+      );
+      await db.customStatement('DROP TRIGGER fail_last_item');
+      final commit = await commands.accept(first, selection);
+      expect(
+        (await db.changeCommitDao.getById(commit!))!.changeCount,
+        ids.length,
+      );
+      final items = await db
+          .customSelect(
+            'SELECT working_change_id FROM change_commit_items ORDER BY rowid',
+          )
+          .get();
+      expect(
+        items.map((row) => row.read<String>('working_change_id')),
+        ids.reversed,
+      );
+      expect(await commands.accept(first, selection), isNull);
+      for (final id in [foreign.id, 'manual', template.id]) {
+        expect(
+          (await db.workingChangeDao.getById(id))!.status,
+          workingChangeStatusActive,
+        );
+      }
+    },
+  );
+
+  test(
+    'manual save includes the legacy description only for its owner',
+    () async {
+      final own = await stage(first, 'one');
+      final foreign = await stage(second, 'two');
+      await db.customStatement(
+        "UPDATE working_changes SET resource_path = 'profile/description'",
+      );
+      final commands = await container.read(
+        workingChangeCommandsProvider(first).future,
+      );
+      await commands.saveDescription(first, own.newText!, 'manual');
+      expect(
+        (await db.workingChangeDao.getById(own.id))!.status,
+        workingChangeStatusCommitted,
+      );
+      expect(
+        (await db.workingChangeDao.getById(foreign.id))!.status,
+        workingChangeStatusActive,
+      );
+    },
+  );
+
   test('manual description saves do not amend another work’s commit', () async {
     for (final work in [first, second]) {
       final commands = await container.read(

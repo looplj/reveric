@@ -8,12 +8,14 @@
 // 修改此文件后运行 `make codegen` 更新 .drift.dart 和 .g.dart。
 // 遵循的 Rules:
 //   .agents/rules/db-migration.md
+import 'dart:io';
+
 import 'package:reveric/shared/models/generation/task.dart';
 import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../models/ai_message_block.dart';
 import '../models/ai_provider_config.dart';
@@ -60,6 +62,7 @@ import '../models/production/asset_content.dart';
 import '../models/production/builtin_voices.dart';
 import 'app_database_indexes.dart';
 import 'app_database_migrations.dart';
+import 'pooled_database.dart';
 
 part 'app_database.drift.dart';
 
@@ -1564,30 +1567,26 @@ class AppDatabase extends _$AppDatabase {
 }
 
 QueryExecutor _openConnection() {
-  return driftDatabase(
-    name: 'reveric',
-    native: DriftNativeOptions(
-      setup: (db) => db.execute('PRAGMA busy_timeout = 3000'),
-      databasePath: () async {
-        final dir = await getApplicationSupportDirectory();
-        if (!await dir.exists()) {
-          await dir.create(recursive: true);
+  return DatabaseConnection.delayed(
+    Future(() async {
+      // SQLite 临时目录是进程级设置，应在创建读写连接前配置，避免 Android 访问 /tmp。
+      if (sqlite3.tempDirectory == null) {
+        final temp = await getTemporaryDirectory();
+        if (!await temp.exists()) {
+          await temp.create(recursive: true);
         }
-        final safeDir = toWindowsSafePath(dir.path);
-        final dbPath = p.join(safeDir, 'reveric.sqlite');
-        if (_log.isDebugEnabled) {
-          _log.debug('resolved path: $dbPath');
-        }
-        return dbPath;
-      },
-      tempDirectoryPath: () async {
-        final dir = await getTemporaryDirectory();
-        if (!await dir.exists()) {
-          await dir.create(recursive: true);
-        }
-        return toWindowsSafePath(dir.path);
-      },
-    ),
+        sqlite3.tempDirectory ??= toWindowsSafePath(temp.path);
+      }
+      final dir = await getApplicationSupportDirectory();
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      final dbPath = p.join(toWindowsSafePath(dir.path), 'reveric.sqlite');
+      if (_log.isDebugEnabled) {
+        _log.debug('resolved path: $dbPath');
+      }
+      return openPooledDatabase(File(dbPath));
+    }),
   );
 }
 

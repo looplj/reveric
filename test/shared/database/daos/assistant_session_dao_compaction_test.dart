@@ -42,6 +42,38 @@ void main() {
     );
   }
 
+  test(
+    'AssistantSessionDao only updates changed messages across saves',
+    () async {
+      final session = await dao.getOrCreateByChat(
+        channelType: 'wechat',
+        chatId: 'wxid_test',
+      );
+      final question = AiMessage.user(id: 'question', content: 'first');
+      final reply = AiMessage.assistant(id: 'reply', content: 'answer');
+      Future<int> writes() async =>
+          (await db
+                  .customSelect('SELECT total_changes() AS writes')
+                  .getSingle())
+              .read<int>('writes');
+      await dao.upsertMessages(
+        sessionId: session.id,
+        messages: [question, reply],
+      );
+      final before = await writes();
+      await dao.upsertMessages(
+        sessionId: session.id,
+        messages: [question, reply],
+      );
+      // 每次保存仍需 touch 会话元信息。
+      expect(await writes() - before, 1);
+      final synced = await writes();
+      await dao.syncMessages(sessionId: session.id, messages: [question]);
+      expect(await writes() - synced, 2);
+      expect((await dao.loadMessages(session.id)).single.id, question.id);
+    },
+  );
+
   group('AssistantSessionDao compaction persistence', () {
     test(
       'inserts compact_summary before retained messages on first compaction',

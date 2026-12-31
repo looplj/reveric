@@ -1470,6 +1470,54 @@ void main() {
     expect(names, contains(p.join('novel_workspaces', 'novel_1.sqlite')));
   });
 
+  test('backup captures committed WAL data without sidecar files', () async {
+    _writeLibrary(appSupportDir, {'work': (title: 'Work', marker: 'before')});
+    final previousTemp = sqlite3.tempDirectory;
+    addTearDown(() {
+      if (sqlite3.tempDirectory != previousTemp) {
+        sqlite3.tempDirectory = previousTemp;
+      }
+    });
+    final app = AppDatabase();
+    final content = NovelContentDatabase(
+      p.join(appSupportDir.path, 'novel_workspaces', 'work.sqlite'),
+    );
+    final service = BackupService();
+    late final BackupResult backup;
+    try {
+      await app.customStatement("UPDATE novels SET title = 'Updated'");
+      await content.customStatement(
+        "UPDATE content_marker SET value = 'after'",
+      );
+      for (final path in ['reveric.sqlite', 'novel_workspaces/work.sqlite']) {
+        expect(
+          await File(p.join(appSupportDir.path, '$path-wal')).length(),
+          greaterThan(0),
+        );
+      }
+      backup = await service.backupToZip(outputDirectory: outputDir.path);
+      expect(backup.success, isTrue, reason: backup.errorMessage);
+    } finally {
+      await content.close();
+      await app.close();
+    }
+    final archive = ZipDecoder().decodeBytes(
+      await File(backup.backupPath!).readAsBytes(),
+    );
+    expect(
+      archive.files.map((file) => file.name),
+      isNot(contains(anyOf(endsWith('-wal'), endsWith('-shm')))),
+    );
+    _writeLibrary(appSupportDir, {'work': (title: 'Other', marker: 'other')});
+    final restored = await service.restoreFromZip(
+      backup.backupPath!,
+      mode: RestoreMode.fullReplacement,
+    );
+    expect(restored.success, isTrue, reason: '${restored.failureReason}');
+    expect(_readLibraryTitles(appSupportDir)['work'], 'Updated');
+    expect(_readContentMarker(appSupportDir, 'work'), 'after');
+  });
+
   test(
     'selected restore retains mixed IDs and their exact relationship',
     () async {

@@ -9,6 +9,7 @@
 import '../models/character_patch.dart';
 import 'dart:convert';
 
+import 'package:collection/collection.dart' show ListExtensions;
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 
@@ -1232,6 +1233,19 @@ class WorkingOverlayService {
     );
   }
 
+  Expression<bool> _activeChangesForWork(String source) {
+    final table = _contentDatabase.workingChanges;
+    final active =
+        table.status.equals(workingChangeStatusActive) &
+        table.source.equals(source);
+    if (_novelId == null) {
+      return active;
+    }
+    return active &
+        (table.resourceType.equals('novel').not() |
+            table.resourceId.equals(_novelId));
+  }
+
   Future<String?> _commitWorkingChanges(
     List<String> changeIds, {
     required String source,
@@ -1241,16 +1255,21 @@ class WorkingOverlayService {
     if (changeIds.isEmpty) {
       return null;
     }
+    final ids = changeIds.toSet().toList();
+    const batchSize = 400;
     // 接受与自动提交可能并发，必须在写事务内重新核对状态，避免一条记录提交两次。
-    return _writeWorkingChanges('commit ids=${changeIds.join(',')}', () async {
+    return _writeWorkingChanges('commit ids=${ids.join(',')}', () async {
+      final table = _contentDatabase.workingChanges;
       final rows = <WorkingChange>[];
-      for (final id in changeIds.toSet()) {
-        final row = await getWorkingChangeById(id);
-        if (row != null &&
-            row.status == workingChangeStatusActive &&
-            row.source == source) {
-          rows.add(row);
-        }
+      for (final chunk in ids.slices(batchSize)) {
+        final matches =
+            await (_contentDatabase.select(table)..where(
+                  (t) => t.id.isIn(chunk) & _activeChangesForWork(source),
+                ))
+                .get();
+        // IN 不保证返回顺序，历史条目按调用方首次选中的顺序写入。
+        final byId = {for (final row in matches) row.id: row};
+        rows.addAll(chunk.map((id) => byId[id]).nonNulls);
       }
       if (rows.isEmpty) {
         return null;
@@ -1295,11 +1314,12 @@ class WorkingOverlayService {
               ),
             );
       }
-      for (final row in rows) {
-        await _contentDatabase
-            .into(_contentDatabase.changeCommitItems)
-            .insert(
-              ChangeCommitItemsCompanion.insert(
+      await _contentDatabase.batch((batch) {
+        for (final chunk in rows.slices(batchSize)) {
+          batch.insertAll(
+            _contentDatabase.changeCommitItems,
+            chunk.map(
+              (row) => ChangeCommitItemsCompanion.insert(
                 id: buildRandomId('commit_item'),
                 commitId: commitId,
                 workingChangeId: row.id,
@@ -1311,16 +1331,18 @@ class WorkingOverlayService {
                 newText: Value(row.newText),
                 createdAt: Value(now),
               ),
-            );
-        await (_contentDatabase.update(
-          _contentDatabase.workingChanges,
-        )..where((table) => table.id.equals(row.id))).write(
-          WorkingChangesCompanion(
-            status: const Value(workingChangeStatusCommitted),
-            updatedAt: Value(now),
-          ),
-        );
-      }
+            ),
+          );
+          batch.update(
+            table,
+            WorkingChangesCompanion(
+              status: const Value(workingChangeStatusCommitted),
+              updatedAt: Value(now),
+            ),
+            where: (t) => t.id.isIn(chunk.map((row) => row.id)),
+          );
+        }
+      });
       if (baseChangeCount > 0) {
         await (_contentDatabase.update(
           _contentDatabase.changeCommits,
@@ -1345,16 +1367,28 @@ class WorkingOverlayService {
     if (scopes.isEmpty) {
       return const [];
     }
-    final changes = await getWorkingChanges();
-    return changes
-        .where(
-          (change) =>
-              change.status == workingChangeStatusActive &&
-              change.source == workingChangeSourceAi &&
-              _resourcePathInScopes(_workingChangePath(change), scopes),
-        )
-        .map((change) => change.id)
-        .toList();
+    final table = _contentDatabase.workingChanges;
+    final query = _contentDatabase.selectOnly(table)
+      ..addColumns([
+        table.id,
+        table.resourcePath,
+        table.resourceType,
+        table.resourceId,
+      ])
+      ..where(_activeChangesForWork(workingChangeSourceAi))
+      ..orderBy([OrderingTerm.desc(table.updatedAt)]);
+    final ids = <String>[];
+    for (final row in await query.get()) {
+      final path = canonicalWorkingChangePath(
+        row.read(table.resourcePath)!,
+        resourceType: row.read(table.resourceType)!,
+        resourceId: row.read(table.resourceId),
+      );
+      if (_resourcePathInScopes(path, scopes)) {
+        ids.add(row.read(table.id)!);
+      }
+    }
+    return ids;
   }
 
   bool _resourcePathInScopes(String patchPath, Set<String> scopes) {

@@ -1618,6 +1618,15 @@ Future<void> _copySqliteSnapshotIfExists(String source, String dest) async {
       await for (final _ in sourceDb.backup(destDb, nPage: -1)) {
         pageCount++;
       }
+      // 快照继承源库的 WAL 模式。让副本独立成单文件，避免只读检查时生成伴随文件。
+      final mode = destDb
+          .select('PRAGMA journal_mode = DELETE')
+          .single
+          .values
+          .single;
+      if (mode != 'delete') {
+        throw StateError('SQLite snapshot has journal_mode=$mode');
+      }
       _log.info('SQLite backup completed, total pages: $pageCount');
       destDb.close();
       sourceDb.close();

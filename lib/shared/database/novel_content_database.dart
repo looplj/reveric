@@ -25,7 +25,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:meta/meta.dart';
 
 import 'type_converters.dart';
@@ -70,6 +69,7 @@ import 'novel_content_daos/screenplay_dao.dart';
 import 'novel_content_daos/editing_dao.dart';
 import 'novel_content_daos/working_change_dao.dart';
 import 'novel_content_database_indexes.dart';
+import 'pooled_database.dart';
 
 part 'novel_content_database.drift.dart';
 
@@ -1627,7 +1627,7 @@ class NovelContentDatabase extends _$NovelContentDatabase {
   }
 
   NovelContentDatabase._internal(this.contentDatabasePath, this.filePath)
-    : super(_openConnection(filePath));
+    : super(openPooledDatabase(File(filePath)));
 
   @visibleForTesting
   NovelContentDatabase.forTest(super.executor)
@@ -2003,13 +2003,6 @@ class NovelContentDatabase extends _$NovelContentDatabase {
     final resolved = RevericPaths.resolveDatabasePath(filePath);
     return toWindowsSafePath(File(resolved).absolute.path);
   }
-}
-
-QueryExecutor _openConnection(String filePath) {
-  return NativeDatabase.createInBackground(
-    File(filePath),
-    setup: (db) => db.execute('PRAGMA busy_timeout = 3000'),
-  );
 }
 
 class _CachedNovelContentDatabase {

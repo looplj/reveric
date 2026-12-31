@@ -760,8 +760,15 @@ class StorageCleanupService {
     };
   }
 
-  // total_changes 捕获共享连接写入，data_version 捕获其他连接提交。
-  Future<(int, int)> _contentVersion(NovelContentDatabase content) async {
+  // 两个计数都只在同一连接上可比。事务将扫描和复核固定到写连接。
+  Future<(int, int)> _contentVersion(NovelContentDatabase content) {
+    if (content.isInTransaction) {
+      return _readContentVersion(content);
+    }
+    return content.transaction(() => _readContentVersion(content));
+  }
+
+  Future<(int, int)> _readContentVersion(NovelContentDatabase content) async {
     final changes = await content
         .customSelect('SELECT total_changes() AS value')
         .getSingle();

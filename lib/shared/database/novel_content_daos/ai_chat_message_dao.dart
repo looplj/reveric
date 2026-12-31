@@ -4,10 +4,14 @@
 //   lib/shared/services/ai/session_persistence.dart
 //   lib/shared/services/ai/tools_run.dart
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
+import '../message_upsert.dart';
 import '../novel_content_database.dart';
 import '../../logger/app_logger.dart';
+import '../../models/ai_chat_models.dart';
 
 part 'ai_chat_message_dao.drift.dart';
 
@@ -15,6 +19,10 @@ part 'ai_chat_message_dao.drift.dart';
 class AiChatMessageDao extends DatabaseAccessor<NovelContentDatabase>
     with _$AiChatMessageDaoMixin {
   AiChatMessageDao(super.db);
+
+  // 只弱引用活跃会话的已提交快照。消息按 copyWith 更新，换序或换对象都要重新比较。
+  // 即使快照失效或消息由编解码重建，SQL 仍会逐字段核对。
+  final _saved = <String, List<WeakReference<AiMessage>>>{};
 
   Future<bool> hasSavedMessages(String sessionId) async {
     final query = selectOnly(aiChatMessages)
@@ -81,6 +89,9 @@ class AiChatMessageDao extends DatabaseAccessor<NovelContentDatabase>
   }
 
   Future<int> deleteCleanupSessions(List<String> ids) async {
+    for (final id in ids) {
+      _saved.remove(id);
+    }
     try {
       return await (delete(
         aiChatMessages,
@@ -115,6 +126,89 @@ class AiChatMessageDao extends DatabaseAccessor<NovelContentDatabase>
         .watch();
   }
 
+  /// 只反序列化可能包含此调用的消息。调用方在事务内复核 block 的实际身份。
+  Future<List<AiChatMessage>> toolCallCandidates(
+    String sessionId,
+    String callId,
+  ) {
+    return (select(aiChatMessages)..where(
+          (t) =>
+              t.sessionId.equals(sessionId) &
+              FunctionCallExpression<int>('instr', [
+                t.blocks,
+                Variable.withString(jsonEncode(callId)),
+              ]).isBiggerThanValue(0),
+        ))
+        .get();
+  }
+
+  Future<void> saveSnapshot({
+    required String sessionId,
+    required List<AiMessage> messages,
+    required bool sync,
+  }) async {
+    // 先取走上次基线，并发保存不能跳过前一个尚未提交的更新。
+    final previous = _saved.remove(sessionId);
+    final next = <WeakReference<AiMessage>>[];
+    final changes = <AiChatMessagesCompanion>[];
+    for (final (i, msg) in messages.indexed) {
+      if (previous != null &&
+          i < previous.length &&
+          identical(previous[i].target, msg)) {
+        next.add(previous[i]);
+        continue;
+      }
+      next.add(WeakReference(msg));
+      changes.add(
+        AiChatMessagesCompanion.insert(
+          id: msg.id,
+          sessionId: sessionId,
+          role: msg.role.name,
+          type: Value(msg.type.name),
+          content: Value(msg.content),
+          blocks: Value(msg.blocks.isEmpty ? null : msg.blocks),
+          metadata: Value(msg.metadata),
+          inputTokens: Value(msg.usage?.inputTokens ?? 0),
+          outputTokens: Value(msg.usage?.outputTokens ?? 0),
+          cacheReadTokens: Value(msg.usage?.cacheReadTokens ?? 0),
+          cacheWriteTokens: Value(msg.usage?.cacheWriteTokens ?? 0),
+          reasoningTokens: Value(msg.usage?.reasoningTokens ?? 0),
+          sequence: Value(i),
+          createdAt: Value(msg.timestamp),
+        ),
+      );
+    }
+    // 外层事务仍可回滚，不能用其结果跳过后续保存。
+    final pending = <WeakReference<AiMessage>>[];
+    if (!attachedDatabase.isInTransaction && next.isNotEmpty) {
+      // 新会话只清理消息已全部释放的快照。空列表代表写入中，不能淘汰。
+      if (previous == null) {
+        _saved.removeWhere(
+          (_, refs) =>
+              refs.isNotEmpty && refs.every((ref) => ref.target == null),
+        );
+      }
+      _saved[sessionId] = pending;
+    }
+    var saved = false;
+    try {
+      await _writeMessages(
+        changes,
+        syncSessionId: sync ? sessionId : null,
+        keepIds: sync ? messages.map((m) => m.id).toList() : const [],
+      );
+      saved = true;
+    } finally {
+      if (identical(_saved[sessionId], pending)) {
+        if (saved) {
+          _saved[sessionId] = next;
+        } else {
+          _saved.remove(sessionId);
+        }
+      }
+    }
+  }
+
   Future<void> replace({
     required String sessionId,
     required List<AiChatMessagesCompanion> messages,
@@ -125,45 +219,50 @@ class AiChatMessageDao extends DatabaseAccessor<NovelContentDatabase>
   Future<void> upsertSessionMessages({
     required List<AiChatMessagesCompanion> messages,
   }) async {
-    if (messages.isEmpty) {
-      return;
+    for (final row in messages) {
+      _saved.remove(row.sessionId.value);
     }
-    await batch((batch) {
-      batch.insertAll(
-        aiChatMessages,
-        messages,
-        mode: InsertMode.insertOrReplace,
-      );
-    });
+    await _writeMessages(messages);
   }
 
-  /// Upserts [messages] and removes rows for [sessionId] that are not present.
   Future<void> syncSession({
     required String sessionId,
     required List<AiChatMessagesCompanion> messages,
   }) async {
-    await transaction(() async {
-      if (messages.isEmpty) {
-        await deleteBySession(sessionId);
-        return;
+    _saved.remove(sessionId);
+    await _writeMessages(
+      messages,
+      syncSessionId: sessionId,
+      keepIds: messages.map((message) => message.id.value).toList(),
+    );
+  }
+
+  Future<void> _writeMessages(
+    List<AiChatMessagesCompanion> messages, {
+    String? syncSessionId,
+    List<String> keepIds = const [],
+  }) async {
+    if (messages.isEmpty && syncSessionId == null) {
+      return;
+    }
+    // Drift 在开启批次事务前构造 SQL 和参数，消息序列化不占用写连接。
+    await batch((batch) {
+      if (messages.isNotEmpty) {
+        upsertChangedMessages(batch, aiChatMessages, messages);
       }
-      await batch((batch) {
-        batch.insertAll(
-          aiChatMessages,
-          messages,
-          mode: InsertMode.insertOrReplace,
-        );
-      });
-      final keepIds = messages.map((message) => message.id.value).toList();
-      await (delete(aiChatMessages)..where(
-            (table) =>
-                table.sessionId.equals(sessionId) & table.id.isNotIn(keepIds),
-          ))
-          .go();
+      if (syncSessionId != null) {
+        batch.deleteWhere(aiChatMessages, (table) {
+          final session = table.sessionId.equals(syncSessionId);
+          return keepIds.isEmpty
+              ? session
+              : session & table.id.isNotIn(keepIds);
+        });
+      }
     });
   }
 
   Future<void> deleteBySession(String sessionId) async {
+    _saved.remove(sessionId);
     await (delete(
       aiChatMessages,
     )..where((table) => table.sessionId.equals(sessionId))).go();
