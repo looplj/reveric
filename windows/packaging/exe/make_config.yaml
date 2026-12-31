@@ -2,6 +2,8 @@ app_id: ai.reveric
 publisher: Reveric
 publisher_url: ""
 display_name: Reveric
+# 同目录还包含 impellerc.exe，不能让 Fastforge 按枚举顺序选择启动程序。
+executable_name: reveric.exe
 create_desktop_icon: true
 setup_icon_file: windows\runner\resources\app_icon.ico
 locales:

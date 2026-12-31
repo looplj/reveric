@@ -5,6 +5,7 @@ Requires Free Pascal (fpc). This is not a Windows/Inno Setup integration test.
 """
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -284,6 +285,17 @@ class WindowsRuntimeTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(expected, result.stdout)
+
+    def test_installer_pins_runner_when_other_executables_are_bundled(self):
+        cmake = (ROOT / "windows/CMakeLists.txt").read_text()
+        runner = re.search(r'set\(BINARY_NAME\s+"([^"]+)"\)', cmake)
+        self.assertIsNotNone(runner)
+        config = (ROOT / "windows/packaging/exe/make_config.yaml").read_text()
+        self.assertIn(
+            f"executable_name: {runner.group(1)}.exe",
+            config.splitlines(),
+            "Fastforge can select impellerc.exe if the runner is not explicit",
+        )
 
     def test_installer_enforces_close_and_original_user_launch(self):
         content = (ROOT / "windows/packaging/exe/inno_setup.iss").read_text()
