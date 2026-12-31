@@ -4433,6 +4433,8 @@ abstract final class LocaleKeys {
   static const providerDescriptionModelgo = 'provider.description_modelgo';
   static const providerDescriptionOpenrouter =
       'provider.description_openrouter';
+  static const providerDescriptionAiapiNetwork =
+      'provider.description_aiapi_network';
   static const providerDescriptionXai = 'provider.description_xai';
   static const providerDescriptionAnthropic = 'provider.description_anthropic';
   static const providerDescriptionQwen = 'provider.description_qwen';

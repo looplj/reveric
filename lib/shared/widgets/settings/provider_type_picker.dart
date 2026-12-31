@@ -66,6 +66,7 @@ List<String> providerTypePickerTypes() {
     'sand_ai',
     'agnes',
     'openrouter',
+    'aiapi_network',
   ];
   const firstTrailingRank = 2;
   final compatibleRank = firstTrailingRank + trailingPlatforms.length;

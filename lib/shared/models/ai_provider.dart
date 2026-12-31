@@ -55,6 +55,7 @@ enum AiProviderType {
   modelgo,
   tokendance,
   openrouter,
+  aiapi_network,
   xai,
   anthropic,
   qwen,
@@ -304,6 +305,12 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     audioProtocol: AudioProtocol.openrouter_speech,
     fixedBaseUrl: true,
   ),
+  'aiapi_network': AiProviderTypeConfig(
+    displayName: 'AI API (aiapi.network)',
+    modelIdSource: ModelIdSource.open,
+    textModelKinds: _chatOnlyKinds,
+    fixedBaseUrl: true,
+  ),
   'xai': AiProviderTypeConfig(
     displayName: 'xAI',
     modelIdSource: ModelIdSource.open,
@@ -468,6 +475,7 @@ String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   AiProviderType.tokendance => 'https://tokendance.space/gateway/v1',
   AiProviderType.modelgo => 'https://api.modelgo.ai/v1',
   AiProviderType.openrouter => 'https://openrouter.ai/api/v1',
+  AiProviderType.aiapi_network => 'https://api.aiapi.network/v1',
   AiProviderType.volcengine => 'https://ark.cn-beijing.volces.com/api/v3',
   AiProviderType.doubao_audio => 'https://openspeech.bytedance.com/api/v3',
   AiProviderType.purefox => 'https://vip.purefox.org/v1',
