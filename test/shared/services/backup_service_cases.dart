@@ -1951,6 +1951,16 @@ void main() {
           'other': (title: 'Other', marker: 'other backup'),
         });
         final main = sqlite3.open(p.join(appSupportDir.path, 'reveric.sqlite'));
+        final digest = 'a' * 64;
+        final propPath =
+            'file_workspaces/shared/files/director/props/$digest.glb';
+        main.execute(
+          'INSERT INTO director_props (digest,name,path,width,height,depth) VALUES (?,?,?,1,2,3)',
+          [digest, 'Cube', propPath],
+        );
+        final propFile = File(p.join(appSupportDir.path, propPath));
+        await propFile.parent.create(recursive: true);
+        await propFile.writeAsString('model');
         final expectedIds = {
           'avatar',
           'character-photo',
@@ -2101,6 +2111,17 @@ void main() {
         expect(restored.success, isTrue, reason: '${restored.failureReason}');
         final restoredMain = sqlite3.open(
           p.join(appSupportDir.path, 'reveric.sqlite'),
+        );
+        expect(
+          restoredMain.select(
+            'SELECT path FROM director_props WHERE digest=?',
+            [digest],
+          ).single['path'],
+          propPath,
+        );
+        expect(
+          await File(p.join(appSupportDir.path, propPath)).readAsString(),
+          'model',
         );
         expect(
           restoredMain

@@ -7,6 +7,9 @@
 
 import 'dart:io';
 
+import 'package:drift/native.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show NovelContentDatabase;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
@@ -784,7 +787,9 @@ void main() {
       expect(validation.config.fps, 48);
       expect(validation.config.durationFrames, 822);
 
-      final library = ComposeLibrary('demo_work', support: support);
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      final library = ComposeLibrary('demo_work', db);
       final saved = await library.publish(
         composeId: null,
         expectedRevision: null,

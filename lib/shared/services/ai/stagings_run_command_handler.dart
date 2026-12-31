@@ -621,7 +621,7 @@ extension _StagingsCommands on _AiToolManagerBase {
         };
       }
       final workId = _work.workId;
-      final models = ModelBuildOrchestrator(workId);
+      final models = ModelBuildOrchestrator(workId, _contentService.database);
       if (action == 'model-list') {
         return {
           'ok': true,

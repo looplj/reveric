@@ -23,7 +23,6 @@ import 'package:reveric/shared/services/editing/agent_commands.dart';
 import 'package:reveric/shared/services/editing/nesting.dart';
 import 'package:reveric/shared/services/editing/auto_mix.dart';
 import 'package:reveric/shared/services/editing/compose_sources.dart';
-import 'package:reveric/shared/services/compose/library.dart';
 import 'package:reveric/shared/services/compose/render_orchestrator.dart';
 import 'package:reveric/shared/services/editing/service.dart';
 import 'package:reveric/shared/services/editing/render_service.dart';
@@ -33,10 +32,6 @@ import 'package:reveric/shared/services/production/media_service.dart';
 
 class _Projects extends EditingService {
   _Projects(super.database, super.library) : super(novelId: 'work');
-
-  @override
-  ComposeLibrary get composeLibrary =>
-      ComposeLibrary('work', support: library.root);
 }
 
 class _MutedPlayback extends PlaybackService {

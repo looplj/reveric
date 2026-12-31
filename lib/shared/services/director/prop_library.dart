@@ -1,4 +1,4 @@
-// 职责: 导入系统选择或程序生成的静态 GLB，并按内容摘要在本机私有目录保存和复用。
+// 职责: 导入系统选择或程序生成的静态 GLB，并按内容摘要在共享工作区保存并登记到主库。
 // 关联文件:
 //   lib/shared/models/director/local_prop.dart
 //   lib/shared/services/director/prop_glb.dart
@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show InsertMode;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
@@ -18,6 +19,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../database/app_database.dart';
 import '../../logger/app_logger.dart';
 import '../../models/director/local_prop.dart';
 import '../../utils/storage_paths.dart';
@@ -61,62 +63,67 @@ void _failure(String stage, Object error, StackTrace stack) {
   );
 }
 
-class DirectorPropLibrary {
-  // Agent 可在素材面板已打开时创建道具，只刷新清单，不重建现有视口。
-  static final generatedRevision = ValueNotifier(0);
+class PropStorage {
+  PropStorage(this.database, this.parent);
 
-  static Directory _root(Directory? support) => Directory(
-    p.join(support?.path ?? RevericPaths.supportRoot, 'director_props'),
-  );
+  final AppDatabase database;
+  final Directory parent;
 
-  static Future<LocalProp?> pickAndImport() => PropImportOrchestrator().run();
+  static String relativePath(String digest) =>
+      RevericPaths.mediaPath(null, 'file', 'director/props/$digest.glb');
 
-  static Future<LocalProp?> pickAndRestore(String geometry) =>
-      PropImportOrchestrator().run(expectedGeometry: geometry);
-
-  static Future<LocalProp> _metadata(File entry) async {
-    final digest = p.basenameWithoutExtension(entry.path);
-    if (await entry.length() > 4096) {
-      throw const FormatException('Invalid local prop metadata');
+  static Future<T> use<T>(
+    PropStorage? storage,
+    Future<T> Function(PropStorage) action,
+  ) async {
+    if (storage != null) {
+      return action(storage);
     }
-    final data = jsonDecode(await entry.readAsString()) as Map;
-    final size = data['size'];
-    if (!LocalProp.validSize(size)) {
-      throw const FormatException('Invalid local prop dimensions');
+    final parent = Directory(RevericPaths.fileWorkspaceParent);
+    final db = AppDatabase();
+    try {
+      return await action(PropStorage(db, parent));
+    } finally {
+      await db.close();
+    }
+  }
+
+  LocalProp _prop(DirectorPropRow row) {
+    if (row.path != relativePath(row.digest)) {
+      throw const FormatException('Invalid local prop path');
     }
     return LocalProp(
-      geometry: 'prop.local.$digest.v1',
-      name: data['name'] as String,
-      size: [for (final n in size as List) (n as num).toDouble()],
+      geometry: 'prop.local.${row.digest}.v1',
+      name: row.name,
+      size: [row.width, row.height, row.depth],
     );
   }
 
-  static Future<List<LocalProp>> list({Directory? support}) async {
-    try {
-      final dir = _root(support);
-      final props = <LocalProp>[];
-      await RevericPaths.requireNoLinks(dir, dir.path);
-      await dir.create(recursive: true);
-      await for (final entry in dir.list(followLinks: false)) {
-        if (entry is! File || p.extension(entry.path) != '.json') {
-          continue;
-        }
-        props.add(await _metadata(entry));
-      }
-      props.sort((a, b) => a.name.compareTo(b.name));
-      return props;
-    } catch (error, stack) {
-      _failure('list', error, stack);
-      rethrow;
-    }
+  Future<List<LocalProp>> list() async {
+    final rows = await database.select(database.directorProps).get();
+    return rows.map(_prop).toList()..sort((a, b) => a.name.compareTo(b.name));
   }
 
-  static Future<Uint8List> _read(Directory dir, String geometry) async {
+  Future<({LocalProp prop, Uint8List bytes})> read(String geometry) async {
     if (!LocalProp.matches(geometry)) {
       throw const FormatException('Invalid GLB key');
     }
-    final file = File(p.join(dir.path, '${geometry.split('.')[2]}.glb'));
-    await RevericPaths.requireNoLinks(dir, file.path);
+    final digest = geometry.split('.')[2];
+    final row = await (database.select(
+      database.directorProps,
+    )..where((t) => t.digest.equals(digest))).getSingle();
+    final prop = _prop(row);
+    final file = File(p.join(parent.path, p.joinAll(p.posix.split(row.path))));
+    final bytes = await _checkedBytes(parent, file, geometry);
+    return (prop: prop, bytes: bytes);
+  }
+
+  static Future<Uint8List> _checkedBytes(
+    Directory root,
+    File file,
+    String geometry,
+  ) async {
+    await RevericPaths.requireNoLinks(root, file.path);
     if (await file.length() > maxLocalGlbBytes) {
       throw const FormatException('GLB too large');
     }
@@ -127,23 +134,87 @@ class DirectorPropLibrary {
     return bytes;
   }
 
+  /// 文件先原子发布，索引最后提交。失败重试仍写入同一内容地址。
+  Future<void> _store(
+    LocalProp prop,
+    Uint8List bytes, {
+    required bool preserveName,
+  }) async {
+    final digest = prop.geometry.split('.')[2];
+    final path = relativePath(digest);
+    final target = File(p.join(parent.path, p.joinAll(p.posix.split(path))));
+    await RevericPaths.requireNoLinks(parent, target.path);
+    await target.parent.create(recursive: true);
+    final pending = File('${target.path}.${const Uuid().v4()}.pending');
+    try {
+      await pending.writeAsBytes(bytes, flush: true);
+      await pending.rename(target.path);
+    } finally {
+      if (await pending.exists()) {
+        await pending.delete();
+      }
+    }
+
+    final row = DirectorPropRow(
+      digest: digest,
+      path: path,
+      name: prop.name,
+      width: prop.size[0],
+      height: prop.size[1],
+      depth: prop.size[2],
+    );
+    try {
+      final table = database.into(database.directorProps);
+      if (preserveName) {
+        await table.insert(row, mode: InsertMode.insertOrIgnore);
+      } else {
+        await table.insertOnConflictUpdate(row);
+      }
+    } catch (error, stack) {
+      _log.error(
+        '[DB] table=director_props op=INSERT/UPDATE id=$digest',
+        error: error,
+        stackTrace: stack,
+      );
+      rethrow;
+    }
+  }
+}
+
+class DirectorPropLibrary {
+  // Agent 可在素材面板已打开时创建道具，只刷新清单，不重建现有视口。
+  static final generatedRevision = ValueNotifier(0);
+
+  static Future<LocalProp?> pickAndImport() => PropImportOrchestrator().run();
+
+  static Future<LocalProp?> pickAndRestore(String geometry) =>
+      PropImportOrchestrator().run(expectedGeometry: geometry);
+
+  static Future<List<LocalProp>> list({PropStorage? storage}) async {
+    try {
+      return await PropStorage.use(storage, (store) => store.list());
+    } catch (error, stack) {
+      _failure('list', error, stack);
+      rethrow;
+    }
+  }
+
   /// 写入工程前核对同一份 GLB 和导入时量得的尺寸，不创建 GPU 对象。
   static Future<void> verify(
     String geometry,
     List<num> expectedSize, {
     int requiredLights = 0,
-    Directory? support,
+    PropStorage? storage,
   }) async {
     try {
-      final dir = _root(support);
-      final bytes = await _read(dir, geometry);
+      final (:prop, :bytes) = await PropStorage.use(
+        storage,
+        (store) => store.read(geometry),
+      );
       if (requiredLights > 0 &&
           await compute(propLightCount, bytes) < requiredLights) {
         throw LocalPropUnavailable(geometry, missingLight: true);
       }
-      final metadata = File(p.join(dir.path, '${geometry.split('.')[2]}.json'));
-      await RevericPaths.requireNoLinks(dir, metadata.path);
-      final prop = await _metadata(metadata);
       if (!LocalProp.sameSize(prop.size, expectedSize)) {
         throw LocalPropUnavailable(geometry, sizeMismatch: true);
       }
@@ -156,10 +227,13 @@ class DirectorPropLibrary {
     }
   }
 
-  static Future<DecodedProp> load(String geometry, {Directory? support}) async {
+  static Future<DecodedProp> load(
+    String geometry, {
+    PropStorage? storage,
+  }) async {
     try {
       return await decodePropGlb(
-        await _read(_root(support), geometry),
+        (await PropStorage.use(storage, (store) => store.read(geometry))).bytes,
         local: true,
       );
     } catch (error, stack) {
@@ -250,7 +324,7 @@ class PropImportOrchestrator {
   Future<LocalProp?> run({
     Future<XFile?> Function() pick = _pick,
     String? expectedGeometry,
-    Directory? support,
+    PropStorage? storage,
   }) async {
     final platform = Platform.operatingSystem;
     var stage = 'pick';
@@ -280,7 +354,7 @@ class PropImportOrchestrator {
     return _importBytes(
       bytes,
       name,
-      support: support,
+      storage: storage,
       expectedGeometry: expectedGeometry,
     );
   }
@@ -289,16 +363,16 @@ class PropImportOrchestrator {
   Future<LocalProp> importGenerated(
     Uint8List bytes,
     String name, {
-    Directory? support,
+    PropStorage? storage,
   }) async {
     await Scene.initializeStaticResources();
-    return _importBytes(bytes, name, support: support, generated: true);
+    return _importBytes(bytes, name, storage: storage, generated: true);
   }
 
   Future<LocalProp> _importBytes(
     Uint8List bytes,
     String name, {
-    Directory? support,
+    PropStorage? storage,
     String? expectedGeometry,
     bool generated = false,
   }) async {
@@ -320,26 +394,11 @@ class PropImportOrchestrator {
         size: decoded.size,
       );
       stage = 'store';
-      final dir = DirectorPropLibrary._root(support);
-      final digest = geometry.split('.')[2];
-      await RevericPaths.requireNoLinks(dir, dir.path);
-      await dir.create(recursive: true);
-      // 不用另一作品中的建模名称覆盖已有的全局道具名。
-      if (generated) {
-        final metadata = File(p.join(dir.path, '$digest.json'));
-        await RevericPaths.requireNoLinks(dir, metadata.path);
-        if (await metadata.exists()) {
-          name = (await DirectorPropLibrary._metadata(metadata)).name;
-        }
-      }
-      // 清单最后发布。相同内容重复导入只产生一个条目，也能修复缺失的副本。
-      await _publish(dir, '$digest.glb', bytes);
-      await _publish(
-        dir,
-        '$digest.json',
-        utf8.encode(jsonEncode({'name': name, 'size': prop.size})),
+      await PropStorage.use(
+        storage,
+        (store) => store._store(prop, bytes, preserveName: generated),
       );
-      if (generated && support == null) {
+      if (generated && storage == null) {
         DirectorPropLibrary.generatedRevision.value++;
       }
       _log.info('GLB platform=$platform stage=store status=success count=1');
@@ -358,17 +417,62 @@ class PropImportOrchestrator {
     }
   }
 
-  Future<void> _publish(Directory root, String name, List<int> bytes) async {
-    final target = p.join(root.path, name);
-    await RevericPaths.requireNoLinks(root, target);
-    final pending = File('$target.${const Uuid().v4()}.pending');
-    try {
-      await pending.writeAsBytes(bytes, flush: true);
-      await pending.rename(target);
-    } finally {
-      if (await pending.exists()) {
-        await pending.delete();
+  static Future<LocalProp> _metadata(File entry) async {
+    final digest = p.basenameWithoutExtension(entry.path);
+    if (await entry.length() > 4096) {
+      throw const FormatException('Invalid local prop metadata');
+    }
+    final data = jsonDecode(await entry.readAsString()) as Map;
+    final size = data['size'];
+    if (!LocalProp.validSize(size)) {
+      throw const FormatException('Invalid local prop dimensions');
+    }
+    return LocalProp(
+      geometry: 'prop.local.$digest.v1',
+      name: data['name'] as String,
+      size: [for (final n in size as List) (n as num).toDouble()],
+    );
+  }
+
+  /// 只在启动任务中读取旧目录，保留原件供失败重试。单个损坏条目不阻塞其它道具。
+  Future<void> migrateLegacy(Directory support, PropStorage storage) async {
+    final dir = Directory(p.join(support.path, 'director_props'));
+    await RevericPaths.requireNoLinks(support, dir.path);
+    if (!await dir.exists()) {
+      return;
+    }
+    // 成功登记后即以新库为准，重试时不覆盖用户已经重新导入或修复的道具。
+    final migrated = {for (final prop in await storage.list()) prop.geometry};
+    var failures = 0;
+    final metadata = RegExp(r'^[a-f0-9]{64}\.json$');
+    await for (final entry in dir.list(followLinks: false)) {
+      if (!metadata.hasMatch(p.basename(entry.path))) {
+        continue;
       }
+      final digest = p.basenameWithoutExtension(entry.path);
+      if (migrated.contains('prop.local.$digest.v1')) {
+        continue;
+      }
+      try {
+        if (entry is! File) {
+          throw const FormatException('Invalid local prop metadata file');
+        }
+        await RevericPaths.requireNoLinks(support, entry.path);
+        final prop = await _metadata(entry);
+        final file = File(p.setExtension(entry.path, '.glb'));
+        final bytes = await PropStorage._checkedBytes(
+          support,
+          file,
+          prop.geometry,
+        );
+        await storage._store(prop, bytes, preserveName: true);
+      } catch (error, stack) {
+        _failure('migration', error, stack);
+        failures++;
+      }
+    }
+    if (failures != 0) {
+      throw FileSystemException('Failed to migrate $failures local props');
     }
   }
 }

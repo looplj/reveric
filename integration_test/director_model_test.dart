@@ -7,6 +7,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:drift/native.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show NovelContentDatabase;
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:reveric/shared/services/director/bob_renderer.dart';
 import 'package:reveric/shared/services/director/model_build_orchestrator.dart';
 import 'package:reveric/shared/services/director/bob_runner.dart';
@@ -20,14 +24,14 @@ import 'package:reveric/shared/services/director/commands.dart';
 import 'package:reveric/shared/services/director/prop_library.dart';
 import 'package:reveric/shared/services/director/scene_builder.dart';
 
-Future<void> _checkPlacement(LocalProp prop, Directory support) async {
+Future<void> _checkPlacement(LocalProp prop, PropStorage storage) async {
   final history = CommandHistory(DirectorDocument.blank('Bob'));
   try {
     history.addLocalProp(prop);
     final doc = DirectorDocument.parse(history.document.encode());
     final data = await DirectorPropLibrary.load(
       prop.geometry,
-      support: support,
+      storage: storage,
     );
     final scene = SceneBuilder(doc, props: {prop.geometry: data.model});
     try {
@@ -64,6 +68,9 @@ void main() {
           final temp = await Directory.systemTemp.createTemp(
             'director_lights_',
           );
+          final app = AppDatabase.forTest(NativeDatabase.memory());
+          addTearDown(app.close);
+          final storage = PropStorage(app, temp);
           final history = CommandHistory(DirectorDocument.blank('Lights'));
           try {
             const runner = BobRunner();
@@ -76,17 +83,17 @@ light("sun",dir=(0,0,-1),power=2)
             final prop = await PropImportOrchestrator().importGenerated(
               built.glb,
               'Lamp',
-              support: temp,
+              storage: storage,
             );
             await DirectorPropLibrary.verify(
               prop.geometry,
               prop.size,
-              support: temp,
+              storage: storage,
               requiredLights: 3,
             );
             final model = await DirectorPropLibrary.load(
               prop.geometry,
-              support: temp,
+              storage: storage,
             );
             history.addLocalProp(prop);
             history.addLocalProp(prop);
@@ -183,10 +190,19 @@ render(size=(64,64),spp=1)
     ) async {
       await tester.runAsync(() async {
         final temp = await Directory.systemTemp.createTemp('director_bob_');
+        final app = AppDatabase.forTest(NativeDatabase.memory());
+        addTearDown(app.close);
+        final storage = PropStorage(app, temp);
         try {
           const source =
               'base = cyl(0.25,0.08) | cut(cyl(0.04,0.12)) | mat("brass")';
-          final service = ModelBuildOrchestrator('test-work', support: temp);
+          final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+          addTearDown(db.close);
+          final service = ModelBuildOrchestrator(
+            'test-work',
+            db,
+            storage: storage,
+          );
           final first = await service.build(name: '黄铜底座', source: source);
           expect(first.preview!.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
           final id = first.result['model_id'] as String;
@@ -203,10 +219,14 @@ render(size=(64,64),spp=1)
             next.result['geometry_key'],
             isNot(first.result['geometry_key']),
           );
-          final reopened = ModelBuildOrchestrator('test-work', support: temp);
+          final reopened = ModelBuildOrchestrator(
+            'test-work',
+            db,
+            storage: storage,
+          );
           expect((await reopened.read(id, revision: 1))['source'], source);
           expect((await reopened.read(id))['revision'], 2);
-          final props = await DirectorPropLibrary.list(support: temp);
+          final props = await DirectorPropLibrary.list(storage: storage);
           expect(props, hasLength(2));
           for (final prop in props) {
             expect(prop.size[1], closeTo(.08, 1e-5));
@@ -217,7 +237,7 @@ render(size=(64,64),spp=1)
                 1e-5,
               ),
             );
-            await _checkPlacement(prop, temp);
+            await _checkPlacement(prop, storage);
           }
         } finally {
           await temp.delete(recursive: true);
@@ -233,6 +253,9 @@ render(size=(64,64),spp=1)
       await tester.runAsync(() async {
         await Scene.initializeStaticResources();
         final temp = await Directory.systemTemp.createTemp('model_fixture_');
+        final app = AppDatabase.forTest(NativeDatabase.memory());
+        addTearDown(app.close);
+        final storage = PropStorage(app, temp);
         try {
           final files = Directory(
             inputs,
@@ -241,9 +264,9 @@ render(size=(64,64),spp=1)
           for (final file in files) {
             final prop = await PropImportOrchestrator().run(
               pick: () async => XFile(file.path),
-              support: temp,
+              storage: storage,
             );
-            await _checkPlacement(prop!, temp);
+            await _checkPlacement(prop!, storage);
           }
         } finally {
           await temp.delete(recursive: true);

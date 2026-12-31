@@ -2,24 +2,21 @@
 // 关联文件:
 //   lib/shared/services/compose/draw_list.dart
 //   lib/shared/services/ai/compose_run_command_handler.dart
-//   lib/shared/utils/storage_paths.dart
+//   lib/shared/database/novel_content_daos/script_revisions.dart
 // 遵循的 Rules: .agents/rules/file-access.md
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:crypto/crypto.dart';
-import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
-import '../../utils/storage_paths.dart';
+import '../../database/novel_content_database.dart';
+import '../../database/novel_content_daos/script_revisions.dart';
 import 'draw_list.dart';
 
 class ComposeLibrary {
-  ComposeLibrary(String workId, {Directory? support})
-    : _support = support ?? Directory(RevericPaths.supportRoot),
-      _work = sha256.convert(utf8.encode(workId)).toString() {
+  ComposeLibrary(String workId, NovelContentDatabase database)
+    : _store = ScriptRevisionStore.compose(database, workId) {
     if (workId.trim().isEmpty) {
       throw const ComposeException(
         'invalid_argument',
@@ -28,10 +25,7 @@ class ComposeLibrary {
     }
   }
 
-  final Directory _support;
-  final String _work;
-  Directory get _root =>
-      Directory(p.join(_support.path, 'compose_scripts', _work));
+  final ScriptRevisionStore _store;
 
   static final _idPattern = RegExp(r'^cmp_[a-f0-9]{32}$');
   static const _missing = ComposeException(
@@ -43,21 +37,22 @@ class ComposeLibrary {
     'Compose script changed. Read the latest revision before editing.',
   );
   static final _publications = StreamController<(String, String)>.broadcast();
-  Stream<String> get publications => _publications.stream
-      .where((item) => item.$1 == _work)
+  Stream<String> get publications => publicationsFor(_store.workId);
+  static Stream<String> publicationsFor(String workId) => _publications.stream
+      .where((item) => item.$1 == workId)
       .map((item) => item.$2);
 
   Future<Map<String, Map<String, dynamic>>> latestSummaries(
     Iterable<String> ids,
   ) async {
-    final revisions = await _latest();
-    return {
-      for (final id in ids)
-        id: await _summary(id, revisions[id] ?? (throw _missing)),
-    };
+    final requested = ids.toSet();
+    final summaries = await _store.summaries(ids: requested);
+    if (summaries.length != requested.length) {
+      throw _missing;
+    }
+    return summaries;
   }
 
-  static final _publishing = <String>{};
   static const _maxDiagnostics = 2 * 1024 * 1024;
 
   void _validate(String id, int? revision) {
@@ -69,64 +64,6 @@ class ComposeLibrary {
     }
   }
 
-  Directory _revisionDir(String id, int revision) =>
-      Directory(p.join(_root.path, '$id.$revision'));
-
-  Future<Map<String, int>> _latest() async {
-    final root = _root;
-    await RevericPaths.requireNoLinks(_support, root.path);
-    final latest = <String, int>{};
-    final type = await FileSystemEntity.type(root.path, followLinks: false);
-    if (type == FileSystemEntityType.notFound) {
-      return latest;
-    }
-    if (type != FileSystemEntityType.directory) {
-      throw const FileSystemException('Invalid compose library directory');
-    }
-    await for (final item in root.list(followLinks: false)) {
-      final parts = p.basename(item.path).split('.');
-      if (parts.length != 2 || !_idPattern.hasMatch(parts.first)) {
-        continue;
-      }
-      final revision = int.tryParse(parts.last);
-      if (item is! Directory ||
-          revision == null ||
-          revision < 1 ||
-          parts.last != '$revision') {
-        throw const FormatException('Invalid compose revision directory');
-      }
-      if (revision > (latest[parts.first] ?? 0)) {
-        latest[parts.first] = revision;
-      }
-    }
-    return latest;
-  }
-
-  Future<String> _readText(Directory dir, String file, int limit) async {
-    final entry = File(p.join(dir.path, file));
-    await RevericPaths.requireNoLinks(_support, entry.path);
-    if (await entry.length() > limit) {
-      throw const FormatException('Compose file exceeds size limit');
-    }
-    return entry.readAsString();
-  }
-
-  Future<Map<String, dynamic>> _summary(String id, int revision) async {
-    final dir = _revisionDir(id, revision);
-    await RevericPaths.requireNoLinks(_support, dir.path);
-    if (!await dir.exists()) {
-      throw _missing;
-    }
-    final decoded = jsonDecode(await _readText(dir, 'summary.json', 8192));
-    if (decoded is! Map<String, dynamic> ||
-        decoded['compose_id'] != id ||
-        decoded['revision'] != revision ||
-        decoded['name'] is! String) {
-      throw const FormatException('Invalid compose summary');
-    }
-    return decoded;
-  }
-
   Future<Map<String, dynamic>> list({int offset = 0, int limit = 20}) async {
     if (offset < 0 || limit < 1 || limit > 50) {
       throw const ComposeException(
@@ -134,43 +71,18 @@ class ComposeLibrary {
         'Expected offset >= 0 and limit between 1 and 50.',
       );
     }
-    final latest = await _latest();
-    final ids = latest.keys.toList()..sort();
-    final entries = await Future.wait([
-      for (final id in ids.skip(offset).take(limit)) _summary(id, latest[id]!),
-    ]);
-    return {
-      'entries': entries,
-      'total': ids.length,
-      if (offset + entries.length < ids.length)
-        'next_offset': offset + entries.length,
-    };
+    return _store.list(offset, limit);
   }
 
   Future<Map<String, dynamic>> read(String composeId, {int? revision}) async {
     _validate(composeId, revision);
-    final number = revision ?? (await _latest())[composeId];
-    if (number == null) {
-      throw _missing;
-    }
-    final summary = await _summary(composeId, number);
-    final dir = _revisionDir(composeId, number);
-    final diagnostics = jsonDecode(
-      await _readText(dir, 'diagnostics.json', _maxDiagnostics),
-    );
-    if (diagnostics is! Map<String, dynamic>) {
-      throw const FormatException('Invalid compose diagnostics');
-    }
+    final record = await _store.read(composeId, revision) ?? (throw _missing);
+    final diagnostics = record['diagnostics'] as Map<String, dynamic>;
     final config = diagnostics.remove('script_config');
     if (config is! Map<String, dynamic>) {
       throw const ComposeException('invalid_script', 'Missing script_config.');
     }
-    return {
-      ...summary,
-      'source': await _readText(dir, 'source.js', composeMaxSourceBytes),
-      'config': config,
-      'diagnostics': diagnostics,
-    };
+    return {...record, 'config': config};
   }
 
   // 只有跨作品导入的脚本需要覆盖源码中的素材 ID。
@@ -183,7 +95,7 @@ class ComposeLibrary {
 
   Future<void> checkBase(String composeId, int expectedRevision) async {
     _validate(composeId, expectedRevision);
-    final current = (await _latest())[composeId];
+    final current = await _store.latest(composeId);
     if (current == null) {
       throw _missing;
     }
@@ -329,72 +241,45 @@ class ComposeLibrary {
         'expected_revision cannot be passed without compose_id.',
       );
     }
+    if (composeId != null) {
+      _validate(composeId, expectedRevision);
+    }
     final id = composeId ?? 'cmp_${const Uuid().v4().replaceAll('-', '')}';
     final revision = (expectedRevision ?? 0) + 1;
     _validate(id, revision);
-    final target = _revisionDir(id, revision);
-    if (!_publishing.add(target.path)) {
+    if (utf8.encode(source).length > composeMaxSourceBytes) {
+      throw const ComposeException(
+        'resource_limit',
+        'Compose source exceeds size limit.',
+      );
+    }
+    final report = {...diagnostics, 'script_config': config.toJson()};
+    final reportBytes = utf8.encode(jsonEncode(report));
+    if (reportBytes.length > _maxDiagnostics) {
+      throw const ComposeException(
+        'invalid_argument',
+        'Compose diagnostics exceed size limit.',
+      );
+    }
+    final summary = <String, dynamic>{
+      'compose_id': id,
+      'name': trimmedName,
+      'revision': revision,
+      'width': config.width,
+      'height': config.height,
+      'fps': config.fps,
+      'duration_frames': config.durationFrames,
+      'duration_seconds': config.durationSeconds,
+      'has_audio': ((diagnostics['audio_event_count'] as int?) ?? 0) > 0,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (!await _store.append(id, revision, summary, source, report)) {
+      if (composeId != null && await _store.latest(id) == null) {
+        throw _missing;
+      }
       throw _conflict;
     }
-    try {
-      if (composeId != null) {
-        await checkBase(composeId, expectedRevision!);
-      }
-      await RevericPaths.requireNoLinks(_support, target.path);
-      await _root.create(recursive: true);
-      final pending = await _root.createTemp('.pending-');
-      try {
-        final reportBytes = utf8.encode(
-          jsonEncode({...diagnostics, 'script_config': config.toJson()}),
-        );
-        if (reportBytes.length > _maxDiagnostics) {
-          throw const ComposeException(
-            'invalid_argument',
-            'Compose diagnostics exceed size limit.',
-          );
-        }
-        await File(
-          p.join(pending.path, 'source.js'),
-        ).writeAsString(source, flush: true);
-        await File(
-          p.join(pending.path, 'diagnostics.json'),
-        ).writeAsBytes(reportBytes, flush: true);
-        final summary = <String, dynamic>{
-          'compose_id': id,
-          'name': trimmedName,
-          'revision': revision,
-          'width': config.width,
-          'height': config.height,
-          'fps': config.fps,
-          'duration_frames': config.durationFrames,
-          'duration_seconds': config.durationSeconds,
-          'has_audio': ((diagnostics['audio_event_count'] as int?) ?? 0) > 0,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        };
-        await File(
-          p.join(pending.path, 'summary.json'),
-        ).writeAsString(jsonEncode(summary), flush: true);
-        try {
-          await pending.rename(target.path);
-        } on FileSystemException {
-          if (await target.exists()) {
-            throw _conflict;
-          }
-          rethrow;
-        }
-        _publications.add((_work, id));
-        return {
-          ...summary,
-          'config': config.toJson(),
-          'diagnostics': diagnostics,
-        };
-      } finally {
-        if (await pending.exists()) {
-          await pending.delete(recursive: true);
-        }
-      }
-    } finally {
-      _publishing.remove(target.path);
-    }
+    _publications.add((_store.workId, id));
+    return {...summary, 'config': config.toJson(), 'diagnostics': diagnostics};
   }
 }

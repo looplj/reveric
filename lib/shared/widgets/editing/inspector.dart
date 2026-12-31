@@ -190,7 +190,7 @@ class EditingInspector extends StatelessWidget {
         ),
         EditingScriptControls(
           key: ValueKey(range.id),
-          workId: controller.session.projects.work.workId,
+          library: controller.session.projects.composeLibrary,
           binding: range.compose,
           onCommit: controller.readOnly
               ? null
@@ -369,7 +369,7 @@ class EditingInspector extends StatelessWidget {
       for (final (i, ref) in c.effects.indexed)
         EditingScriptControls(
           key: ValueKey((c.id, i)),
-          workId: controller.session.projects.work.workId,
+          library: controller.session.projects.composeLibrary,
           binding: ref,
           onCommit: locked
               ? null
@@ -436,7 +436,7 @@ class EditingInspector extends StatelessWidget {
         if (join.compose case final ref?)
           EditingScriptControls(
             key: ValueKey(join.id),
-            workId: controller.session.projects.work.workId,
+            library: controller.session.projects.composeLibrary,
             binding: ref,
             onCommit: locked
                 ? null
@@ -695,7 +695,7 @@ class EditingInspector extends StatelessWidget {
       if (video.compose case final ref?)
         EditingScriptControls(
           key: ValueKey(c.id),
-          workId: controller.session.projects.work.workId,
+          library: controller.session.projects.composeLibrary,
           binding: ref,
           onCommit: locked
               ? null

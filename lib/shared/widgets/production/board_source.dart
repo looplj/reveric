@@ -381,9 +381,9 @@ class _LocalEditingMeta extends HookConsumerWidget {
       if (ids.isEmpty) {
         return null;
       }
-      return ComposeLibrary(
+      return ComposeLibrary.publicationsFor(
         target.work.workId,
-      ).publications.where(ids.contains).map((_) => Object());
+      ).where(ids.contains).map((_) => Object());
     }, [row, target.work]);
     final published = useStream(scripts).data;
     final missing =

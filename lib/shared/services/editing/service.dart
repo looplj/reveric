@@ -61,6 +61,7 @@ typedef EditingSummary = ({
 /// 一次装配绑定一个作品。轨道与片段操作在内存完成，保存整次编辑的快照。
 abstract interface class EditingProjects {
   WorkRef get work;
+  ComposeLibrary get composeLibrary;
   Future<List<EditingSummary>> list({required int offset, required int limit});
   Future<VideoEditingRow> read(String editingId);
   Future<int> save(
@@ -359,7 +360,11 @@ class EditingService implements EditingProjects {
     return (await sha256.bind(bytes()).first).toString();
   }
 
-  late final ComposeLibrary composeLibrary = ComposeLibrary(work.workId);
+  @override
+  late final ComposeLibrary composeLibrary = ComposeLibrary(
+    work.workId,
+    database,
+  );
 
   final timelineSnapshots = <String, EditingSource>{};
 

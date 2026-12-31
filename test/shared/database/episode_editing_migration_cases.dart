@@ -15,7 +15,62 @@ import 'package:reveric/shared/database/type_converters.dart';
 
 import '../production/editing/commands_cases.dart' show fixture;
 
+Future<void> _checkScripts(NovelContentDatabase db) async {
+  for (final table in ['video_compositions', 'director_models']) {
+    final columns = await db.customSelect('PRAGMA table_info($table)').get();
+    expect(
+      {for (final c in columns) c.read<String>('name'): c.read<int>('pk')},
+      {
+        'work_id': 1,
+        'id': 2,
+        'revision': 3,
+        'summary': 0,
+        'source': 0,
+        'diagnostics': 0,
+      },
+    );
+    expect(
+      columns
+          .singleWhere((c) => c.read<String>('name') == 'revision')
+          .read<String>('type'),
+      'INTEGER',
+    );
+  }
+}
+
 void main() {
+  test('v4 keeps the current editing document and adds script tables', () async {
+    final document = fixture();
+    final db = NovelContentDatabase.forTest(
+      NativeDatabase.memory(
+        setup: (sqlite) {
+          final schema =
+              File(
+                'test/shared/database/fixtures/content_v0_11_2_editing.sql',
+              ).readAsLinesSync().singleWhere(
+                (line) => line.startsWith('CREATE TABLE "video_editings"'),
+              );
+          sqlite.execute(schema);
+          sqlite.execute(
+            'INSERT INTO video_editings (id,title,document,revision,created_at,updated_at) VALUES (?,?,?,7,10,20)',
+            ['edit', 'Title', const EditingDocumentConverter().toSql(document)],
+          );
+          sqlite.execute('PRAGMA user_version = 4');
+        },
+      ),
+    );
+    addTearDown(db.close);
+    expect(
+      (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+        'user_version',
+      ),
+      5,
+    );
+    await _checkScripts(db);
+    final row = await db.select(db.videoEditings).getSingle();
+    expect(row.revision, 7);
+    expect(row.document.toJson(), document.toJson());
+  });
   for (final version in [1, 2, 3]) {
     test(
       'content schema v$version migrates existing episode edits to nodes',
@@ -75,7 +130,11 @@ void main() {
         final versionRow = await db
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(versionRow.read<int>('user_version'), 4);
+        expect(
+          versionRow.read<int>('user_version'),
+          NovelContentDatabase.currentSchemaVersion,
+        );
+        await _checkScripts(db);
         final edge = (await db.canvasDao.getEdgeById('edge'))!;
         expect(edge.canvasId, 'board');
         expect(edge.sourceNodeId, 'from');

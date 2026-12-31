@@ -8,6 +8,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/native.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show NovelContentDatabase;
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../../../helpers/fjs_library.dart';
@@ -17,6 +21,9 @@ import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
+import 'package:reveric/shared/services/novel_content.dart';
+import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/tool_permission_gate.dart';
 import 'package:reveric/shared/services/tool_permissions.dart';
@@ -84,8 +91,19 @@ void main() {
       onRecord: (_) {},
     );
     addTearDown(operations.dispose);
+    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    final app = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(db.close);
+    addTearDown(app.close);
+    final content = NovelContentService(db);
     tools = AiToolManager(
-      null,
+      content,
+      workingOverlayService: WorkingOverlayService(
+        db,
+        content,
+        novelWriteService: buildNovelWriteService(app),
+        readNovel: app.novelDao.get,
+      ),
       workId: 'work',
       sessionId: 'session',
       operationHost: ToolOperationHost(operations),

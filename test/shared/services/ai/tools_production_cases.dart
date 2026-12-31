@@ -2266,20 +2266,37 @@ void main() {
     );
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await RevericPaths.initialize();
-    return Directory(p.join(previewDirectory.path, 'director_props')).create();
+    return Directory(
+      p.join(
+        previewDirectory.path,
+        'file_workspaces/shared/files/director/props',
+      ),
+    ).create(recursive: true);
+  }
+
+  Future<void> registerProp(String digest, String name, List<num> size) async {
+    final database = AppDatabase();
+    try {
+      await database.customStatement(
+        'INSERT INTO director_props (digest,name,path,width,height,depth) VALUES (?,?,?,?,?,?)',
+        [
+          digest,
+          name,
+          'file_workspaces/shared/files/director/props/$digest.glb',
+          ...size,
+        ],
+      );
+    } finally {
+      await database.close();
+    }
   }
 
   test(
     'Run queries imported models by name and returns reusable dimensions without paths',
     () async {
-      final dir = await localLibrary();
+      await localLibrary();
       final digest = 'b' * 64;
-      await File(p.join(dir.path, '$digest.json')).writeAsString(
-        jsonEncode({
-          'name': '定制道具',
-          'size': [1, 2, .5],
-        }),
-      );
+      await registerProp(digest, '定制道具', [1, 2, .5]);
       final result = await director('presets', {
         'catalog': 'assets',
         'query': '定制道具',
@@ -2309,7 +2326,6 @@ void main() {
       ).readAsBytes();
       final digest = sha256.convert(bytes).toString();
       final file = File(p.join(dir.path, '$digest.glb'));
-      final metadata = File(p.join(dir.path, '$digest.json'));
       final model = <String, dynamic>{
         'kind': 'prop',
         'name': 'Local cube',
@@ -2340,12 +2356,7 @@ void main() {
       }
 
       rejected(await director('create', {'document': doc}));
-      await metadata.writeAsString(
-        jsonEncode({
-          'name': 'Cube',
-          'size': [1, 1, 1],
-        }),
-      );
+      await registerProp(digest, 'Cube', [1, 1, 1]);
       rejected(await director('create', {'document': doc}));
       expect((await director('list', {}))['entries'], isEmpty);
       await file.writeAsBytes(bytes);

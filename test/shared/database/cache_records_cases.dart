@@ -17,6 +17,16 @@ void main() {
     final database = AppDatabase.forTest(
       NativeDatabase.memory(
         setup: (db) {
+          final providers = File('test/shared/database/fixtures/app_v0_7_1.sql')
+              .readAsLinesSync()
+              .singleWhere(
+                (line) => line.startsWith('CREATE TABLE "ai_providers"'),
+              );
+          db.execute(providers);
+          db.execute('ALTER TABLE ai_providers ADD COLUMN config TEXT');
+          db.execute(
+            "ALTER TABLE ai_providers ADD COLUMN asr_models TEXT NOT NULL DEFAULT '[]'",
+          );
           db.execute("""
           CREATE TABLE app_states (
             key TEXT NOT NULL PRIMARY KEY,

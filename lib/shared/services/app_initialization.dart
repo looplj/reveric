@@ -20,6 +20,7 @@ import '../utils/storage_paths.dart';
 import '../widgets/guide/tour.dart';
 import 'agent_skill_file_store.dart';
 import 'demo_novel.dart';
+import 'director/prop_library.dart';
 import 'initialization/agent_seeds.dart';
 import 'initialization/collection_seeds.dart';
 import 'initialization/demo_screenplay.dart';
@@ -118,8 +119,15 @@ List<AppInitializationTask> defaultAppInitializationTasks() {
       runEveryStartup: true,
     ),
     AppInitializationTask(id: 'demo_works_v1', run: _seedDemoWorks),
+    AppInitializationTask(id: 'director_props_v1', run: _migrateDirectorProps),
   ];
 }
+
+Future<void> _migrateDirectorProps(AppDatabase database) =>
+    PropImportOrchestrator().migrateLegacy(
+      Directory(RevericPaths.supportRoot),
+      PropStorage(database, Directory(RevericPaths.fileWorkspaceParent)),
+    );
 
 Future<void> _migrateImBridge(AppDatabase database) async {
   try {

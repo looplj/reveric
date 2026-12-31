@@ -62,9 +62,9 @@ class EditingPreview extends HookConsumerWidget {
       if (ids.isEmpty) {
         return null;
       }
-      return ComposeLibrary(
+      return ComposeLibrary.publicationsFor(
         session.projects.work.workId,
-      ).publications.where(ids.contains).map((_) => Object());
+      ).where(ids.contains).map((_) => Object());
     }, [document, session.projects]);
     final publication = useStream(publications).data;
     final resolution = useValueListenable(controller.previewResolution);

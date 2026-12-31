@@ -5,10 +5,11 @@
 //   lib/shared/services/director/prop_library.dart
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:drift/native.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show NovelContentDatabase;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart' as p;
 import 'package:reveric/shared/services/director/bob_runner.dart';
 import 'package:reveric/shared/services/director/model_build_orchestrator.dart';
 import 'package:reveric/shared/services/director/model_library.dart';
@@ -18,16 +19,16 @@ Matcher _throws(String code) =>
     throwsA(isA<BobException>().having((e) => e.code, 'code', code));
 
 void main() {
-  late Directory support;
+  late NovelContentDatabase db;
   late ModelLibrary library;
   late ModelBuildOrchestrator models;
   setUp(() async {
-    support = await Directory.systemTemp.createTemp('director_models_');
-    library = ModelLibrary('work', support: support);
-    models = ModelBuildOrchestrator('work', support: support);
+    db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    library = ModelLibrary('work', db);
+    models = ModelBuildOrchestrator('work', db);
   });
   tearDown(() async {
-    await support.delete(recursive: true);
+    await db.close();
   });
 
   final prop = LocalProp(
@@ -66,7 +67,7 @@ void main() {
       );
       expect(second['revision'], 2);
       expect(second['geometry_key'], first['geometry_key']);
-      final reopened = ModelBuildOrchestrator('work', support: support);
+      final reopened = ModelBuildOrchestrator('work', db);
       expect(
         (await reopened.read(id, revision: 1))['source'],
         'ring = torus(1,0.1)',
@@ -88,7 +89,7 @@ void main() {
         expect(item.containsKey('diagnostics'), isFalse);
         expect(item['revision'], item['model_id'] == id ? 2 : 1);
       }
-      final other = ModelBuildOrchestrator('Work', support: support);
+      final other = ModelBuildOrchestrator('Work', db);
       expect((await other.list())['entries'], isEmpty);
       await expectLater(other.read(id), _throws('not_found'));
       await expectLater(
@@ -127,28 +128,21 @@ void main() {
     expect((await models.read(id))['revision'], 2);
   });
 
-  test(
-    'failed imports leave no revision or pending copy and allow retry',
-    () async {
-      final id = (await save())['model_id'] as String;
-      await expectLater(
-        save(
-          id: id,
-          base: 1,
-          insert: () async => throw const FormatException('GLB'),
-        ),
-        throwsFormatException,
-      );
-      expect((await models.read(id))['revision'], 1);
-      await expectLater(models.read(id, revision: 2), _throws('not_found'));
-      final files = await support.list(recursive: true).toList();
-      expect(
-        files.where((e) => p.basename(e.path).startsWith('.pending-')),
-        isEmpty,
-      );
-      expect((await save(id: id, base: 1))['revision'], 2);
-    },
-  );
+  test('failed imports leave no revision and allow retry', () async {
+    final id = (await save())['model_id'] as String;
+    await expectLater(
+      save(
+        id: id,
+        base: 1,
+        insert: () async => throw const FormatException('GLB'),
+      ),
+      throwsFormatException,
+    );
+    expect((await models.read(id))['revision'], 1);
+    await expectLater(models.read(id, revision: 2), _throws('not_found'));
+    expect((await db.select(db.directorModels).getSingle()).revision, 1);
+    expect((await save(id: id, base: 1))['revision'], 2);
+  });
 
   test('preflight rejects malformed and incomplete edit addresses', () async {
     await expectLater(models.read('../model_bad'), _throws('invalid_argument'));
@@ -166,13 +160,13 @@ void main() {
       models.build(name: 'ok', source: 'a', modelId: 'missing'),
       _throws('invalid_argument'),
     );
-    expect(await support.list().toList(), isEmpty);
+    expect(await db.select(db.directorModels).get(), isEmpty);
   });
 
   test('injectable BobRunner honors already-cancelled builds', () async {
     final orchestrator = ModelBuildOrchestrator(
       'work',
-      support: support,
+      db,
       runner: const BobRunner(executable: 'missing-bob'),
     );
     await expectLater(
@@ -184,25 +178,4 @@ void main() {
       _throws('cancelled'),
     );
   });
-
-  if (!Platform.isWindows) {
-    test('does not follow a linked source or a linked shelf', () async {
-      final id = (await save())['model_id'] as String;
-      final source =
-          (await support
-                  .list(recursive: true)
-                  .where((e) => p.basename(e.path) == 'source.pipe')
-                  .single)
-              as File;
-      final private = await source.rename(p.join(support.path, 'private'));
-      await Link(source.path).create(private.path);
-      await expectLater(models.read(id), _throws('storage_error'));
-      expect((await models.list())['total'], 1);
-      final old = await Directory(
-        p.join(support.path, 'director_models'),
-      ).rename(p.join(support.path, 'elsewhere'));
-      await Link(p.join(support.path, 'director_models')).create(old.path);
-      await expectLater(models.list(), _throws('storage_error'));
-    });
-  }
 }

@@ -12,6 +12,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:drift/native.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show NovelContentDatabase;
 import 'package:flutter_test/flutter_test.dart';
 import '../../../helpers/fjs_library.dart';
 import 'package:reveric/shared/services/compose/audio_mixer.dart';
@@ -806,9 +809,9 @@ void main() {
 
   group('ComposeLibrary', () {
     test('persists revisions, enforces optimistic locking and paginates', () async {
-      final root = await Directory.systemTemp.createTemp('compose_lib_test_');
+      final root = NovelContentDatabase.forTest(NativeDatabase.memory());
       try {
-        final lib = ComposeLibrary('work_alpha', support: root);
+        final lib = ComposeLibrary('work_alpha', root);
         const cfg = ComposeConfig(
           width: 1080,
           height: 1920,
@@ -860,8 +863,41 @@ void main() {
         expect(latest['name'], 'Intro Edit v2');
         final rev1 = await lib.read(id, revision: 1);
         expect(rev1['name'], 'Intro Edit');
+        expect((await lib.latestSummaries([id]))[id]!['revision'], 2);
+        final other = ComposeLibrary('another_work', root);
+        await expectLater(
+          other.publish(
+            composeId: id,
+            expectedRevision: 0,
+            name: 'Invalid',
+            source: 'x',
+            config: cfg,
+            diagnostics: const {},
+          ),
+          throwsA(isA<ComposeException>()),
+        );
+        expect((await other.list())['total'], 0);
+        final outcomes = await Future.wait([
+          for (final name in ['first', 'second'])
+            lib
+                .publish(
+                  composeId: id,
+                  expectedRevision: 2,
+                  name: name,
+                  source: name,
+                  config: cfg,
+                  diagnostics: const {},
+                )
+                .then<Object>(
+                  (row) => row['revision'] as int,
+                  onError: (Object error) =>
+                      error is ComposeException ? error.code : throw error,
+                ),
+        ]);
+        expect(outcomes, unorderedEquals([3, 'conflict']));
+        expect((await root.select(root.videoCompositions).get()).length, 3);
       } finally {
-        await root.delete(recursive: true);
+        await root.close();
       }
     });
   });

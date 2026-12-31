@@ -6,10 +6,10 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
+import 'dart:async';
 import 'dart:io';
 import 'package:reveric/shared/services/compose/library.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
-import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/editing/script_controls.dart';
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -34,6 +34,21 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import '../../../shared/production/editing/commands_cases.dart' show fixture;
 
+// 固定版本的读取跨过父组件重建，避免测试结果依赖磁盘或内存库的速度。
+class _PinLibrary extends ComposeLibrary {
+  _PinLibrary(NovelContentDatabase db) : super('board', db);
+
+  final resume = Completer<void>();
+
+  @override
+  Future<Map<String, dynamic>> read(String composeId, {int? revision}) async {
+    if (revision != null) {
+      await resume.future;
+    }
+    return super.read(composeId, revision: revision);
+  }
+}
+
 class _InspectorProjects extends EditingService {
   _InspectorProjects(super.database, super.library);
   @override
@@ -49,15 +64,13 @@ void main() {
   testWidgets(
     'pin survives parent rebuild and commits through the current callback',
     (tester) async {
-      final dir = Directory.systemTemp.createTempSync('editing-pin-');
-      const channel = MethodChannel('plugins.flutter.io/path_provider');
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (_) async => dir.path);
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      final library = _PinLibrary(db);
       final generation = ValueNotifier(0);
       try {
         final id = await tester.runAsync(() async {
-          await RevericPaths.initialize();
-          final saved = await ComposeLibrary('board').publish(
+          final saved = await library.publish(
             composeId: null,
             expectedRevision: null,
             name: 'Title',
@@ -96,7 +109,7 @@ void main() {
                     body: ValueListenableBuilder<int>(
                       valueListenable: generation,
                       builder: (_, version, _) => EditingScriptControls(
-                        workId: 'board',
+                        library: library,
                         binding: binding,
                         onCommit: (ref) => commits.add((version, ref.revision)),
                       ),
@@ -122,13 +135,12 @@ void main() {
         await tester.tap(pin);
         generation.value++;
         await tester.pump();
+        library.resume.complete();
         await waitFor(() => commits.isNotEmpty);
         expect(commits, [(1, 1)]);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         generation.dispose();
-        messenger.setMockMethodCallHandler(channel, null);
-        dir.deleteSync(recursive: true);
       }
     },
     timeout: const Timeout(Duration(seconds: 20)),

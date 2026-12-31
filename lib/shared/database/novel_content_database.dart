@@ -1224,6 +1224,25 @@ class ScreenplayEpisodes extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// 脚本版本不可变。多个作品可以共用内容库，查询和主键都按作品隔离。
+abstract class ScriptRevisions extends Table {
+  TextColumn get workId => text()();
+  TextColumn get id => text()();
+  IntColumn get revision => integer()();
+  TextColumn get summary => text().map(const JsonMapConverter())();
+  TextColumn get source => text()();
+  TextColumn get diagnostics => text().map(const JsonMapConverter())();
+
+  @override
+  Set<Column<Object>> get primaryKey => {workId, id, revision};
+}
+
+@DataClassName('VideoCompositionRow')
+class VideoCompositions extends ScriptRevisions {}
+
+@DataClassName('DirectorModelRow')
+class DirectorModels extends ScriptRevisions {}
+
 @DataClassName('VideoEditingRow')
 class VideoEditings extends Table {
   TextColumn get id => text()();
@@ -1559,6 +1578,8 @@ class ProductionClips extends Table {
     ScreenplayScenes,
     VideoStagings,
     VideoEditings,
+    VideoCompositions,
+    DirectorModels,
     Revisions,
     ScreenplayBeats,
     ScreenplaySceneCharacters,
@@ -1645,7 +1666,7 @@ class NovelContentDatabase extends _$NovelContentDatabase {
     requireNew: requireNew,
   );
 
-  static const currentSchemaVersion = 4;
+  static const currentSchemaVersion = 5;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -1673,6 +1694,21 @@ class NovelContentDatabase extends _$NovelContentDatabase {
         } catch (error, stackTrace) {
           _log.error(
             '[DB] ALTER screenplay_episodes/canvas_edges/chapter_nodes schema=4',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          rethrow;
+        }
+      }
+      if (from < 5) {
+        try {
+          await transaction(() async {
+            await migrator.createTable(videoCompositions);
+            await migrator.createTable(directorModels);
+          });
+        } catch (error, stackTrace) {
+          _log.error(
+            '[DB] CREATE video_compositions,director_models schema=5',
             error: error,
             stackTrace: stackTrace,
           );

@@ -19575,6 +19575,839 @@ class VideoEditingsCompanion extends UpdateCompanion<VideoEditingRow> {
   }
 }
 
+class $VideoCompositionsTable extends VideoCompositions
+    with TableInfo<$VideoCompositionsTable, VideoCompositionRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $VideoCompositionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _workIdMeta = const VerificationMeta('workId');
+  @override
+  late final GeneratedColumn<String> workId = GeneratedColumn<String>(
+    'work_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  @override
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<Map<String, dynamic>, String>
+  summary =
+      GeneratedColumn<String>(
+        'summary',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<Map<String, dynamic>>(
+        $VideoCompositionsTable.$convertersummary,
+      );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<Map<String, dynamic>, String>
+  diagnostics =
+      GeneratedColumn<String>(
+        'diagnostics',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<Map<String, dynamic>>(
+        $VideoCompositionsTable.$converterdiagnostics,
+      );
+  @override
+  List<GeneratedColumn> get $columns => [
+    workId,
+    id,
+    revision,
+    summary,
+    source,
+    diagnostics,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'video_compositions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<VideoCompositionRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('work_id')) {
+      context.handle(
+        _workIdMeta,
+        workId.isAcceptableOrUnknown(data['work_id']!, _workIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_workIdMeta);
+    }
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {workId, id, revision};
+  @override
+  VideoCompositionRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return VideoCompositionRow(
+      workId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}work_id'],
+      )!,
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      summary: $VideoCompositionsTable.$convertersummary.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}summary'],
+        )!,
+      ),
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      diagnostics: $VideoCompositionsTable.$converterdiagnostics.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}diagnostics'],
+        )!,
+      ),
+    );
+  }
+
+  @override
+  $VideoCompositionsTable createAlias(String alias) {
+    return $VideoCompositionsTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<Map<String, dynamic>, String> $convertersummary =
+      const JsonMapConverter();
+  static TypeConverter<Map<String, dynamic>, String> $converterdiagnostics =
+      const JsonMapConverter();
+}
+
+class VideoCompositionRow extends DataClass
+    implements Insertable<VideoCompositionRow> {
+  final String workId;
+  final String id;
+  final int revision;
+  final Map<String, dynamic> summary;
+  final String source;
+  final Map<String, dynamic> diagnostics;
+  const VideoCompositionRow({
+    required this.workId,
+    required this.id,
+    required this.revision,
+    required this.summary,
+    required this.source,
+    required this.diagnostics,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['work_id'] = Variable<String>(workId);
+    map['id'] = Variable<String>(id);
+    map['revision'] = Variable<int>(revision);
+    {
+      map['summary'] = Variable<String>(
+        $VideoCompositionsTable.$convertersummary.toSql(summary),
+      );
+    }
+    map['source'] = Variable<String>(source);
+    {
+      map['diagnostics'] = Variable<String>(
+        $VideoCompositionsTable.$converterdiagnostics.toSql(diagnostics),
+      );
+    }
+    return map;
+  }
+
+  VideoCompositionsCompanion toCompanion(bool nullToAbsent) {
+    return VideoCompositionsCompanion(
+      workId: Value(workId),
+      id: Value(id),
+      revision: Value(revision),
+      summary: Value(summary),
+      source: Value(source),
+      diagnostics: Value(diagnostics),
+    );
+  }
+
+  factory VideoCompositionRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return VideoCompositionRow(
+      workId: serializer.fromJson<String>(json['workId']),
+      id: serializer.fromJson<String>(json['id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      summary: serializer.fromJson<Map<String, dynamic>>(json['summary']),
+      source: serializer.fromJson<String>(json['source']),
+      diagnostics: serializer.fromJson<Map<String, dynamic>>(
+        json['diagnostics'],
+      ),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'workId': serializer.toJson<String>(workId),
+      'id': serializer.toJson<String>(id),
+      'revision': serializer.toJson<int>(revision),
+      'summary': serializer.toJson<Map<String, dynamic>>(summary),
+      'source': serializer.toJson<String>(source),
+      'diagnostics': serializer.toJson<Map<String, dynamic>>(diagnostics),
+    };
+  }
+
+  VideoCompositionRow copyWith({
+    String? workId,
+    String? id,
+    int? revision,
+    Map<String, dynamic>? summary,
+    String? source,
+    Map<String, dynamic>? diagnostics,
+  }) => VideoCompositionRow(
+    workId: workId ?? this.workId,
+    id: id ?? this.id,
+    revision: revision ?? this.revision,
+    summary: summary ?? this.summary,
+    source: source ?? this.source,
+    diagnostics: diagnostics ?? this.diagnostics,
+  );
+  VideoCompositionRow copyWithCompanion(VideoCompositionsCompanion data) {
+    return VideoCompositionRow(
+      workId: data.workId.present ? data.workId.value : this.workId,
+      id: data.id.present ? data.id.value : this.id,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      summary: data.summary.present ? data.summary.value : this.summary,
+      source: data.source.present ? data.source.value : this.source,
+      diagnostics: data.diagnostics.present
+          ? data.diagnostics.value
+          : this.diagnostics,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VideoCompositionRow(')
+          ..write('workId: $workId, ')
+          ..write('id: $id, ')
+          ..write('revision: $revision, ')
+          ..write('summary: $summary, ')
+          ..write('source: $source, ')
+          ..write('diagnostics: $diagnostics')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(workId, id, revision, summary, source, diagnostics);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is VideoCompositionRow &&
+          other.workId == this.workId &&
+          other.id == this.id &&
+          other.revision == this.revision &&
+          other.summary == this.summary &&
+          other.source == this.source &&
+          other.diagnostics == this.diagnostics);
+}
+
+class VideoCompositionsCompanion extends UpdateCompanion<VideoCompositionRow> {
+  final Value<String> workId;
+  final Value<String> id;
+  final Value<int> revision;
+  final Value<Map<String, dynamic>> summary;
+  final Value<String> source;
+  final Value<Map<String, dynamic>> diagnostics;
+  final Value<int> rowid;
+  const VideoCompositionsCompanion({
+    this.workId = const Value.absent(),
+    this.id = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.source = const Value.absent(),
+    this.diagnostics = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  VideoCompositionsCompanion.insert({
+    required String workId,
+    required String id,
+    required int revision,
+    required Map<String, dynamic> summary,
+    required String source,
+    required Map<String, dynamic> diagnostics,
+    this.rowid = const Value.absent(),
+  }) : workId = Value(workId),
+       id = Value(id),
+       revision = Value(revision),
+       summary = Value(summary),
+       source = Value(source),
+       diagnostics = Value(diagnostics);
+  static Insertable<VideoCompositionRow> custom({
+    Expression<String>? workId,
+    Expression<String>? id,
+    Expression<int>? revision,
+    Expression<String>? summary,
+    Expression<String>? source,
+    Expression<String>? diagnostics,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (workId != null) 'work_id': workId,
+      if (id != null) 'id': id,
+      if (revision != null) 'revision': revision,
+      if (summary != null) 'summary': summary,
+      if (source != null) 'source': source,
+      if (diagnostics != null) 'diagnostics': diagnostics,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  VideoCompositionsCompanion copyWith({
+    Value<String>? workId,
+    Value<String>? id,
+    Value<int>? revision,
+    Value<Map<String, dynamic>>? summary,
+    Value<String>? source,
+    Value<Map<String, dynamic>>? diagnostics,
+    Value<int>? rowid,
+  }) {
+    return VideoCompositionsCompanion(
+      workId: workId ?? this.workId,
+      id: id ?? this.id,
+      revision: revision ?? this.revision,
+      summary: summary ?? this.summary,
+      source: source ?? this.source,
+      diagnostics: diagnostics ?? this.diagnostics,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (workId.present) {
+      map['work_id'] = Variable<String>(workId.value);
+    }
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (summary.present) {
+      map['summary'] = Variable<String>(
+        $VideoCompositionsTable.$convertersummary.toSql(summary.value),
+      );
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (diagnostics.present) {
+      map['diagnostics'] = Variable<String>(
+        $VideoCompositionsTable.$converterdiagnostics.toSql(diagnostics.value),
+      );
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VideoCompositionsCompanion(')
+          ..write('workId: $workId, ')
+          ..write('id: $id, ')
+          ..write('revision: $revision, ')
+          ..write('summary: $summary, ')
+          ..write('source: $source, ')
+          ..write('diagnostics: $diagnostics, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $DirectorModelsTable extends DirectorModels
+    with TableInfo<$DirectorModelsTable, DirectorModelRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DirectorModelsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _workIdMeta = const VerificationMeta('workId');
+  @override
+  late final GeneratedColumn<String> workId = GeneratedColumn<String>(
+    'work_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  @override
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<Map<String, dynamic>, String>
+  summary = GeneratedColumn<String>(
+    'summary',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  ).withConverter<Map<String, dynamic>>($DirectorModelsTable.$convertersummary);
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<Map<String, dynamic>, String>
+  diagnostics =
+      GeneratedColumn<String>(
+        'diagnostics',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<Map<String, dynamic>>(
+        $DirectorModelsTable.$converterdiagnostics,
+      );
+  @override
+  List<GeneratedColumn> get $columns => [
+    workId,
+    id,
+    revision,
+    summary,
+    source,
+    diagnostics,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'director_models';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DirectorModelRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('work_id')) {
+      context.handle(
+        _workIdMeta,
+        workId.isAcceptableOrUnknown(data['work_id']!, _workIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_workIdMeta);
+    }
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {workId, id, revision};
+  @override
+  DirectorModelRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DirectorModelRow(
+      workId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}work_id'],
+      )!,
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      summary: $DirectorModelsTable.$convertersummary.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}summary'],
+        )!,
+      ),
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      diagnostics: $DirectorModelsTable.$converterdiagnostics.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}diagnostics'],
+        )!,
+      ),
+    );
+  }
+
+  @override
+  $DirectorModelsTable createAlias(String alias) {
+    return $DirectorModelsTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<Map<String, dynamic>, String> $convertersummary =
+      const JsonMapConverter();
+  static TypeConverter<Map<String, dynamic>, String> $converterdiagnostics =
+      const JsonMapConverter();
+}
+
+class DirectorModelRow extends DataClass
+    implements Insertable<DirectorModelRow> {
+  final String workId;
+  final String id;
+  final int revision;
+  final Map<String, dynamic> summary;
+  final String source;
+  final Map<String, dynamic> diagnostics;
+  const DirectorModelRow({
+    required this.workId,
+    required this.id,
+    required this.revision,
+    required this.summary,
+    required this.source,
+    required this.diagnostics,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['work_id'] = Variable<String>(workId);
+    map['id'] = Variable<String>(id);
+    map['revision'] = Variable<int>(revision);
+    {
+      map['summary'] = Variable<String>(
+        $DirectorModelsTable.$convertersummary.toSql(summary),
+      );
+    }
+    map['source'] = Variable<String>(source);
+    {
+      map['diagnostics'] = Variable<String>(
+        $DirectorModelsTable.$converterdiagnostics.toSql(diagnostics),
+      );
+    }
+    return map;
+  }
+
+  DirectorModelsCompanion toCompanion(bool nullToAbsent) {
+    return DirectorModelsCompanion(
+      workId: Value(workId),
+      id: Value(id),
+      revision: Value(revision),
+      summary: Value(summary),
+      source: Value(source),
+      diagnostics: Value(diagnostics),
+    );
+  }
+
+  factory DirectorModelRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DirectorModelRow(
+      workId: serializer.fromJson<String>(json['workId']),
+      id: serializer.fromJson<String>(json['id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      summary: serializer.fromJson<Map<String, dynamic>>(json['summary']),
+      source: serializer.fromJson<String>(json['source']),
+      diagnostics: serializer.fromJson<Map<String, dynamic>>(
+        json['diagnostics'],
+      ),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'workId': serializer.toJson<String>(workId),
+      'id': serializer.toJson<String>(id),
+      'revision': serializer.toJson<int>(revision),
+      'summary': serializer.toJson<Map<String, dynamic>>(summary),
+      'source': serializer.toJson<String>(source),
+      'diagnostics': serializer.toJson<Map<String, dynamic>>(diagnostics),
+    };
+  }
+
+  DirectorModelRow copyWith({
+    String? workId,
+    String? id,
+    int? revision,
+    Map<String, dynamic>? summary,
+    String? source,
+    Map<String, dynamic>? diagnostics,
+  }) => DirectorModelRow(
+    workId: workId ?? this.workId,
+    id: id ?? this.id,
+    revision: revision ?? this.revision,
+    summary: summary ?? this.summary,
+    source: source ?? this.source,
+    diagnostics: diagnostics ?? this.diagnostics,
+  );
+  DirectorModelRow copyWithCompanion(DirectorModelsCompanion data) {
+    return DirectorModelRow(
+      workId: data.workId.present ? data.workId.value : this.workId,
+      id: data.id.present ? data.id.value : this.id,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      summary: data.summary.present ? data.summary.value : this.summary,
+      source: data.source.present ? data.source.value : this.source,
+      diagnostics: data.diagnostics.present
+          ? data.diagnostics.value
+          : this.diagnostics,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DirectorModelRow(')
+          ..write('workId: $workId, ')
+          ..write('id: $id, ')
+          ..write('revision: $revision, ')
+          ..write('summary: $summary, ')
+          ..write('source: $source, ')
+          ..write('diagnostics: $diagnostics')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(workId, id, revision, summary, source, diagnostics);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DirectorModelRow &&
+          other.workId == this.workId &&
+          other.id == this.id &&
+          other.revision == this.revision &&
+          other.summary == this.summary &&
+          other.source == this.source &&
+          other.diagnostics == this.diagnostics);
+}
+
+class DirectorModelsCompanion extends UpdateCompanion<DirectorModelRow> {
+  final Value<String> workId;
+  final Value<String> id;
+  final Value<int> revision;
+  final Value<Map<String, dynamic>> summary;
+  final Value<String> source;
+  final Value<Map<String, dynamic>> diagnostics;
+  final Value<int> rowid;
+  const DirectorModelsCompanion({
+    this.workId = const Value.absent(),
+    this.id = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.source = const Value.absent(),
+    this.diagnostics = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DirectorModelsCompanion.insert({
+    required String workId,
+    required String id,
+    required int revision,
+    required Map<String, dynamic> summary,
+    required String source,
+    required Map<String, dynamic> diagnostics,
+    this.rowid = const Value.absent(),
+  }) : workId = Value(workId),
+       id = Value(id),
+       revision = Value(revision),
+       summary = Value(summary),
+       source = Value(source),
+       diagnostics = Value(diagnostics);
+  static Insertable<DirectorModelRow> custom({
+    Expression<String>? workId,
+    Expression<String>? id,
+    Expression<int>? revision,
+    Expression<String>? summary,
+    Expression<String>? source,
+    Expression<String>? diagnostics,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (workId != null) 'work_id': workId,
+      if (id != null) 'id': id,
+      if (revision != null) 'revision': revision,
+      if (summary != null) 'summary': summary,
+      if (source != null) 'source': source,
+      if (diagnostics != null) 'diagnostics': diagnostics,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DirectorModelsCompanion copyWith({
+    Value<String>? workId,
+    Value<String>? id,
+    Value<int>? revision,
+    Value<Map<String, dynamic>>? summary,
+    Value<String>? source,
+    Value<Map<String, dynamic>>? diagnostics,
+    Value<int>? rowid,
+  }) {
+    return DirectorModelsCompanion(
+      workId: workId ?? this.workId,
+      id: id ?? this.id,
+      revision: revision ?? this.revision,
+      summary: summary ?? this.summary,
+      source: source ?? this.source,
+      diagnostics: diagnostics ?? this.diagnostics,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (workId.present) {
+      map['work_id'] = Variable<String>(workId.value);
+    }
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (summary.present) {
+      map['summary'] = Variable<String>(
+        $DirectorModelsTable.$convertersummary.toSql(summary.value),
+      );
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (diagnostics.present) {
+      map['diagnostics'] = Variable<String>(
+        $DirectorModelsTable.$converterdiagnostics.toSql(diagnostics.value),
+      );
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DirectorModelsCompanion(')
+          ..write('workId: $workId, ')
+          ..write('id: $id, ')
+          ..write('revision: $revision, ')
+          ..write('summary: $summary, ')
+          ..write('source: $source, ')
+          ..write('diagnostics: $diagnostics, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $RevisionsTable extends Revisions
     with TableInfo<$RevisionsTable, RevisionRow> {
   @override
@@ -23474,6 +24307,9 @@ abstract class _$NovelContentDatabase extends GeneratedDatabase {
   );
   late final $VideoStagingsTable videoStagings = $VideoStagingsTable(this);
   late final $VideoEditingsTable videoEditings = $VideoEditingsTable(this);
+  late final $VideoCompositionsTable videoCompositions =
+      $VideoCompositionsTable(this);
+  late final $DirectorModelsTable directorModels = $DirectorModelsTable(this);
   late final $RevisionsTable revisions = $RevisionsTable(this);
   late final $ScreenplayBeatsTable screenplayBeats = $ScreenplayBeatsTable(
     this,
@@ -23556,6 +24392,8 @@ abstract class _$NovelContentDatabase extends GeneratedDatabase {
     screenplayScenes,
     videoStagings,
     videoEditings,
+    videoCompositions,
+    directorModels,
     revisions,
     screenplayBeats,
     screenplaySceneCharacters,
@@ -33580,6 +34418,513 @@ typedef $$VideoEditingsTableProcessedTableManager =
       VideoEditingRow,
       PrefetchHooks Function()
     >;
+typedef $$VideoCompositionsTableCreateCompanionBuilder =
+    VideoCompositionsCompanion Function({
+      required String workId,
+      required String id,
+      required int revision,
+      required Map<String, dynamic> summary,
+      required String source,
+      required Map<String, dynamic> diagnostics,
+      Value<int> rowid,
+    });
+typedef $$VideoCompositionsTableUpdateCompanionBuilder =
+    VideoCompositionsCompanion Function({
+      Value<String> workId,
+      Value<String> id,
+      Value<int> revision,
+      Value<Map<String, dynamic>> summary,
+      Value<String> source,
+      Value<Map<String, dynamic>> diagnostics,
+      Value<int> rowid,
+    });
+
+class $$VideoCompositionsTableFilterComposer
+    extends Composer<_$NovelContentDatabase, $VideoCompositionsTable> {
+  $$VideoCompositionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get workId => $composableBuilder(
+    column: $table.workId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<
+    Map<String, dynamic>,
+    Map<String, dynamic>,
+    String
+  >
+  get summary => $composableBuilder(
+    column: $table.summary,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<
+    Map<String, dynamic>,
+    Map<String, dynamic>,
+    String
+  >
+  get diagnostics => $composableBuilder(
+    column: $table.diagnostics,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+}
+
+class $$VideoCompositionsTableOrderingComposer
+    extends Composer<_$NovelContentDatabase, $VideoCompositionsTable> {
+  $$VideoCompositionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get workId => $composableBuilder(
+    column: $table.workId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get summary => $composableBuilder(
+    column: $table.summary,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get diagnostics => $composableBuilder(
+    column: $table.diagnostics,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$VideoCompositionsTableAnnotationComposer
+    extends Composer<_$NovelContentDatabase, $VideoCompositionsTable> {
+  $$VideoCompositionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get workId =>
+      $composableBuilder(column: $table.workId, builder: (column) => column);
+
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<Map<String, dynamic>, String> get summary =>
+      $composableBuilder(column: $table.summary, builder: (column) => column);
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<Map<String, dynamic>, String>
+  get diagnostics => $composableBuilder(
+    column: $table.diagnostics,
+    builder: (column) => column,
+  );
+}
+
+class $$VideoCompositionsTableTableManager
+    extends
+        RootTableManager<
+          _$NovelContentDatabase,
+          $VideoCompositionsTable,
+          VideoCompositionRow,
+          $$VideoCompositionsTableFilterComposer,
+          $$VideoCompositionsTableOrderingComposer,
+          $$VideoCompositionsTableAnnotationComposer,
+          $$VideoCompositionsTableCreateCompanionBuilder,
+          $$VideoCompositionsTableUpdateCompanionBuilder,
+          (
+            VideoCompositionRow,
+            BaseReferences<
+              _$NovelContentDatabase,
+              $VideoCompositionsTable,
+              VideoCompositionRow
+            >,
+          ),
+          VideoCompositionRow,
+          PrefetchHooks Function()
+        > {
+  $$VideoCompositionsTableTableManager(
+    _$NovelContentDatabase db,
+    $VideoCompositionsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$VideoCompositionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$VideoCompositionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$VideoCompositionsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> workId = const Value.absent(),
+                Value<String> id = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<Map<String, dynamic>> summary = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<Map<String, dynamic>> diagnostics = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => VideoCompositionsCompanion(
+                workId: workId,
+                id: id,
+                revision: revision,
+                summary: summary,
+                source: source,
+                diagnostics: diagnostics,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String workId,
+                required String id,
+                required int revision,
+                required Map<String, dynamic> summary,
+                required String source,
+                required Map<String, dynamic> diagnostics,
+                Value<int> rowid = const Value.absent(),
+              }) => VideoCompositionsCompanion.insert(
+                workId: workId,
+                id: id,
+                revision: revision,
+                summary: summary,
+                source: source,
+                diagnostics: diagnostics,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$VideoCompositionsTable, VideoCompositionRow>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NovelContentDatabase,
+                    $VideoCompositionsTable,
+                    VideoCompositionRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$VideoCompositionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NovelContentDatabase,
+      $VideoCompositionsTable,
+      VideoCompositionRow,
+      $$VideoCompositionsTableFilterComposer,
+      $$VideoCompositionsTableOrderingComposer,
+      $$VideoCompositionsTableAnnotationComposer,
+      $$VideoCompositionsTableCreateCompanionBuilder,
+      $$VideoCompositionsTableUpdateCompanionBuilder,
+      (
+        VideoCompositionRow,
+        BaseReferences<
+          _$NovelContentDatabase,
+          $VideoCompositionsTable,
+          VideoCompositionRow
+        >,
+      ),
+      VideoCompositionRow,
+      PrefetchHooks Function()
+    >;
+typedef $$DirectorModelsTableCreateCompanionBuilder =
+    DirectorModelsCompanion Function({
+      required String workId,
+      required String id,
+      required int revision,
+      required Map<String, dynamic> summary,
+      required String source,
+      required Map<String, dynamic> diagnostics,
+      Value<int> rowid,
+    });
+typedef $$DirectorModelsTableUpdateCompanionBuilder =
+    DirectorModelsCompanion Function({
+      Value<String> workId,
+      Value<String> id,
+      Value<int> revision,
+      Value<Map<String, dynamic>> summary,
+      Value<String> source,
+      Value<Map<String, dynamic>> diagnostics,
+      Value<int> rowid,
+    });
+
+class $$DirectorModelsTableFilterComposer
+    extends Composer<_$NovelContentDatabase, $DirectorModelsTable> {
+  $$DirectorModelsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get workId => $composableBuilder(
+    column: $table.workId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<
+    Map<String, dynamic>,
+    Map<String, dynamic>,
+    String
+  >
+  get summary => $composableBuilder(
+    column: $table.summary,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<
+    Map<String, dynamic>,
+    Map<String, dynamic>,
+    String
+  >
+  get diagnostics => $composableBuilder(
+    column: $table.diagnostics,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+}
+
+class $$DirectorModelsTableOrderingComposer
+    extends Composer<_$NovelContentDatabase, $DirectorModelsTable> {
+  $$DirectorModelsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get workId => $composableBuilder(
+    column: $table.workId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get summary => $composableBuilder(
+    column: $table.summary,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get diagnostics => $composableBuilder(
+    column: $table.diagnostics,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DirectorModelsTableAnnotationComposer
+    extends Composer<_$NovelContentDatabase, $DirectorModelsTable> {
+  $$DirectorModelsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get workId =>
+      $composableBuilder(column: $table.workId, builder: (column) => column);
+
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<Map<String, dynamic>, String> get summary =>
+      $composableBuilder(column: $table.summary, builder: (column) => column);
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<Map<String, dynamic>, String>
+  get diagnostics => $composableBuilder(
+    column: $table.diagnostics,
+    builder: (column) => column,
+  );
+}
+
+class $$DirectorModelsTableTableManager
+    extends
+        RootTableManager<
+          _$NovelContentDatabase,
+          $DirectorModelsTable,
+          DirectorModelRow,
+          $$DirectorModelsTableFilterComposer,
+          $$DirectorModelsTableOrderingComposer,
+          $$DirectorModelsTableAnnotationComposer,
+          $$DirectorModelsTableCreateCompanionBuilder,
+          $$DirectorModelsTableUpdateCompanionBuilder,
+          (
+            DirectorModelRow,
+            BaseReferences<
+              _$NovelContentDatabase,
+              $DirectorModelsTable,
+              DirectorModelRow
+            >,
+          ),
+          DirectorModelRow,
+          PrefetchHooks Function()
+        > {
+  $$DirectorModelsTableTableManager(
+    _$NovelContentDatabase db,
+    $DirectorModelsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DirectorModelsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DirectorModelsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DirectorModelsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> workId = const Value.absent(),
+                Value<String> id = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<Map<String, dynamic>> summary = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<Map<String, dynamic>> diagnostics = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DirectorModelsCompanion(
+                workId: workId,
+                id: id,
+                revision: revision,
+                summary: summary,
+                source: source,
+                diagnostics: diagnostics,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String workId,
+                required String id,
+                required int revision,
+                required Map<String, dynamic> summary,
+                required String source,
+                required Map<String, dynamic> diagnostics,
+                Value<int> rowid = const Value.absent(),
+              }) => DirectorModelsCompanion.insert(
+                workId: workId,
+                id: id,
+                revision: revision,
+                summary: summary,
+                source: source,
+                diagnostics: diagnostics,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DirectorModelsTable, DirectorModelRow>(table),
+                  BaseReferences<
+                    _$NovelContentDatabase,
+                    $DirectorModelsTable,
+                    DirectorModelRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DirectorModelsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NovelContentDatabase,
+      $DirectorModelsTable,
+      DirectorModelRow,
+      $$DirectorModelsTableFilterComposer,
+      $$DirectorModelsTableOrderingComposer,
+      $$DirectorModelsTableAnnotationComposer,
+      $$DirectorModelsTableCreateCompanionBuilder,
+      $$DirectorModelsTableUpdateCompanionBuilder,
+      (
+        DirectorModelRow,
+        BaseReferences<
+          _$NovelContentDatabase,
+          $DirectorModelsTable,
+          DirectorModelRow
+        >,
+      ),
+      DirectorModelRow,
+      PrefetchHooks Function()
+    >;
 typedef $$RevisionsTableCreateCompanionBuilder =
     RevisionsCompanion Function({
       required String id,
@@ -35567,6 +36912,10 @@ class $NovelContentDatabaseManager {
       $$VideoStagingsTableTableManager(_db, _db.videoStagings);
   $$VideoEditingsTableTableManager get videoEditings =>
       $$VideoEditingsTableTableManager(_db, _db.videoEditings);
+  $$VideoCompositionsTableTableManager get videoCompositions =>
+      $$VideoCompositionsTableTableManager(_db, _db.videoCompositions);
+  $$DirectorModelsTableTableManager get directorModels =>
+      $$DirectorModelsTableTableManager(_db, _db.directorModels);
   $$RevisionsTableTableManager get revisions =>
       $$RevisionsTableTableManager(_db, _db.revisions);
   $$ScreenplayBeatsTableTableManager get screenplayBeats =>

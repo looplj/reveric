@@ -62,6 +62,17 @@ SelectedMediaBackup collectSelectedMedia({
     }
     return SelectedMediaBackup({
       'assets': assets,
+      if (database
+          .select(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='director_props'",
+          )
+          .isNotEmpty)
+        'director_props': [
+          for (final row in database.select(
+            'SELECT digest, name, path, width, height, depth FROM director_props',
+          ))
+            Map<String, Object?>.from(row),
+        ],
       'generation_tasks': select(
         'SELECT * FROM generation_tasks WHERE $selectedWorks ORDER BY rowid',
       ),

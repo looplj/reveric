@@ -297,7 +297,7 @@ void main() {
     'archive includes assets used only by an editing script and remaps the clip on import',
     () async {
       final png = await _pngAsset(library);
-      final scripts = EditingScripts(ComposeLibrary('source'));
+      final scripts = EditingScripts(ComposeLibrary('source', sourceDb));
       final config = ComposeConfig(
         width: 320,
         height: 180,
@@ -349,7 +349,7 @@ void main() {
         expect(newRef.composeId, isNot(ref.composeId));
         expect(newRef.revision, 1);
         final snapshot = await EditingScripts(
-          ComposeLibrary(imported.novelId),
+          ComposeLibrary(imported.novelId, db),
         ).read(newRef);
         final id = snapshot.assets.single;
         expect(id, isNot(png.id));

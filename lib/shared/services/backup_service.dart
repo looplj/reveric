@@ -1087,6 +1087,31 @@ void _upsertSelectedNovelRows({
         columns.map((column) => valuesByColumn[column]).toList(),
       );
     }
+    for (final prop
+        in mediaRows['director_props'] ?? const <Map<String, Object?>>[]) {
+      final digest = prop['digest'] as String;
+      if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(digest) ||
+          prop['path'] !=
+              RevericPaths.mediaPath(
+                null,
+                'file',
+                'director/props/$digest.glb',
+              )) {
+        throw const FormatException('Invalid shared prop path');
+      }
+      currentDb.execute(
+        'INSERT INTO director_props (digest, name, path, width, height, depth) '
+        'VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(digest) DO NOTHING',
+        [
+          digest,
+          prop['name'],
+          prop['path'],
+          prop['width'],
+          prop['height'],
+          prop['depth'],
+        ],
+      );
+    }
     for (final table in [
       'assets',
       'image_batches',
@@ -1124,7 +1149,7 @@ void _upsertSelectedNovelRows({
       currentDb.execute('ROLLBACK');
     }
     _log.error(
-      '[DB][novels][UPSERT] restore failed ids=${plans.map((plan) => plan.id).join(',')}',
+      '[DB][novels,director_props][UPSERT] restore failed ids=${plans.map((plan) => plan.id).join(',')}',
       error: error,
       stackTrace: stackTrace,
     );

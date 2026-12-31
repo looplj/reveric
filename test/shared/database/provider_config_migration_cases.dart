@@ -154,6 +154,22 @@ void main() {
               .read<int>('user_version'),
           AppDatabase.currentSchemaVersion,
         );
+        final props = await database
+            .customSelect('PRAGMA table_info(director_props)')
+            .get();
+        expect(
+          props
+              .singleWhere((c) => c.read<String>('name') == 'digest')
+              .read<int>('pk'),
+          1,
+        );
+        expect(
+          props
+              .singleWhere((c) => c.read<String>('name') == 'width')
+              .read<String>('type'),
+          'REAL',
+        );
+        expect(await database.select(database.directorProps).get(), isEmpty);
         final agentColumns = await database
             .customSelect('PRAGMA table_info(agents)')
             .get();

@@ -5,6 +5,8 @@
 // 遵循的 Rules:
 //   .agents/rules/db-migration.md
 import 'dart:io';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +28,53 @@ void main() {
   tearDown(() async {
     await db.close();
   });
+
+  test(
+    'director props migrate once to the configured shared workspace',
+    () async {
+      final support = await Directory.systemTemp.createTemp('props-startup-');
+      addTearDown(() => support.delete(recursive: true));
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => support.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final external = await support.createTemp('external-');
+      await RevericPaths.initialize(fileWorkspaceParent: external.path);
+      final old = await Directory(
+        p.join(support.path, 'director_props'),
+      ).create();
+      final bytes = await File(
+        'assets/director/models/props/cube.glb',
+      ).readAsBytes();
+      final digest = sha256.convert(bytes).toString();
+      final file = await File(
+        p.join(old.path, '$digest.glb'),
+      ).writeAsBytes(bytes);
+      await File(p.join(old.path, '$digest.json')).writeAsString(
+        jsonEncode({
+          'name': 'Cube',
+          'size': [1, 1, 1],
+        }),
+      );
+      final task = defaultAppInitializationTasks().singleWhere(
+        (task) => task.id == 'director_props_v1',
+      );
+      await ensureAppInitializationTasks(database: db, tasks: [task]);
+      expect(
+        await db.appStateDao.has('app_initialization.director_props_v1'),
+        isTrue,
+      );
+      final row = await db.select(db.directorProps).getSingle();
+      final copy = File(p.join(external.path, row.path));
+      expect(await copy.readAsBytes(), bytes);
+      expect(await file.readAsBytes(), bytes);
+      final modified = DateTime.utc(2020);
+      await copy.setLastModified(modified);
+      await ensureAppInitializationTasks(database: db, tasks: [task]);
+      expect((await copy.lastModified()).toUtc(), modified);
+    },
+  );
 
   test(
     'restores bundled voice files when startup uses a different workspace',

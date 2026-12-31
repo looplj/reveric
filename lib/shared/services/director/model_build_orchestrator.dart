@@ -8,6 +8,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../database/novel_content_database.dart';
 import '../../logger/app_logger.dart';
 import 'bob_runner.dart';
 import 'model_library.dart';
@@ -17,14 +18,14 @@ final _log = AppLogger.forModule('DirectorModel');
 
 class ModelBuildOrchestrator {
   ModelBuildOrchestrator(
-    String workId, {
-    Directory? support,
+    String workId,
+    NovelContentDatabase database, {
+    this.storage,
     this.runner = const BobRunner(),
-  }) : _library = ModelLibrary(workId, support: support),
-       _support = support;
+  }) : _library = ModelLibrary(workId, database);
 
   final ModelLibrary _library;
-  final Directory? _support;
+  final PropStorage? storage;
   final BobRunner runner;
 
   Future<T> _run<T>(String stage, Future<T> Function() operation) async {
@@ -112,7 +113,7 @@ class ModelBuildOrchestrator {
           return await PropImportOrchestrator().importGenerated(
             built.glb,
             title,
-            support: _support,
+            storage: storage,
           );
         } on FormatException catch (error) {
           throw BobException('invalid_glb', error.message);

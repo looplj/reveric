@@ -30,6 +30,8 @@ class _Paths extends PathProviderPlatform {
   final Directory root;
   @override
   Future<String?> getApplicationSupportPath() async => root.path;
+  @override
+  Future<String?> getTemporaryPath() async => root.path;
 }
 
 void main() {

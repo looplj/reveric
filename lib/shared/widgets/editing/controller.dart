@@ -12,7 +12,6 @@ import '../../localization/locale_keys.dart';
 import '../../models/editing/document.dart';
 import '../../services/editing/commands.dart';
 import '../../services/editing/compose_sources.dart';
-import '../../services/compose/library.dart';
 import '../../services/editing/session.dart';
 import 'support.dart';
 import '../../models/production/library_asset.dart';
@@ -146,9 +145,7 @@ class EditingController extends ChangeNotifier {
     EditingClip clip, {
     bool replacing = false,
   }) {
-    late final scripts = EditingScripts(
-      ComposeLibrary(session.projects.work.workId),
-    );
+    late final scripts = EditingScripts(session.projects.composeLibrary);
     return editingParameterSchemas(
       clip,
       (ref) => scripts.read(ref),

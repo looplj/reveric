@@ -806,6 +806,20 @@ class AssistantInbox extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// 全局 GLB 索引。路径相对文件工作区父目录，内容摘要也是道具的稳定身份。
+@DataClassName('DirectorPropRow')
+class DirectorProps extends Table {
+  TextColumn get digest => text()();
+  TextColumn get name => text()();
+  TextColumn get path => text()();
+  RealColumn get width => real()();
+  RealColumn get height => real()();
+  RealColumn get depth => real()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {digest};
+}
+
 class AppStates extends Table {
   @override
   String get tableName => 'app_states';
@@ -1213,6 +1227,7 @@ final _log = AppLogger.forModule('Database');
     AppSettings,
     CustomThemes,
     AppStates,
+    DirectorProps,
     CacheRecords,
     Novels,
     NovelCollections,
@@ -1449,7 +1464,7 @@ class AppDatabase extends _$AppDatabase {
           await migrations.migrateToV13(migrator);
         } catch (error, stackTrace) {
           _log.error(
-            '[DB] ALTER/UPDATE ai_providers ADD music_models schema=13',
+            '[DB] ALTER/UPDATE ai_providers, CREATE director_props schema=13',
             error: error,
             stackTrace: stackTrace,
           );

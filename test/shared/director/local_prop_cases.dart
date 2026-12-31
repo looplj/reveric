@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:drift/native.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:crypto/crypto.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
@@ -69,8 +71,12 @@ void main() {
   });
 
   late Directory support;
+  late PropStorage storage;
   setUp(() async {
     support = await Directory.systemTemp.createTemp('director_local_prop_');
+    final app = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(app.close);
+    storage = PropStorage(app, Directory('${support.path}/external'));
   });
   tearDown(() async {
     await support.delete(recursive: true);
@@ -80,14 +86,14 @@ void main() {
     () async {
       final importer = PropImportOrchestrator();
       expect(
-        await importer.run(pick: () async => null, support: support),
+        await importer.run(pick: () async => null, storage: storage),
         isNull,
       );
       await expectLater(
         importer.run(
           pick: () async =>
               throw const FileSystemException('permission denied'),
-          support: support,
+          storage: storage,
         ),
         throwsA(isA<FileSystemException>()),
       );
@@ -95,7 +101,7 @@ void main() {
         await expectLater(
           importer.run(
             pick: () async => XFile.fromData(Uint8List(0), path: name),
-            support: support,
+            storage: storage,
           ),
           throwsFormatException,
         );
@@ -107,7 +113,7 @@ void main() {
         importer.run(
           pick: () async => XFile.fromData(bytes, path: '不同.glb'),
           expectedGeometry: local.geometry,
-          support: support,
+          storage: storage,
         ),
         throwsA(isA<LocalPropMismatch>()),
       );
@@ -173,7 +179,7 @@ void main() {
         await expectLater(
           importer.run(
             pick: () async => XFile.fromData(value, path: '模型.glb'),
-            support: support,
+            storage: storage,
           ),
           throwsFormatException,
         );
@@ -184,14 +190,17 @@ void main() {
   test(
     'library lists metadata only and fails explicitly on missing or changed bytes',
     () async {
-      final dir = Directory('${support.path}/director_props');
-      expect(await DirectorPropLibrary.list(support: support), isEmpty);
-      final path = '${dir.path}/${'b' * 64}';
-      await File(
-        '$path.json',
-      ).writeAsString(jsonEncode({'name': local.name, 'size': local.size}));
+      expect(await DirectorPropLibrary.list(storage: storage), isEmpty);
+      final digest = 'b' * 64;
+      final relative = PropStorage.relativePath(digest);
+      await storage.database.customStatement(
+        'INSERT INTO director_props (digest,name,path,width,height,depth) VALUES (?,?,?,2,1,4)',
+        [digest, local.name, relative],
+      );
+      final file = File('${storage.parent.path}/$relative');
+      await file.parent.create(recursive: true);
       final imported = (await DirectorPropLibrary.list(
-        support: support,
+        storage: storage,
       )).single;
       expect(imported.name, local.name);
       expect(imported.geometry, local.geometry);
@@ -200,7 +209,7 @@ void main() {
         DirectorPropLibrary.verify(
           imported.geometry,
           imported.size,
-          support: support,
+          storage: storage,
         ),
         throwsA(
           isA<LocalPropUnavailable>().having(
@@ -211,16 +220,53 @@ void main() {
         ),
       );
       await expectLater(
-        DirectorPropLibrary.load(imported.geometry, support: support),
+        DirectorPropLibrary.load(imported.geometry, storage: storage),
         throwsA(isA<LocalPropUnavailable>()),
       );
-      await File('$path.glb').writeAsString('wrong content');
+      await file.writeAsString('wrong content');
       await expectLater(
-        DirectorPropLibrary.load(imported.geometry, support: support),
+        DirectorPropLibrary.load(imported.geometry, storage: storage),
         throwsA(isA<LocalPropUnavailable>()),
       );
     },
   );
+
+  test('failed legacy copy is retryable and cannot follow links', () async {
+    final bytes = await File(
+      'assets/director/models/props/cube.glb',
+    ).readAsBytes();
+    final digest = sha256.convert(bytes).toString();
+    final dir = await Directory('${support.path}/director_props').create();
+    await File('${dir.path}/$digest.json').writeAsString(
+      jsonEncode({
+        'name': 'Cube',
+        'size': [1, 1, 1],
+      }),
+    );
+    final source = File('${dir.path}/$digest.glb');
+    final importer = PropImportOrchestrator();
+    await source.writeAsString('corrupt');
+    await expectLater(
+      importer.migrateLegacy(support, storage),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await storage.list(), isEmpty);
+    await source.writeAsBytes(bytes);
+    if (!Platform.isWindows) {
+      await storage.parent.create(recursive: true);
+      final link = await Link(
+        '${storage.parent.path}/file_workspaces',
+      ).create(support.path);
+      await expectLater(
+        importer.migrateLegacy(support, storage),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await storage.list(), isEmpty);
+      await link.delete();
+    }
+    await importer.migrateLegacy(support, storage);
+    expect((await storage.list()).single.geometry, 'prop.local.$digest.v1');
+  });
 
   test('non-indexed meshes with normals cannot wrap past uint16', () {
     Uint8List model(int count) {
@@ -292,20 +338,37 @@ void main() {
       final digest = sha256.convert(bytes).toString();
       final geometry = 'prop.local.$digest.v1';
       final dir = await Directory('${support.path}/director_props').create();
-      final file = await File('${dir.path}/$digest.glb').writeAsBytes(bytes);
+      final legacy = await File('${dir.path}/$digest.glb').writeAsBytes(bytes);
       await File('${dir.path}/$digest.json').writeAsString(
         jsonEncode({
           'name': '模型',
           'size': [1, 1, 1],
         }),
       );
+      final importer = PropImportOrchestrator();
+      await importer.migrateLegacy(support, storage);
+      final oldMetadata = File('${dir.path}/$digest.json');
+      await oldMetadata.writeAsString('unreadable after migration');
+      await importer.migrateLegacy(support, storage);
+      final row = await storage.database
+          .select(storage.database.directorProps)
+          .getSingle();
+      expect(
+        row.path,
+        'file_workspaces/shared/files/director/props/$digest.glb',
+      );
+      expect(row.name, '模型');
+      expect(row.digest, digest);
+      final file = File('${storage.parent.path}/${row.path}');
+      expect(await file.readAsBytes(), bytes);
+      expect(await legacy.readAsBytes(), bytes);
       await DirectorPropLibrary.verify(geometry, [
         1,
         1.00001,
         1,
-      ], support: support);
+      ], storage: storage);
       await expectLater(
-        DirectorPropLibrary.verify(geometry, [1, 2, 1], support: support),
+        DirectorPropLibrary.verify(geometry, [1, 2, 1], storage: storage),
         throwsA(
           isA<LocalPropUnavailable>().having(
             (e) => e.sizeMismatch,
@@ -316,7 +379,7 @@ void main() {
       );
       await file.writeAsBytes([1, 2, 3]);
       await expectLater(
-        DirectorPropLibrary.verify(geometry, [1, 1, 1], support: support),
+        DirectorPropLibrary.verify(geometry, [1, 1, 1], storage: storage),
         throwsA(
           isA<LocalPropUnavailable>().having(
             (e) => e.geometry,

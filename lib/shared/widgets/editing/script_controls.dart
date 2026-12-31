@@ -28,11 +28,11 @@ final _log = AppLogger.forModule('EditingScriptControls');
 class EditingScriptControls extends HookWidget {
   const EditingScriptControls({
     super.key,
-    required this.workId,
+    required this.library,
     required this.binding,
     required this.onCommit,
   });
-  final String workId;
+  final ComposeLibrary library;
   final EditingComposeRef binding;
   final ValueChanged<EditingComposeRef>? onCommit;
 
@@ -40,7 +40,6 @@ class EditingScriptControls extends HookWidget {
   Widget build(BuildContext context) {
     final id = binding.composeId;
     final revision = binding.revision;
-    final library = useMemoized(() => ComposeLibrary(workId), [workId]);
     final changes = useMemoized(
       () => revision == null
           ? library.publications.where((key) => key == id).map((_) => Object())
@@ -121,7 +120,7 @@ class EditingScriptControls extends HookWidget {
                   return;
                 }
                 final latest = context.widget as EditingScriptControls;
-                if (latest.workId == workId &&
+                if (identical(latest.library, library) &&
                     (identical(latest.binding, binding) ||
                         const DeepCollectionEquality().equals(
                           latest.binding.toJson(),

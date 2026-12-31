@@ -22,7 +22,6 @@ import '../../editing/project_export.dart';
 import '../../tracking/effect.dart';
 import '../../../utils/random_id.dart';
 import '../../editing/compose_sources.dart';
-import '../../compose/library.dart';
 import '../../compose/draw_list.dart';
 
 import '../../editing/agent_commands.dart';
@@ -395,9 +394,7 @@ class EditingToolHost {
       if (action == 'apply') {
         final commands = EditingAgentCommands.parse(options['commands']);
         final before = session.document!;
-        late final scripts = EditingScripts(
-          ComposeLibrary(service.work.workId),
-        );
+        late final scripts = EditingScripts(service.composeLibrary);
         final engine = EditingAgentCommands((command) async {
           if ((command['path'] == null) ==
               (command['production_clip_id'] == null)) {
@@ -460,7 +457,7 @@ class EditingToolHost {
       }
       final target = (work: service.work, editingId: id);
       final frozen = await session.document!.pinned(
-        () => ComposeLibrary(service.work.workId),
+        () => service.composeLibrary,
       );
       final exporting = action == 'export';
       final mixAction = action == 'analyze_mix' || action == 'auto_mix';

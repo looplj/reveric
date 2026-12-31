@@ -39,13 +39,16 @@ void main() {
   setUpAll(initFjsForTest);
   late Directory dir;
   late ComposeLibrary library;
+  late NovelContentDatabase db;
   const channel = MethodChannel('plugins.flutter.io/path_provider');
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('editing_scripts_');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async => dir.path);
     await RevericPaths.initialize(fileWorkspaceParent: dir.path);
-    library = ComposeLibrary('board');
+    db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    addTearDown(db.close);
+    library = ComposeLibrary('board', db);
   });
   tearDown(() async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -202,7 +205,7 @@ void main() {
       );
       await expectLater(
         EditingScripts(
-          ComposeLibrary('other'),
+          ComposeLibrary('other', db),
         ).resolve(doc.scripts.first.$1, 'clip'),
         throwsA(isA<ComposeException>()),
       );
@@ -211,14 +214,10 @@ void main() {
 
   test('missing script_config fails even with executable source', () async {
     final id = await publish('clip', "c.fillRect([0,0,2,2],'#fff');");
-    final report = await dir
-        .list(recursive: true)
-        .where(
-          (file) =>
-              file is File && file.uri.pathSegments.last == 'diagnostics.json',
-        )
-        .single;
-    await (report as File).writeAsString('{}');
+    await db.customStatement(
+      "UPDATE video_compositions SET diagnostics = '{}' WHERE id = ?",
+      [id],
+    );
     await expectLater(
       EditingScripts(
         library,
@@ -236,9 +235,7 @@ void main() {
   test(
     'missing script assets follow clip and range bindings across edits and undo',
     () async {
-      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
       final app = AppDatabase.forTest(NativeDatabase.memory());
-      addTearDown(db.close);
       addTearDown(app.close);
       final projects = EditingService(
         db,
@@ -376,36 +373,41 @@ void main() {
       final portable = <String, Object?>{
         'node': {...result.document.toJson(), 'format': 'editing'},
       };
-      await packEditingScripts('board', portable);
+      await packEditingScripts(library, portable);
       final raw =
           jsonDecode(jsonEncode(portable['node'])) as Map<String, dynamic>;
       raw['scripts']['$clip.1']['config']['sources']['photo']['asset_id'] =
           'new_media';
       final restored = await EditingScriptImporter(
-        'new',
+        ComposeLibrary('new', db),
       ).restore({...raw, 'format': 'reveric.editing'});
       final ref = restored.scripts.single.$1;
       expect(ref.composeId, isNot(clip));
       expect(restored.mainClips.single.media!.source.assetId, ref.composeId);
-      final item = await EditingScripts(ComposeLibrary('new')).read(ref);
+      final item = await EditingScripts(ComposeLibrary('new', db)).read(ref);
       final repacked = <String, Object?>{
         'node': {...restored.toJson(), 'format': 'editing'},
       };
-      await packEditingScripts('new', repacked);
-      final again = await EditingScriptImporter('third').restore({
-        ...(repacked['node'] as Map<String, dynamic>),
-        'format': 'reveric.editing',
-      });
+      await packEditingScripts(ComposeLibrary('new', db), repacked);
+      final again = await EditingScriptImporter(ComposeLibrary('third', db))
+          .restore({
+            ...(repacked['node'] as Map<String, dynamic>),
+            'format': 'reveric.editing',
+          });
       final second = await EditingScripts(
-        ComposeLibrary('third'),
+        ComposeLibrary('third', db),
       ).read(again.scripts.single.$1);
       expect(second.source, item.source);
-      final patch = await ComposeLibrary('new').preparePatch(ref.composeId, 1, [
-        {
-          'old_text': "c.drawImage('photo');",
-          'new_text': "c.drawImage('photo'); // edit\n",
-        },
-      ]);
+      final patch = await ComposeLibrary('new', db).preparePatch(
+        ref.composeId,
+        1,
+        [
+          {
+            'old_text': "c.drawImage('photo');",
+            'new_text': "c.drawImage('photo'); // edit\n",
+          },
+        ],
+      );
       final patched = await ComposeRenderOrchestrator(
         assetBindings: patch.assetBindings,
       ).validate(patch.source);
@@ -418,7 +420,7 @@ void main() {
         };
         await expectLater(
           EditingScriptImporter(
-            'invalid',
+            ComposeLibrary('invalid', db),
           ).restore({...raw, 'format': 'reveric.editing'}),
           throwsA(isA<ComposeException>()),
         );

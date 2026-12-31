@@ -63,8 +63,9 @@ class AppDatabaseMigrations {
     }
   }
 
-  /// v13: 保留已选的 MiniMax 音乐型号，包括已停用及软删除的供应商。
+  /// v13: 创建共享道具索引，保留已选的 MiniMax 音乐型号，包括已停用及软删除的供应商。
   Future<void> migrateToV13(Migrator m) => db.transaction(() async {
+    await m.createTable(db.directorProps);
     final table = db.aiProviders;
     await m.addColumnIfMissing(table, table.musicModels);
     final providers = await (db.select(

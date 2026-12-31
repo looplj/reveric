@@ -13,10 +13,9 @@ import 'compose_sources.dart';
 
 /// 在画布快照事务外读取不可变的脚本和它们的素材声明。
 Future<void> packEditingScripts(
-  String workId,
+  ComposeLibrary library,
   Map<String, Object?> documents,
 ) async {
-  late final library = ComposeLibrary(workId);
   late final registry = EditingScripts(library);
   for (final entry in documents.entries.toList()) {
     final raw = entry.value;
@@ -48,10 +47,9 @@ Future<void> packEditingScripts(
 }
 
 class EditingScriptImporter {
-  EditingScriptImporter(this.workId);
-  final String workId;
+  EditingScriptImporter(this._library);
+  final ComposeLibrary _library;
   final _imported = <String, String>{};
-  late final _library = ComposeLibrary(workId);
 
   /// 归档中的脚本是不可信输入，导入时只还原数据，不执行 JavaScript。
   Future<EditingDocument> restore(Map<String, dynamic> raw) async {

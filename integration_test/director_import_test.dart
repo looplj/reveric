@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:drift/native.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart';
@@ -61,22 +63,25 @@ void main() {
     await tester.runAsync(() async {
       await Scene.initializeStaticResources();
       final temp = await Directory.systemTemp.createTemp('director_glb_');
+      final app = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(app.close);
+      final storage = PropStorage(app, temp);
       final history = CommandHistory(DirectorDocument.blank('GLB'));
       try {
         for (var i = 0; i < 2; i++) {
           final item = await PropImportOrchestrator().run(
             pick: _transformedCube,
-            support: temp,
+            storage: storage,
           );
           expect(item!.size, [2, 3, 4]);
           expect(item.name, '立方体');
         }
-        final item = (await DirectorPropLibrary.list(support: temp)).single;
+        final item = (await DirectorPropLibrary.list(storage: storage)).single;
         history.addLocalProp(item);
         final document = DirectorDocument.parse(history.document.encode());
         final loaded = await DirectorPropLibrary.load(
           item.geometry,
-          support: temp,
+          storage: storage,
         );
         final scene = SceneBuilder(
           document,
@@ -112,7 +117,7 @@ void main() {
         }
         final face = await PropImportOrchestrator().run(
           pick: () => _transformedCube(firstFaceOnly: true),
-          support: temp,
+          storage: storage,
         );
         expect(face!.size, [0, 3, 4]);
       } finally {

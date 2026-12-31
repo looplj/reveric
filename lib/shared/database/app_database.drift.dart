@@ -1131,6 +1131,408 @@ class AppStatesCompanion extends UpdateCompanion<AppState> {
   }
 }
 
+class $DirectorPropsTable extends DirectorProps
+    with TableInfo<$DirectorPropsTable, DirectorPropRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DirectorPropsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _digestMeta = const VerificationMeta('digest');
+  @override
+  late final GeneratedColumn<String> digest = GeneratedColumn<String>(
+    'digest',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _widthMeta = const VerificationMeta('width');
+  @override
+  late final GeneratedColumn<double> width = GeneratedColumn<double>(
+    'width',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _heightMeta = const VerificationMeta('height');
+  @override
+  late final GeneratedColumn<double> height = GeneratedColumn<double>(
+    'height',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _depthMeta = const VerificationMeta('depth');
+  @override
+  late final GeneratedColumn<double> depth = GeneratedColumn<double>(
+    'depth',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    digest,
+    name,
+    path,
+    width,
+    height,
+    depth,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'director_props';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DirectorPropRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('digest')) {
+      context.handle(
+        _digestMeta,
+        digest.isAcceptableOrUnknown(data['digest']!, _digestMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_digestMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('width')) {
+      context.handle(
+        _widthMeta,
+        width.isAcceptableOrUnknown(data['width']!, _widthMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_widthMeta);
+    }
+    if (data.containsKey('height')) {
+      context.handle(
+        _heightMeta,
+        height.isAcceptableOrUnknown(data['height']!, _heightMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_heightMeta);
+    }
+    if (data.containsKey('depth')) {
+      context.handle(
+        _depthMeta,
+        depth.isAcceptableOrUnknown(data['depth']!, _depthMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_depthMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {digest};
+  @override
+  DirectorPropRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DirectorPropRow(
+      digest: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}digest'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+      width: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}width'],
+      )!,
+      height: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}height'],
+      )!,
+      depth: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}depth'],
+      )!,
+    );
+  }
+
+  @override
+  $DirectorPropsTable createAlias(String alias) {
+    return $DirectorPropsTable(attachedDatabase, alias);
+  }
+}
+
+class DirectorPropRow extends DataClass implements Insertable<DirectorPropRow> {
+  final String digest;
+  final String name;
+  final String path;
+  final double width;
+  final double height;
+  final double depth;
+  const DirectorPropRow({
+    required this.digest,
+    required this.name,
+    required this.path,
+    required this.width,
+    required this.height,
+    required this.depth,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['digest'] = Variable<String>(digest);
+    map['name'] = Variable<String>(name);
+    map['path'] = Variable<String>(path);
+    map['width'] = Variable<double>(width);
+    map['height'] = Variable<double>(height);
+    map['depth'] = Variable<double>(depth);
+    return map;
+  }
+
+  DirectorPropsCompanion toCompanion(bool nullToAbsent) {
+    return DirectorPropsCompanion(
+      digest: Value(digest),
+      name: Value(name),
+      path: Value(path),
+      width: Value(width),
+      height: Value(height),
+      depth: Value(depth),
+    );
+  }
+
+  factory DirectorPropRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DirectorPropRow(
+      digest: serializer.fromJson<String>(json['digest']),
+      name: serializer.fromJson<String>(json['name']),
+      path: serializer.fromJson<String>(json['path']),
+      width: serializer.fromJson<double>(json['width']),
+      height: serializer.fromJson<double>(json['height']),
+      depth: serializer.fromJson<double>(json['depth']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'digest': serializer.toJson<String>(digest),
+      'name': serializer.toJson<String>(name),
+      'path': serializer.toJson<String>(path),
+      'width': serializer.toJson<double>(width),
+      'height': serializer.toJson<double>(height),
+      'depth': serializer.toJson<double>(depth),
+    };
+  }
+
+  DirectorPropRow copyWith({
+    String? digest,
+    String? name,
+    String? path,
+    double? width,
+    double? height,
+    double? depth,
+  }) => DirectorPropRow(
+    digest: digest ?? this.digest,
+    name: name ?? this.name,
+    path: path ?? this.path,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    depth: depth ?? this.depth,
+  );
+  DirectorPropRow copyWithCompanion(DirectorPropsCompanion data) {
+    return DirectorPropRow(
+      digest: data.digest.present ? data.digest.value : this.digest,
+      name: data.name.present ? data.name.value : this.name,
+      path: data.path.present ? data.path.value : this.path,
+      width: data.width.present ? data.width.value : this.width,
+      height: data.height.present ? data.height.value : this.height,
+      depth: data.depth.present ? data.depth.value : this.depth,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DirectorPropRow(')
+          ..write('digest: $digest, ')
+          ..write('name: $name, ')
+          ..write('path: $path, ')
+          ..write('width: $width, ')
+          ..write('height: $height, ')
+          ..write('depth: $depth')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(digest, name, path, width, height, depth);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DirectorPropRow &&
+          other.digest == this.digest &&
+          other.name == this.name &&
+          other.path == this.path &&
+          other.width == this.width &&
+          other.height == this.height &&
+          other.depth == this.depth);
+}
+
+class DirectorPropsCompanion extends UpdateCompanion<DirectorPropRow> {
+  final Value<String> digest;
+  final Value<String> name;
+  final Value<String> path;
+  final Value<double> width;
+  final Value<double> height;
+  final Value<double> depth;
+  final Value<int> rowid;
+  const DirectorPropsCompanion({
+    this.digest = const Value.absent(),
+    this.name = const Value.absent(),
+    this.path = const Value.absent(),
+    this.width = const Value.absent(),
+    this.height = const Value.absent(),
+    this.depth = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DirectorPropsCompanion.insert({
+    required String digest,
+    required String name,
+    required String path,
+    required double width,
+    required double height,
+    required double depth,
+    this.rowid = const Value.absent(),
+  }) : digest = Value(digest),
+       name = Value(name),
+       path = Value(path),
+       width = Value(width),
+       height = Value(height),
+       depth = Value(depth);
+  static Insertable<DirectorPropRow> custom({
+    Expression<String>? digest,
+    Expression<String>? name,
+    Expression<String>? path,
+    Expression<double>? width,
+    Expression<double>? height,
+    Expression<double>? depth,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (digest != null) 'digest': digest,
+      if (name != null) 'name': name,
+      if (path != null) 'path': path,
+      if (width != null) 'width': width,
+      if (height != null) 'height': height,
+      if (depth != null) 'depth': depth,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DirectorPropsCompanion copyWith({
+    Value<String>? digest,
+    Value<String>? name,
+    Value<String>? path,
+    Value<double>? width,
+    Value<double>? height,
+    Value<double>? depth,
+    Value<int>? rowid,
+  }) {
+    return DirectorPropsCompanion(
+      digest: digest ?? this.digest,
+      name: name ?? this.name,
+      path: path ?? this.path,
+      width: width ?? this.width,
+      height: height ?? this.height,
+      depth: depth ?? this.depth,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (digest.present) {
+      map['digest'] = Variable<String>(digest.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (width.present) {
+      map['width'] = Variable<double>(width.value);
+    }
+    if (height.present) {
+      map['height'] = Variable<double>(height.value);
+    }
+    if (depth.present) {
+      map['depth'] = Variable<double>(depth.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DirectorPropsCompanion(')
+          ..write('digest: $digest, ')
+          ..write('name: $name, ')
+          ..write('path: $path, ')
+          ..write('width: $width, ')
+          ..write('height: $height, ')
+          ..write('depth: $depth, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $CacheRecordsTable extends CacheRecords
     with TableInfo<$CacheRecordsTable, CacheRecord> {
   @override
@@ -24481,6 +24883,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $AppSettingsTable appSettings = $AppSettingsTable(this);
   late final $CustomThemesTable customThemes = $CustomThemesTable(this);
   late final $AppStatesTable appStates = $AppStatesTable(this);
+  late final $DirectorPropsTable directorProps = $DirectorPropsTable(this);
   late final $CacheRecordsTable cacheRecords = $CacheRecordsTable(this);
   late final $NovelsTable novels = $NovelsTable(this);
   late final $NovelCollectionsTable novelCollections = $NovelCollectionsTable(
@@ -24606,6 +25009,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     appSettings,
     customThemes,
     appStates,
+    directorProps,
     cacheRecords,
     novels,
     novelCollections,
@@ -25332,6 +25736,234 @@ typedef $$AppStatesTableProcessedTableManager =
       $$AppStatesTableUpdateCompanionBuilder,
       (AppState, BaseReferences<_$AppDatabase, $AppStatesTable, AppState>),
       AppState,
+      PrefetchHooks Function()
+    >;
+typedef $$DirectorPropsTableCreateCompanionBuilder =
+    DirectorPropsCompanion Function({
+      required String digest,
+      required String name,
+      required String path,
+      required double width,
+      required double height,
+      required double depth,
+      Value<int> rowid,
+    });
+typedef $$DirectorPropsTableUpdateCompanionBuilder =
+    DirectorPropsCompanion Function({
+      Value<String> digest,
+      Value<String> name,
+      Value<String> path,
+      Value<double> width,
+      Value<double> height,
+      Value<double> depth,
+      Value<int> rowid,
+    });
+
+class $$DirectorPropsTableFilterComposer
+    extends Composer<_$AppDatabase, $DirectorPropsTable> {
+  $$DirectorPropsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get digest => $composableBuilder(
+    column: $table.digest,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get width => $composableBuilder(
+    column: $table.width,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get height => $composableBuilder(
+    column: $table.height,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get depth => $composableBuilder(
+    column: $table.depth,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DirectorPropsTableOrderingComposer
+    extends Composer<_$AppDatabase, $DirectorPropsTable> {
+  $$DirectorPropsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get digest => $composableBuilder(
+    column: $table.digest,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get width => $composableBuilder(
+    column: $table.width,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get height => $composableBuilder(
+    column: $table.height,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get depth => $composableBuilder(
+    column: $table.depth,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DirectorPropsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DirectorPropsTable> {
+  $$DirectorPropsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get digest =>
+      $composableBuilder(column: $table.digest, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<double> get width =>
+      $composableBuilder(column: $table.width, builder: (column) => column);
+
+  GeneratedColumn<double> get height =>
+      $composableBuilder(column: $table.height, builder: (column) => column);
+
+  GeneratedColumn<double> get depth =>
+      $composableBuilder(column: $table.depth, builder: (column) => column);
+}
+
+class $$DirectorPropsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DirectorPropsTable,
+          DirectorPropRow,
+          $$DirectorPropsTableFilterComposer,
+          $$DirectorPropsTableOrderingComposer,
+          $$DirectorPropsTableAnnotationComposer,
+          $$DirectorPropsTableCreateCompanionBuilder,
+          $$DirectorPropsTableUpdateCompanionBuilder,
+          (
+            DirectorPropRow,
+            BaseReferences<_$AppDatabase, $DirectorPropsTable, DirectorPropRow>,
+          ),
+          DirectorPropRow,
+          PrefetchHooks Function()
+        > {
+  $$DirectorPropsTableTableManager(_$AppDatabase db, $DirectorPropsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DirectorPropsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DirectorPropsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DirectorPropsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> digest = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> path = const Value.absent(),
+                Value<double> width = const Value.absent(),
+                Value<double> height = const Value.absent(),
+                Value<double> depth = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DirectorPropsCompanion(
+                digest: digest,
+                name: name,
+                path: path,
+                width: width,
+                height: height,
+                depth: depth,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String digest,
+                required String name,
+                required String path,
+                required double width,
+                required double height,
+                required double depth,
+                Value<int> rowid = const Value.absent(),
+              }) => DirectorPropsCompanion.insert(
+                digest: digest,
+                name: name,
+                path: path,
+                width: width,
+                height: height,
+                depth: depth,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DirectorPropsTable, DirectorPropRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DirectorPropsTable,
+                    DirectorPropRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DirectorPropsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DirectorPropsTable,
+      DirectorPropRow,
+      $$DirectorPropsTableFilterComposer,
+      $$DirectorPropsTableOrderingComposer,
+      $$DirectorPropsTableAnnotationComposer,
+      $$DirectorPropsTableCreateCompanionBuilder,
+      $$DirectorPropsTableUpdateCompanionBuilder,
+      (
+        DirectorPropRow,
+        BaseReferences<_$AppDatabase, $DirectorPropsTable, DirectorPropRow>,
+      ),
+      DirectorPropRow,
       PrefetchHooks Function()
     >;
 typedef $$CacheRecordsTableCreateCompanionBuilder =
@@ -37877,6 +38509,8 @@ class $AppDatabaseManager {
       $$CustomThemesTableTableManager(_db, _db.customThemes);
   $$AppStatesTableTableManager get appStates =>
       $$AppStatesTableTableManager(_db, _db.appStates);
+  $$DirectorPropsTableTableManager get directorProps =>
+      $$DirectorPropsTableTableManager(_db, _db.directorProps);
   $$CacheRecordsTableTableManager get cacheRecords =>
       $$CacheRecordsTableTableManager(_db, _db.cacheRecords);
   $$NovelsTableTableManager get novels =>

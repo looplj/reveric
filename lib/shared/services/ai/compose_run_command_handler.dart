@@ -43,14 +43,28 @@ extension _ComposeCommands on _AiToolManagerBase {
       return composeSpec(topic as String?);
     }
 
-    final currentWorkId = workId;
-    if (currentWorkId == null || currentWorkId.trim().isEmpty) {
+    final requestedId =
+        _currentResourceCallContext?.scope.targetWorkId ?? workId;
+    if (requestedId == null || requestedId.trim().isEmpty) {
       throw const ToolOperationException(
         'unavailable',
         'Compose commands require an active work.',
       );
     }
-    final library = ComposeLibrary(currentWorkId);
+    if (_primaryContentService == null && _currentResourceCallContext == null) {
+      throw const ToolOperationException(
+        'unavailable',
+        'Compose commands require a work database.',
+      );
+    }
+    final currentWorkId = _work.workId;
+    if (currentWorkId != requestedId) {
+      throw const ToolPermissionException(
+        'permission_denied',
+        'The work database does not match the active work session.',
+      );
+    }
+    final library = ComposeLibrary(currentWorkId, _contentService.database);
 
     try {
       if (action == 'list') {
