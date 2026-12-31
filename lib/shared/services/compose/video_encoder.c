@@ -1,6 +1,7 @@
-// 职责: 为单次合成导出保持一个 H.264 / HEVC 编码会话，将 RGBA、I420 或 NV12 帧写成无声 MP4。
+// 职责: 为单次合成导出保持一个 H.264 / HEVC 编码会话，将合成帧或原生像素缓冲写成无声 MP4。
 // 关联文件:
 //   lib/shared/services/compose/video_encoder.dart
+//   lib/shared/services/compose/VideoTextures.swift
 //   lib/shared/services/production/runtime.dart
 
 // FFmpeg 头文件含有 Clang 无法解析的 Doxygen 标签。
@@ -12,6 +13,10 @@
 #include <libavformat/avformat.h>
 #include <libavutil/opt.h>
 #include <libavutil/time.h>
+#ifdef __APPLE__
+#include <libavutil/hwcontext_videotoolbox.h>
+extern int32_t reveric_apple_take_pixel(int64_t token, void **out);
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #include "windows_encoder.h"
@@ -125,6 +130,12 @@ static int setup_pixels(VideoEncoder *video, int width, int height,
   frame->color_primaries = AVCOL_PRI_BT709;
   frame->color_trc = AVCOL_TRC_BT709;
   frame->color_range = AVCOL_RANGE_MPEG;
+#ifdef __APPLE__
+  if (video->codec->pix_fmt == AV_PIX_FMT_VIDEOTOOLBOX) {
+    // 合成帧按需映射为可写 NV12 平面，直出帧无需分配像素存储。
+    return 0;
+  }
+#endif
   CHECK(av_frame_get_buffer(frame, video->hardware ? 1 : 32));
 
   return 0;
@@ -178,6 +189,21 @@ static int setup_video(VideoEncoder *video, const char *path, int width,
   codec->max_b_frames = 0;
   if (mode != SOFTWARE) codec->bit_rate = bitrate;
   if (mode == VT) {
+#ifdef __APPLE__
+    codec->pix_fmt = AV_PIX_FMT_VIDEOTOOLBOX;
+    codec->sw_pix_fmt = AV_PIX_FMT_NV12;
+    CHECK(av_hwdevice_ctx_create(&codec->hw_device_ctx, AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
+                                 NULL, NULL, 0));
+    codec->hw_frames_ctx = av_hwframe_ctx_alloc(codec->hw_device_ctx);
+    if (!codec->hw_frames_ctx) return AVERROR(ENOMEM);
+    AVHWFramesContext *pool = (AVHWFramesContext *)codec->hw_frames_ctx->data;
+    pool->format = codec->pix_fmt;
+    pool->sw_format = codec->sw_pix_fmt;
+    pool->width = width;
+    pool->height = height;
+    ((AVVTFramesContext *)pool->hwctx)->color_range = codec->color_range;
+    CHECK(av_hwframe_ctx_init(codec->hw_frames_ctx));
+#endif
     CHECK(av_opt_set_int(codec->priv_data, "allow_sw", 0, 0));
     CHECK(av_opt_set_int(codec->priv_data, "realtime", 0, 0));
 #ifdef _WIN32
@@ -203,7 +229,8 @@ static int setup_video(VideoEncoder *video, const char *path, int width,
   }
 #endif
 
-  CHECK(setup_pixels(video, width, height, codec->pix_fmt));
+  CHECK(setup_pixels(video, width, height,
+                     mode == VT ? codec->sw_pix_fmt : codec->pix_fmt));
   CHECK(avio_open(&video->format->pb, path, AVIO_FLAG_WRITE));
   CHECK(avformat_write_header(video->format, NULL));
   return video->format->pb->error;
@@ -308,25 +335,111 @@ VIDEO_API int64_t reveric_video_conversion_us(VideoEncoder *video) {
   return video->convert_us;
 }
 
+#ifdef __APPLE__
+static void release_pixel(void *opaque, uint8_t *data) {
+  (void)opaque;
+  CVPixelBufferRelease((CVPixelBufferRef)data);
+}
+
+// 消费 Swift 转移的 +1 引用。FFmpeg 用 data[3] 取像素，异步编码期间
+// 会保留 buf[0]，最后一个引用释放时再交回 CoreVideo，整个过程不映射像素。
+VIDEO_API int reveric_video_push_pixel(VideoEncoder *video, int64_t token,
+                                       int repetitions) {
+  void *out = NULL;
+  int32_t result = reveric_apple_take_pixel(token, &out);
+  if (result != 0) return result == -2 ? AVERROR_EXTERNAL : AVERROR(EINVAL);
+  CVPixelBufferRef pixel = out;
+  if (!video || video->codec->pix_fmt != AV_PIX_FMT_VIDEOTOOLBOX ||
+      repetitions < 1 || repetitions > 3600 ||
+      CVPixelBufferGetPixelFormatType(pixel) != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
+      CVPixelBufferGetWidth(pixel) != (size_t)video->codec->width ||
+      CVPixelBufferGetHeight(pixel) != (size_t)video->codec->height) {
+    CVPixelBufferRelease(pixel);
+    return AVERROR(EINVAL);
+  }
+  AVFrame *input = video->input;
+  input->buf[0] = av_buffer_create((uint8_t *)pixel, sizeof(pixel),
+                                  release_pixel, NULL, AV_BUFFER_FLAG_READONLY);
+  if (!input->buf[0]) {
+    CVPixelBufferRelease(pixel);
+    return AVERROR(ENOMEM);
+  }
+  input->format = AV_PIX_FMT_VIDEOTOOLBOX;
+  input->width = video->codec->width;
+  input->height = video->codec->height;
+  input->data[3] = (uint8_t *)pixel;
+  int status = av_frame_copy_props(input, video->frame);
+  if (status >= 0) status = push_frames(video, input, repetitions);
+  av_frame_unref(input);
+  return status;
+}
+#endif
+
+// RGBA 经 swscale 转色；已有 I420 的 Y 平面只需按步长复制，并交错 UV。
+static int fill_frame(VideoEncoder *video, AVFrame *dst, const uint8_t *bytes,
+                      int rgba) {
+  const int width = dst->width, height = dst->height;
+  if (rgba) {
+    const uint8_t *planes[4] = {bytes};
+    int strides[4] = {width * 4};
+    int lines = sws_scale(video->scale, planes, strides, 0, height,
+                          dst->data, dst->linesize);
+    if (lines != height) return lines < 0 ? lines : AVERROR(EIO);
+    return 0;
+  }
+  for (int y = 0; y < height; y++) {
+    memcpy(dst->data[0] + y * dst->linesize[0], bytes + y * width, width);
+  }
+  const uint8_t *u = bytes + width * height, *v = u + width * height / 4;
+  for (int y = 0; y < height / 2; y++) {
+    uint8_t *uv = dst->data[1] + y * dst->linesize[1];
+    for (int x = 0; x < width; x += 2) {
+      uv[x] = *u++;
+      uv[x + 1] = *v++;
+    }
+  }
+  return 0;
+}
+
+static int convert_and_push(VideoEncoder *video, const uint8_t *bytes,
+                            int repetitions, int rgba) {
+  int64_t start = av_gettime_relative();
+#ifdef __APPLE__
+  if (video->codec->pix_fmt == AV_PIX_FMT_VIDEOTOOLBOX) {
+    AVFrame *input = video->input;
+    AVFrame *map = av_frame_alloc();
+    if (!map) return AVERROR(ENOMEM);
+    int status = av_hwframe_get_buffer(video->codec->hw_frames_ctx, input, 0);
+    if (status >= 0) status = av_frame_copy_props(input, video->frame);
+    if (status >= 0) {
+      status = av_hwframe_map(map, input, AV_HWFRAME_MAP_WRITE | AV_HWFRAME_MAP_OVERWRITE);
+    }
+    if (status >= 0) status = fill_frame(video, map, bytes, rgba);
+    // 释放映射，解锁 CVPixelBuffer 后才能让 VideoToolbox 异步读取。
+    av_frame_free(&map);
+    if (status >= 0) {
+      status = av_vt_pixbuf_set_attachments(video->codec, (CVPixelBufferRef)input->data[3], input);
+    }
+    video->convert_us += av_gettime_relative() - start;
+    if (status >= 0) status = push_frames(video, input, repetitions);
+    av_frame_unref(input);
+    return status;
+  }
+#endif
+  AVFrame *frame = video->frame;
+  CHECK(av_frame_make_writable(frame));
+  CHECK(fill_frame(video, frame, bytes, rgba));
+  video->convert_us += av_gettime_relative() - start;
+  return push_frames(video, frame, repetitions);
+}
+
 VIDEO_API int reveric_video_push(VideoEncoder *video, AVBufferRef **slot,
                                  int repetitions) {
   if (!video || !slot || !*slot || repetitions < 1 || repetitions > 3600)
     return AVERROR(EINVAL);
   if ((*slot)->size < (size_t)video->frame->width * video->frame->height * 4 +
                       AV_INPUT_BUFFER_PADDING_SIZE) return AVERROR(EINVAL);
-  const uint8_t *rgba = (*slot)->data;
-  int64_t start = av_gettime_relative();
-  AVFrame *frame = video->frame;
-  CHECK(av_frame_make_writable(frame));
-  const uint8_t *planes[4] = {rgba};
-  int strides[4] = {frame->width * 4};
-  int lines = sws_scale(video->scale, planes, strides, 0, frame->height,
-                        frame->data, frame->linesize);
-  if (lines != frame->height) {
-    return lines < 0 ? lines : AVERROR(EIO);
-  }
-  video->convert_us += av_gettime_relative() - start;
-  return push_frames(video, frame, repetitions);
+  return convert_and_push(video, (*slot)->data, repetitions, 1);
 }
 
 // 直接引用发送端的 AVBufferRef，异步编码器仍持有帧时发送端会换用新缓冲区。
@@ -476,20 +589,7 @@ VIDEO_API int reveric_video_push_i420(VideoEncoder *video, AVBufferRef **slot,
   if (frame->format == AV_PIX_FMT_YUV420P) {
     return push_packed(video, slot, repetitions);
   }
-  int64_t start = av_gettime_relative();
-  CHECK(av_frame_make_writable(frame));
-  for (int y = 0; y < height; y++)
-    memcpy(frame->data[0] + y * frame->linesize[0], bytes + y * width, width);
-  const uint8_t *u = bytes + area, *v = u + area / 4;
-  for (int y = 0; y < height / 2; y++) {
-    uint8_t *uv = frame->data[1] + y * frame->linesize[1];
-    for (int x = 0; x < width; x += 2) {
-      uv[x] = *u++;
-      uv[x + 1] = *v++;
-    }
-  }
-  video->convert_us += av_gettime_relative() - start;
-  return push_frames(video, frame, repetitions);
+  return convert_and_push(video, bytes, repetitions, 0);
 }
 
 VIDEO_API int reveric_video_finish(VideoEncoder *video) {

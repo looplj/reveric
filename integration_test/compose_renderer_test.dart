@@ -126,17 +126,15 @@ void main() {
       // 宽度不对齐到 256 字节，验证拷贝时没有把 D3D11 RowPitch 当作画面宽度。
       const width = 352, height = 192;
       final sources = <String, File>{};
-      // Windows 额外覆盖等尺寸矩阵转换和全范围输入。仅 BT.709 限幅等尺寸可直接复制。
+      // 仅 BT.709 限幅等尺寸可直接复用源帧，其他输入须验证转色或缩放。
       final cases = [
         (2.0, false, false),
         (1.0, true, false),
         (.5, false, false),
-        if (Platform.isWindows) ...[
-          (1.0, false, false),
-          (1.0, false, true),
-          (1.0, true, true),
-          (2.0, true, false),
-        ],
+        (1.0, false, false),
+        (1.0, false, true),
+        (1.0, true, true),
+        (2.0, true, false),
       ];
       for (final (i, (scale, bt709, fullRange)) in cases.indexed) {
         sources['v$i'] = await _videoPatches(
@@ -208,29 +206,33 @@ void main() {
         expect(progress, [for (var i = 2; i <= 6; i++) first + i]);
         expect(
           renderer.nativeFrames - hits,
-          Platform.isWindows ? 3 : 0,
+          3,
           reason: 'source ${cases[index]}',
         );
-        if (Platform.isWindows) {
-          expect(decoder.textureFrames - snapshots, 2);
-        }
+        expect(decoder.textureFrames - snapshots, 2);
       }
       await encoder.finish();
-      if (Platform.isWindows) {
-        await decoder.preload({}, token);
-        for (final factor in [1, 2, .5]) {
-          final variants = cases.where((c) => c.$1 == factor);
-          final converted = variants.where((c) => factor != 1 || !c.$2 || c.$3);
-          final stats = decoder.textureTimings(
-            (width * factor).round(),
-            (height * factor).round(),
-          );
+      await decoder.preload({}, token);
+      for (final factor in [1, 2, .5]) {
+        final variants = cases.where((c) => c.$1 == factor);
+        final converted = variants.where((c) => factor != 1 || !c.$2 || c.$3);
+        final stats = decoder.textureTimings(
+          (width * factor).round(),
+          (height * factor).round(),
+        );
+        if (Platform.isWindows) {
           // 不支持单次转换的驱动仍须用两次 Blt 正确输出相同颜色。
           expect(
             stats['nativeSingleBltFrames']! + stats['nativeDoubleBltFrames']!,
             converted.length * 3,
           );
           expect(stats['nativeNV12Frames'], variants.length * 3);
+        } else {
+          expect(stats['nativePixelFrames'], variants.length * 3);
+          expect(
+            stats['nativeReusedFrames'],
+            (variants.length - converted.length) * 3,
+          );
         }
       }
       final raw = File('${dir.path}/mixed.yuv');

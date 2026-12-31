@@ -1033,7 +1033,8 @@ class ComposeFrameDecoder {
     await previous?.close();
   }
 
-  /// 只探测规格。编码器取得空闲缓冲区后才打开会话和读帧，确保前面的合成帧先提交。
+  /// 只探测规格。编码器取得空闲槽后才读取 NV12，Windows 写入编码缓冲，
+  /// Apple 保留 CVPixelBuffer。两条路径都使用原有的帧号和 VFR 时间戳。
   Future<Future<bool> Function(int)?> prepareNativeNV12(
     String key,
     double timeSec,
@@ -1042,7 +1043,7 @@ class ComposeFrameDecoder {
     MediaCancellation token,
   ) async {
     final mode = (key, size.$1, size.$2);
-    if (!Platform.isWindows ||
+    if (!(Platform.isWindows || Platform.isMacOS || Platform.isIOS) ||
         !enableTextures ||
         ui.PlatformDispatcher.instance.engineId == null ||
         _unsupportedTextures.contains(key) ||
@@ -1062,7 +1063,7 @@ class ComposeFrameDecoder {
     final position = _texturePosition(timeSec, meta);
     return (bufferToken) async {
       // 前面的合成批次可能刚回退到软件解码。仅在切源时回收无关的会话和
-      // 大尺寸 staging，保留当前素材的游标，顺播期间不再逐帧遍历会话。
+      // 大尺寸表面，保留当前素材的游标，顺播期间不再逐帧遍历会话。
       if (_unsupportedTextures.contains(key)) {
         return false;
       }
@@ -1076,10 +1077,13 @@ class ComposeFrameDecoder {
         }
       }
       return _useTexture(key, meta, size, token, (source) async {
-        final success = await (source as _WindowsTexture).readNV12(
+        final success = await (source as _ChannelTexture).readNativeFrame(
           position,
           bufferToken,
         );
+        if (token.cancelled) {
+          throw const MediaException(MediaFailure.cancelled);
+        }
         if (!success) {
           _unsupportedNV12.add(mode);
           _log.warning(

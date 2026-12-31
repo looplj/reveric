@@ -48,11 +48,11 @@ Future<void> validateVideoExport(
   }
 
   // 在输入侧定位开头、中间和最后一帧附近，仍需从最近关键帧推进。
-  // 一秒内的短片顺序检查一次，避免重复定位同一 GOP，部分解码器对
-  // 只有十几帧的 4K 视频在尾部定位后可能没有输出。
+  // 导出编码器以三秒为关键帧间隔。短片顺序检查一次，避免反复从同一
+  // 关键帧解码，也避免两秒带音轨的短片在窄窗口内偶发空视频输出。
   // 尾段从倒数第二帧开始，给解码器完整两帧的输出窗口，避免只剩一帧时
   // 在最后一个时间戳附近定位被当作空输出。损坏的末帧仍须触发解码错误。
-  final singleWindow = frames <= 6 || frames <= fps;
+  final singleWindow = frames <= 6 || frames <= fps * 3;
   final starts = singleWindow ? [0] : [0, frames ~/ 2, frames - 2];
   final duration = ((singleWindow ? frames : 2) / fps).toStringAsFixed(6);
   for (final frame in starts) {

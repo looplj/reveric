@@ -109,9 +109,9 @@ void main() {
     test(
       'samples the first, middle and final frame with bounded input seeks',
       () async {
-        await check();
+        await check(frames: 96);
         expect(calls, hasLength(3));
-        for (final (i, frame) in [0, 18, 34].indexed) {
+        for (final (i, frame) in [0, 48, 94].indexed) {
           final command = calls[i];
           expect(
             command,
@@ -147,12 +147,14 @@ void main() {
     );
 
     test(
-      'very short outputs merge the sampled windows, including silent clips',
+      'outputs up to one three-second GOP use a single continuous check',
       () async {
         await check(frames: 6);
         await check(frames: 13, audio: false);
         await check(frames: 1, audio: false);
-        expect(calls, hasLength(3));
+        await check(frames: 48);
+        await check(frames: 72);
+        expect(calls, hasLength(5));
         for (final args in calls) {
           expect(args, isNot(contains('-ss')));
           expect(args, contains('-t'));
@@ -160,8 +162,10 @@ void main() {
         expect(calls.first, containsAllInOrder(['0:a:0', '-t', '0.250000']));
         expect(calls[1], containsAllInOrder(['-t', '0.541667']));
         expect(calls[1], isNot(contains('0:a:0')));
-        expect(calls.last, containsAllInOrder(['-t', '0.041667']));
-        expect(calls.last, isNot(contains('0:a:0')));
+        expect(calls[2], containsAllInOrder(['-t', '0.041667']));
+        expect(calls[2], isNot(contains('0:a:0')));
+        expect(calls[3], containsAllInOrder(['0:a:0', '-t', '2.000000']));
+        expect(calls[4], containsAllInOrder(['0:a:0', '-t', '3.000000']));
       },
     );
 

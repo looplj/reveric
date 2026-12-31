@@ -19,7 +19,7 @@ import '../../models/production/media.dart';
 import '../production/ffmpeg_runner.dart';
 import 'draw_list.dart';
 
-enum _Pixels { rgba, i420, nv12 }
+enum _Pixels { rgba, i420, nv12, pixelBuffer }
 
 /// 一次导出独占一个编码器。调用方顺序等待 addFrame，成功时 finish，
 /// 并在 finally 中等待 dispose 后再清理临时目录。
@@ -34,9 +34,13 @@ class ComposeVideoEncoder {
   final _ready = Completer<void>();
   final _buffers = <Pointer<_Video>>[];
   late final int backend;
+  static const _videoToolbox = 1;
   // 与 video_encoder.c 的 MF 模式一致。实际打开软件后端时仍使用 I420。
   static const _mediaFoundation = 4;
   bool get prefersNV12 => backend == _mediaFoundation;
+  bool get supportsNativeFrames =>
+      (Platform.isWindows && prefersNV12) ||
+      ((Platform.isMacOS || Platform.isIOS) && backend == _videoToolbox);
   static const _names = [
     'software',
     'VideoToolbox',
@@ -73,6 +77,16 @@ class ComposeVideoEncoder {
       .lookupFunction<Int32 Function(Int64), int Function(int)>(
         'reveric_video_end_nv12',
       );
+  static final _reservePixel = _encoderLibrary()
+      .lookupFunction<Int64 Function(Int32, Int32), int Function(int, int)>(
+        'reveric_apple_reserve_pixel',
+      );
+  static final _dropPixel = _encoderLibrary()
+      .lookupFunction<Void Function(Int64), void Function(int)>(
+        'reveric_apple_drop_pixel',
+      );
+  // 编码器提前结束时，仍在消息队列中的令牌不会被工作 isolate 消费。
+  final _pendingPixels = <int, int>{};
   final _free = <int>[];
   late final Future<void> _worker;
   SendPort? _commands;
@@ -129,7 +143,7 @@ class ComposeVideoEncoder {
     final candidates = pinnedBackend != null
         ? [pinnedBackend]
         : [
-            if (Platform.isMacOS || Platform.isIOS) 1,
+            if (Platform.isMacOS || Platform.isIOS) _videoToolbox,
             if (Platform.isLinux) ...[2, 3],
             if (Platform.isWindows) _mediaFoundation,
             if (Platform.isAndroid) 5,
@@ -187,6 +201,7 @@ class ComposeVideoEncoder {
         backend = selected;
         _ready.complete();
       } else if (event is int) {
+        _pendingPixels.remove(event);
         _free.add(event);
         _waiting?.complete();
         _waiting = null;
@@ -219,6 +234,10 @@ class ComposeVideoEncoder {
       _closing = true;
       _cancellation.removeCancelListener(_abort);
       _events.close();
+      for (final token in _pendingPixels.values) {
+        _dropPixel(token);
+      }
+      _pendingPixels.clear();
       for (final buffer in _buffers) {
         _release(buffer);
         calloc.free(buffer);
@@ -265,14 +284,14 @@ class ComposeVideoEncoder {
     _waiting = null;
   }
 
-  /// 由原生解码线程直接填充空闲槽。只有驱动明确不支持时返回 false，
-  /// 保留同一编码会话和时间戳供普通绘制路径继续送帧。
-  Future<bool> tryNativeNV12(
+  /// Windows 在原生线程填充缓冲槽，Apple 传递 CVPixelBuffer 的一次性令牌。
+  /// 两种路径共用有界队列。驱动不支持时保留当前帧，交由普通绘制路径提交。
+  Future<bool> tryNativeFrame(
     int repeat,
     Future<bool> Function(int token) fill,
   ) async {
     _checkActive();
-    if (!Platform.isWindows || !prefersNV12) {
+    if (!supportsNativeFrames) {
       return false;
     }
     if (repeat < 1 || repeat > composeMaxDurationFrames) {
@@ -284,40 +303,61 @@ class ComposeVideoEncoder {
     }
     final index = _free.last;
     final buffer = _buffers[index];
-    final token = _reserveNV12(buffer, _width, _height);
-    if (token == 0) {
+    final apple = backend == _videoToolbox;
+    final token = apple
+        ? _reservePixel(_width, _height)
+        : _reserveNV12(buffer, _width, _height);
+    if (token <= 0) {
       throw const MediaException(
         MediaFailure.encoding_failed,
-        message: 'Cannot reserve native NV12 buffer',
+        message: 'Cannot reserve native video frame',
       );
     }
     _filling = true;
-    late final bool supported;
-    late final bool written;
+    var submitted = false;
     try {
-      supported = await fill(token);
+      late final bool supported;
+      late final bool written;
+      try {
+        supported = await fill(token);
+      } finally {
+        written = apple || _endNV12(token) != 0;
+        _filling = false;
+      }
+      // 异步读取期间可能已取消或结束，检查后才能把缓冲区交给编码器。
+      _checkActive();
+      if (!supported) {
+        return false;
+      }
+      if (!written) {
+        throw const MediaException(
+          MediaFailure.encoding_failed,
+          message: 'Native NV12 buffer was not filled',
+        );
+      }
+      _free.remove(index);
+      if (apple) {
+        _pendingPixels[index] = token;
+        _commands!.send((index, token, repeat, _Pixels.pixelBuffer));
+      } else {
+        _commands!.send((index, buffer.address, repeat, _Pixels.nv12));
+        _packed++;
+      }
+      submitted = true;
+      _frames += repeat;
+      _nativeFrames += repeat;
+      return true;
     } finally {
-      written = _endNV12(token) != 0;
-      _filling = false;
+      if (apple && !submitted) {
+        _dropPixel(token);
+      }
     }
-    // 等待解码期间可能收到取消、编码失败或另一个槽的归还通知。
-    _checkActive();
-    if (!supported) {
-      return false;
-    }
-    if (!written) {
-      throw const MediaException(
-        MediaFailure.encoding_failed,
-        message: 'Native NV12 buffer was not filled',
-      );
-    }
-    _free.remove(index);
-    _frames += repeat;
-    _nativeFrames += repeat;
-    _packed++;
-    _commands!.send((index, buffer.address, repeat, _Pixels.nv12));
-    return true;
   }
+
+  Future<bool> tryNativeNV12(
+    int repeat,
+    Future<bool> Function(int token) fill,
+  ) async => Platform.isWindows && await tryNativeFrame(repeat, fill);
 
   Future<void> _push(Uint8List bytes, int repeat, _Pixels layout) async {
     final packed = layout != _Pixels.rgba;
@@ -452,6 +492,12 @@ Future<(int, int)> _startWorker(
             int Function(_Video, Pointer<_Video>, int)
           >('reveric_video_push_nv12')
         : null;
+    final pushPixel = Platform.isMacOS || Platform.isIOS
+        ? lib.lookupFunction<
+            Int32 Function(_Video, Int64, Int32),
+            int Function(_Video, int, int)
+          >('reveric_video_push_pixel')
+        : null;
     final finish = lib
         .lookupFunction<Int32 Function(_Video), int Function(_Video)>(
           'reveric_video_finish',
@@ -523,18 +569,28 @@ Future<(int, int)> _startWorker(
           }
           break;
         }
-        final (index, address, repeat, layout) =
+        final (index, handle, repeat, layout) =
             command as (int, int, int, _Pixels);
-        final submit = switch (layout) {
-          _Pixels.rgba => push,
-          _Pixels.i420 => pushI420,
-          _Pixels.nv12 => pushNV12!,
-        };
         work.start();
-        check(
-          'push',
-          submit(video, Pointer<_Video>.fromAddress(address), repeat),
-        );
+        final result = switch (layout) {
+          _Pixels.pixelBuffer => pushPixel!(video, handle, repeat),
+          _Pixels.rgba => push(
+            video,
+            Pointer<_Video>.fromAddress(handle),
+            repeat,
+          ),
+          _Pixels.i420 => pushI420(
+            video,
+            Pointer<_Video>.fromAddress(handle),
+            repeat,
+          ),
+          _Pixels.nv12 => pushNV12!(
+            video,
+            Pointer<_Video>.fromAddress(handle),
+            repeat,
+          ),
+        };
+        check(layout == _Pixels.pixelBuffer ? 'push pixel' : 'push', result);
         work.stop();
         events.send(index);
       }

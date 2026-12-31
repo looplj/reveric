@@ -192,6 +192,23 @@ class _ChannelTexture extends _TextureSource {
     await _read(_readRequest(position));
   }
 
+  // 直出不发布 Flutter 纹理。通道只传临时令牌，Windows 写入编码缓冲区，
+  // Apple 将 CVPixelBuffer 留给编码线程取走。
+  Future<bool> readNativeFrame(int position, int bufferToken) async {
+    final watch = Stopwatch()..start();
+    final success = await _texturesChannel.invokeMethod<bool>(
+      Platform.isWindows ? 'readNV12' : 'readPixel',
+      _readRequest(position)..['bufferToken'] = bufferToken,
+    );
+    if (success == null) {
+      throw StateError('Missing native frame result');
+    }
+    if (success) {
+      timings.record(Platform.isWindows ? 'nv12' : 'pixel', watch);
+    }
+    return success;
+  }
+
   @override
   Future<void> close() async {
     final native = await _texturesChannel.invokeMapMethod<String, int>(
@@ -217,23 +234,6 @@ class _WindowsTexture extends _ChannelTexture {
   late int textureId;
   late ui.PictureRecorder _recorder;
   late ui.Canvas _canvas;
-
-  // 使用独立的原生 NV12 目标，不发布共享纹理，也不覆盖尚待 Flutter 采样的槽。
-  // 通道只传递编码器签发的临时令牌，像素由 D3D11 直接写入该缓冲区。
-  Future<bool> readNV12(int position, int bufferToken) async {
-    final watch = Stopwatch()..start();
-    final success = await _texturesChannel.invokeMethod<bool>(
-      'readNV12',
-      _readRequest(position)..['bufferToken'] = bufferToken,
-    );
-    if (success == null) {
-      throw StateError('Missing native NV12 result');
-    }
-    if (success) {
-      timings.record('nv12', watch);
-    }
-    return success;
-  }
 
   @override
   Future<void> publish(int position) async {

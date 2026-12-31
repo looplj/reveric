@@ -333,13 +333,15 @@ void main() {
     timeout: const Timeout(Duration(minutes: 2)),
   );
 
-  test('a failed later batch aborts encoding without publishing', () async {
-    final dir = await Directory.systemTemp.createTemp('compose_abort_');
-    addTearDown(() => dir.delete(recursive: true));
-    final output = File('${dir.path}/output.mp4');
-    await expectLater(
-      ComposeRenderOrchestrator().renderVideo(
-        source: r"""
+  test(
+    'a failed later batch aborts encoding without publishing',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_abort_');
+      addTearDown(() => dir.delete(recursive: true));
+      final output = File('${dir.path}/output.mp4');
+      await expectLater(
+        ComposeRenderOrchestrator().renderVideo(
+          source: r"""
           compose({
             config:{width:160,height:160,fps:24,durationFrames:3},
             renderFrame(ctx, f) {
@@ -348,19 +350,21 @@ void main() {
             }
           });
         """,
-        chunkSize: 2,
-        resolveSources: (_) async => const {},
-        outputFile: output,
-      ),
-      throwsA(
-        isA<ComposeException>()
-            .having((e) => e.code, 'code', 'invalid_script')
-            .having((e) => e.details?['frame'], 'frame', 2),
-      ),
-    );
-    expect(await output.exists(), isFalse);
-    expect(await File('${output.path}.part.mp4').exists(), isFalse);
-  }, timeout: const Timeout(Duration(minutes: 1)));
+          chunkSize: 2,
+          resolveSources: (_) async => const {},
+          outputFile: output,
+        ),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.code, 'code', 'invalid_script')
+              .having((e) => e.details?['frame'], 'frame', 2),
+        ),
+      );
+      expect(await output.exists(), isFalse);
+      expect(await File('${output.path}.part.mp4').exists(), isFalse);
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
 
   test(
     'native encoding recovers from a failed open and flushes the final silent hold',
@@ -437,7 +441,7 @@ void main() {
     timeout: const Timeout(Duration(minutes: 1)),
   );
   test(
-    'NV12 slots survive a rejected fill, a failed read and cancellation',
+    'native frame slots survive a rejected fill, a failed read and cancellation',
     () async {
       final dir = await Directory.systemTemp.createTemp('compose_slots_');
       addTearDown(() => dir.delete(recursive: true));
@@ -452,11 +456,11 @@ void main() {
         cancellation: token,
       );
       addTearDown(encoder.dispose);
-      expect(encoder.prefersNV12, isTrue);
+      expect(encoder.supportsNativeFrames, isTrue);
       final tickets = <int>{};
       for (var i = 0; i < 3; i++) {
         expect(
-          await encoder.tryNativeNV12(1, (ticket) async {
+          await encoder.tryNativeFrame(1, (ticket) async {
             expect(tickets.add(ticket), isTrue);
             return false;
           }),
@@ -465,23 +469,27 @@ void main() {
       }
       final failure = StateError('native read failed');
       await expectLater(
-        encoder.tryNativeNV12(1, (_) async => throw failure),
+        encoder.tryNativeFrame(1, (_) async => throw failure),
         throwsA(same(failure)),
       );
-      // 未写入的缓冲区不能送入编码器，尤其不能误用上次的像素。
-      await expectLater(
-        encoder.tryNativeNV12(1, (_) async => true),
-        throwsA(
-          isA<MediaException>().having(
-            (e) => e.reason,
-            'reason',
-            MediaFailure.encoding_failed,
+      if (Platform.isWindows) {
+        // 未写入的缓冲区不能送入编码器，尤其不能误用上次的像素。
+        await expectLater(
+          encoder.tryNativeNV12(1, (_) async => true),
+          throwsA(
+            isA<MediaException>().having(
+              (e) => e.reason,
+              'reason',
+              MediaFailure.encoding_failed,
+            ),
           ),
-        ),
-      );
-      await encoder.addNV12Frame(Uint8List(320 * 192 * 3 ~/ 2), 1);
+        );
+        await encoder.addNV12Frame(Uint8List(320 * 192 * 3 ~/ 2), 1);
+      } else {
+        await encoder.addI420Frame(Uint8List(320 * 192 * 3 ~/ 2), 1);
+      }
       await expectLater(
-        encoder.tryNativeNV12(1, (_) async {
+        encoder.tryNativeFrame(1, (_) async {
           await token.cancel();
           await encoder.dispose();
           return false;
@@ -495,7 +503,38 @@ void main() {
         ),
       );
     },
-    skip: !Platform.isWindows,
+    skip: !Platform.isWindows && !Platform.isMacOS,
+  );
+
+  test(
+    'VideoToolbox rejects a queued token with no published pixel buffer',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_pixel_');
+      addTearDown(() => dir.delete(recursive: true));
+      await initializeMediaRuntime();
+      final encoder = await ComposeVideoEncoder.open(
+        file: File('${dir.path}/missing.mp4'),
+        width: 320,
+        height: 192,
+        fps: 24,
+        crf: 18,
+        cancellation: MediaCancellation(),
+      );
+      addTearDown(encoder.dispose);
+      // Apple 由编码线程取走像素，入队成功后仍须把缺帧错误传回调用方。
+      expect(await encoder.tryNativeFrame(1, (_) async => true), isTrue);
+      await expectLater(
+        encoder.finish(),
+        throwsA(
+          isA<MediaException>().having(
+            (e) => e.reason,
+            'reason',
+            MediaFailure.encoding_failed,
+          ),
+        ),
+      );
+    },
+    skip: !Platform.isMacOS && !Platform.isIOS,
   );
 
   test(

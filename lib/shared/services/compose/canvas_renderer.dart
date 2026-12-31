@@ -294,7 +294,11 @@ class ComposeCanvasRenderer {
       first = stop;
     }
 
-    if (!preview && Platform.isWindows && enableGpu && encoder.prefersNV12) {
+    if (!preview &&
+        enableGpu &&
+        decoder.enableTextures &&
+        ui.PlatformDispatcher.instance.engineId != null &&
+        encoder.supportsNativeFrames) {
       final size = _outputSize(width, height, scale);
       for (final (i, plan) in plans.indexed) {
         if (cancellation.cancelled) {
@@ -316,7 +320,7 @@ class ComposeCanvasRenderer {
         }
         await composeUntil(i);
         final next = frameAt(i + 1);
-        if (await encoder.tryNativeNV12(next - plan.frame, fill)) {
+        if (await encoder.tryNativeFrame(next - plan.frame, fill)) {
           _draws++;
           _nativeFrames++;
           first = i + 1;
