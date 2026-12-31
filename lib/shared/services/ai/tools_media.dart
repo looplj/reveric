@@ -15,20 +15,52 @@ extension _MediaCommands on _AiToolManagerRunMixin {
     final action = spec.subcommand;
     final image = spec.command == 'images';
     final audio = spec.command == 'audios';
+    final tracking =
+        spec.command == 'videos' &&
+        {'track', 'correct_track', 'inspect_track'}.contains(action);
     final fileRead = image || action == 'metadata';
     _productionCommandKeys(options, {
       'asset_id',
-      'work_id',
-      'path',
-      if (action == 'frames')
-        'timestamps_ms'
-      else if (!fileRead) ...{
-        'start_ms',
-        'end_ms',
-        if (action == 'watch') 'offset',
-        if (audio && action == 'inspect') 'window_ms',
+      if (tracking) ...{
+        if (action != 'track') 'track_id',
+        if (action != 'inspect_track') 'keys',
+        'offset',
+        'limit',
+      } else ...{
+        'work_id',
+        'path',
+        if (action == 'frames')
+          'timestamps_ms'
+        else if (!fileRead) ...{
+          'start_ms',
+          'end_ms',
+          if (action == 'watch') 'offset',
+          if (audio && action == 'inspect') 'window_ms',
+        },
       },
     });
+    if (tracking) {
+      if (action != 'track') {
+        _productionCommandText(options, 'track_id');
+      }
+      if (action != 'inspect_track' &&
+          (options['keys'] is! List ||
+              (options['keys'] as List).any(
+                (e) => e is! Map<String, dynamic>,
+              ))) {
+        throw const FormatException('Provide frame selection keys.');
+      }
+      final start = options['offset'] ?? 0, count = options['limit'] ?? 16;
+      if (start is! int ||
+          start < 0 ||
+          count is! int ||
+          count < 1 ||
+          count > 200) {
+        throw const FormatException(
+          'Expected offset >= 0 and limit in 1..200.',
+        );
+      }
+    }
     final assetInput = options.containsKey('asset_id');
     if (assetInput == options.containsKey('path')) {
       throw const FormatException('Specify exactly one of asset_id or path.');
@@ -82,6 +114,37 @@ extension _MediaCommands on _AiToolManagerRunMixin {
       options,
       kind: kind,
     );
+    if (tracking) {
+      final context = _currentToolExecutionContext;
+      if (context == null) {
+        throw const ToolOperationException(
+          'unavailable',
+          'Tracking requires a session.',
+        );
+      }
+      return operationHost!.operations.start(
+        context: context,
+        callId: _activeRunCallId ?? '',
+        workId: host.canvas.novelId,
+        kind: spec.operation,
+        targetPath: '/assets/$id',
+        toolName: 'Run',
+        background: action != 'inspect_track',
+        input: options,
+        verifyTarget: () async {
+          final current = await _resolveMediaAsset(
+            host,
+            id,
+            options,
+            kind: 'video',
+          );
+          if (current.file.path != file.path) {
+            throw const ToolOperationException('conflict', 'Video changed.');
+          }
+        },
+        execute: (op) => runTrackingAction(action, options, file, op),
+      );
+    }
     final files = SessionFiles(
       root: host.canvas.library.root.path,
       novelId: host.canvas.novelId,

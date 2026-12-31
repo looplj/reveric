@@ -29,3 +29,9 @@ Windows x64 从准备脚本指定的源码构建裁剪库，构建前校验源�
 升级模型或运行库时，重新核对 `required_operators.config`，覆盖优化器生成的融合算子，
 运行原生测试、数值比较和桌面媒体集成测试，再检查各平台打包与动态库加载。
 Windows 与 macOS 12 实机验收不由本机 ARM64 构建结果替代。
+
+## SAM 2.1 Tiny
+
+- 本地追踪入口为 `depth-native/tracking.cpp`。视频追踪按点或框逐帧产生蒙版，使用同一个桌面 CPU 运行库和独立进程。
+- 上游 [Meta SAM 2](https://github.com/facebookresearch/sam2)，[Diffusion Studio 512×512 FP16 ONNX 模型](https://huggingface.co/diffusionstudio/sam2.1-tiny-video-onnx-fp16/tree/66673b5db39371b7dd7847f4d3bc0d4f4179b79e)，Apache-2.0。模型由客户端按需下载，不打包进应用。五张图和常数文件各自的散列、字节数在 [模型清单](../lib/shared/services/tracking/models.dart)。
+- 更新时使用 ORT 1.31.0 的 CPU 执行器、ORT_ENABLE_BASIC 级别，合并五份原始图和优化后图的算子到 `required_operators.config`，保留深度估计所需算子。更改清单将刷新两平台裁剪库缓存。

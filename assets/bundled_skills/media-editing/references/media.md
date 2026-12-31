@@ -39,3 +39,13 @@ Codemode 可用 `inspect` 和 `metadata` 批量分析数据。图片、拼图、
 ```json
 {"command":"videos","subcommand":"frames","options":{"path":"{file_path}","timestamps_ms":[0,1000,3000]}}
 ```
+
+## 主体追踪
+
+macOS 和 Windows 本地追踪使用作品视频的 `asset_id`。首次处理需下载约 83 MB 模型，随后可以离线处理。先检查目标帧；坐标是未裁剪、按显示方向摆正的原画面比例，左上为 (0,0)，右下为 (1,1)。帧号从原视频首帧 0 起算，变帧率素材不能按剪辑帧率换算。
+
+- `videos track` 传 `asset_id` 和 `keys`。每个锚点含 `frame`，以及 `box: [左,上,右,下]` 或 `points: [[x,y,1]]`（1 选中，0 排除）。同一帧的点合并到一个锚点。首次选中后向前后追踪整段原片。
+- `videos inspect_track` 传原 `asset_id` 和 `track_id`。返回 `frame_count` 和 `frames`（frame、time_us、box，丢失为 null）。可传 `offset` 和 `limit`（默认 16，最多 200）。检查遮挡和快速运动处。
+- `videos correct_track` 传同一素材、原 `track_id` 与纠正用的 `keys`。同帧替换，其余锚点保留。使用结果中的新 `track_id`。
+
+追踪和纠正在后台执行，等待任务成功再使用 `track_id`。换源后重新定位，不复用其他视频的坐标。

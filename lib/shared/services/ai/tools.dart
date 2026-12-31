@@ -38,6 +38,7 @@ import '../../models/production/style.dart';
 import '../../models/storyboard/prompt.dart';
 import '../../models/production/panorama.dart';
 import 'media/editing.dart';
+import 'media/tracking.dart';
 import 'files/reader.dart';
 import 'files/session_files.dart';
 import '../production/ffmpeg_runner.dart';

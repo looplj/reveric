@@ -10,9 +10,12 @@
 #include <windows.h>
 #endif
 
+int track(const char* model_dir, const char* job_dir);
+
 int execute(int argc, char** argv) {
     const bool job = argc == 10 && std::string(argv[1]) == "--job";
-    if (job) {
+    const bool tracking = argc == 4 && std::string(argv[1]) == "--track";
+    if (job || tracking) {
         --argc;
         ++argv;
         // The pipe is owned by the host. EOF also terminates inference when the
@@ -22,6 +25,9 @@ int execute(int argc, char** argv) {
             std::getline(std::cin, command);
             std::_Exit(130);
         }).detach();
+        if (tracking) {
+            return track(argv[1], argv[2]);
+        }
     }
     if (argc != 9) {
         std::cerr << "Usage: reveric-depth-native MODEL RGB FLOATS GRAY WIDTH HEIGHT FRAMES PROVIDER\n";

@@ -261,6 +261,9 @@ mixin _AiToolManagerRunMixin
       ),
     }),
     'videos': _mediaReader(const {
+      'track': _RunCodemodeAccess.write(),
+      'inspect_track': _RunCodemodeAccess.read(),
+      'correct_track': _RunCodemodeAccess.write(),
       'metadata': _RunCodemodeAccess.read(),
       'inspect': _RunCodemodeAccess.read(),
       'visualize': _directImage,
