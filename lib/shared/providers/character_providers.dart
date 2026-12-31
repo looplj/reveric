@@ -46,13 +46,14 @@ final characterCommandsProvider = FutureProvider.autoDispose
     });
 
 final characterProfilesProvider = StreamProvider.autoDispose
-    .family<List<CharacterProfile>, WorkRef>((ref, work) async* {
+    .family<List<CharacterProfile>, WorkRef>((ref, work) {
       if (work.source != localSource) {
-        yield* watchRemoteReading(ref, work, remoteProfiles);
-        return;
+        return watchRemoteReading(ref, work, remoteProfiles);
       }
-      final queries = await ref.watch(characterQueriesProvider(work).future);
-      yield* queries.watchProfiles();
+      return ref
+          .watch(characterQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchProfiles());
     });
 
 final characterProfileProvider = FutureProvider.autoDispose

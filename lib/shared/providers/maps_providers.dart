@@ -46,33 +46,36 @@ Future<MapCommands> mapCommands(Ref ref, WorkRef work) async {
 }
 
 @riverpod
-Stream<List<Location>> locations(Ref ref, WorkRef work) async* {
+Stream<List<Location>> locations(Ref ref, WorkRef work) {
   if (work.source != localSource) {
-    yield* watchRemoteReading(ref, work, remoteLocations);
-    return;
+    return watchRemoteReading(ref, work, remoteLocations);
   }
-  final queries = await ref.watch(mapQueriesProvider(work).future);
-  yield* queries.watchLocations(work);
+  return ref
+      .watch(mapQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchLocations(work));
 }
 
 @riverpod
-Stream<List<NovelMap>> maps(Ref ref, WorkRef work) async* {
+Stream<List<NovelMap>> maps(Ref ref, WorkRef work) {
   if (work.source != localSource) {
-    yield* watchRemoteReading(ref, work, remoteMaps);
-    return;
+    return watchRemoteReading(ref, work, remoteMaps);
   }
-  final queries = await ref.watch(mapQueriesProvider(work).future);
-  yield* queries.watchMaps(work);
+  return ref
+      .watch(mapQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchMaps(work));
 }
 
 @riverpod
-Stream<List<MapLocation>> mapLocations(Ref ref, MapRef target) async* {
+Stream<List<MapLocation>> mapLocations(Ref ref, MapRef target) {
   if (target.work.source != localSource) {
-    yield* watchRemoteReading(ref, target.work, remoteMarkers, {
+    return watchRemoteReading(ref, target.work, remoteMarkers, {
       'mapId': target.mapId,
     });
-    return;
   }
-  final queries = await ref.watch(mapQueriesProvider(target.work).future);
-  yield* queries.watchMapLocations(target);
+  return ref
+      .watch(mapQueriesProvider(target.work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchMapLocations(target));
 }

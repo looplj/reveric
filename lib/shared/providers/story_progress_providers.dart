@@ -42,21 +42,20 @@ final storyProgressCommandsProvider = FutureProvider.autoDispose
     });
 
 final currentStateSnapshotProvider = StreamProvider.autoDispose
-    .family<NovelStateSnapshot?, WorkRef>((ref, work) async* {
+    .family<NovelStateSnapshot?, WorkRef>((ref, work) {
       if (work.source != localSource) {
-        yield* watchRemoteReading(ref, work, remoteSnapshot);
-        return;
+        return watchRemoteReading(ref, work, remoteSnapshot);
       }
-      final queries = await ref.watch(
-        storyProgressQueriesProvider(work).future,
-      );
-      yield* queries.watchCurrent(work);
+      return ref
+          .watch(storyProgressQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchCurrent(work));
     });
 
 final overviewAgentRuleCountProvider = StreamProvider.autoDispose
-    .family<int, WorkRef>((ref, work) async* {
-      final queries = await ref.watch(
-        storyProgressQueriesProvider(work).future,
-      );
-      yield* queries.watchAgentRuleCount(work);
+    .family<int, WorkRef>((ref, work) {
+      return ref
+          .watch(storyProgressQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchAgentRuleCount(work));
     });

@@ -229,7 +229,7 @@ final class ScreenplayOutlineProvider
   }
 }
 
-String _$screenplayOutlineHash() => r'149c84b451f88e151b931211aa0512580f13a84a';
+String _$screenplayOutlineHash() => r'aa188e45219082e8df2749461a8eff1e52f835d3';
 
 final class ScreenplayOutlineFamily extends $Family
     with
@@ -310,7 +310,7 @@ final class ScreenplayBeatsProvider
   }
 }
 
-String _$screenplayBeatsHash() => r'69f48cdecbd3e1d9ea5e46f5ce50e8685d885290';
+String _$screenplayBeatsHash() => r'448d66c82406aa3490a279fe386dc5fff274c0b7';
 
 final class ScreenplayBeatsFamily extends $Family
     with

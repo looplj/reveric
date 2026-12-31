@@ -216,7 +216,7 @@ final class CanvasesProvider
   }
 }
 
-String _$canvasesHash() => r'b55de790d43176c728bf41f9a2a6ec54ddf9acb4';
+String _$canvasesHash() => r'686cf8c8f8b2a8003b2ec47cee637228e3b55ce0';
 
 final class CanvasesFamily extends $Family
     with $FunctionalFamilyOverride<Stream<List<CanvasEntry>>, WorkRef> {
@@ -552,7 +552,7 @@ final class CanvasContentStreamProvider
 }
 
 String _$canvasContentStreamHash() =>
-    r'd471d980907105c2253aa4f2c5b4822993bf51c1';
+    r'b20d4ee50ec478b91baa848d78b25c95c0b6076e';
 
 final class CanvasContentStreamFamily extends $Family
     with $FunctionalFamilyOverride<Stream<CanvasContent>, CanvasRef> {
@@ -627,7 +627,7 @@ final class CanvasEntryProvider
   }
 }
 
-String _$canvasEntryHash() => r'716f610e368ad022f56eb323a8b85f60d5d00a12';
+String _$canvasEntryHash() => r'c9b3e8952e63b0794d6e93a1ae2bed60a6ba1e1a';
 
 final class CanvasEntryFamily extends $Family
     with $FunctionalFamilyOverride<Stream<CanvasEntry?>, CanvasRef> {

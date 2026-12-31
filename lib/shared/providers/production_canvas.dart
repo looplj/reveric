@@ -64,7 +64,7 @@ final productionCanvasCommandsProvider = FutureProvider.autoDispose
     });
 
 final productionCanvasSnapshotProvider = StreamProvider.autoDispose
-    .family<ProductionCanvasSnapshot, CanvasRef>((ref, target) async* {
+    .family<ProductionCanvasSnapshot, CanvasRef>((ref, target) {
       if (target.work.source != localSource) {
         final client = ref.watch(
           remoteAccessProvider.select(
@@ -72,17 +72,16 @@ final productionCanvasSnapshotProvider = StreamProvider.autoDispose
           ),
         );
         if (client != null) {
-          yield* client.watch(remoteCanvasSnapshot, {
+          return client.watch(remoteCanvasSnapshot, {
             'workId': target.work.workId,
             'canvasId': target.canvasId,
           });
-          return;
         }
       }
-      final queries = await ref.watch(
-        productionCanvasQueriesProvider(target.work).future,
-      );
-      yield* queries.watchSnapshot(target);
+      return ref
+          .watch(productionCanvasQueriesProvider(target.work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchSnapshot(target));
     });
 
 /// 一次性定位请求：从对话卡片打开制作画布时选中并平移到指定节点。

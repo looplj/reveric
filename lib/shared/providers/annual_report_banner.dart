@@ -17,20 +17,23 @@ final _log = AppLogger.forModule('AnnualReport');
 String _dismissalKey(int year) => 'annual_report.home.dismissed.$year';
 
 final annualReportDismissedProvider = StreamProvider.autoDispose
-    .family<bool, int>((ref, year) async* {
-      final key = _dismissalKey(year);
-      final dao = ref.watch(appDatabaseProvider).appSettingsDao;
-      try {
-        yield* dao.watch(key).map((value) => value == '1').distinct();
-      } catch (error, stack) {
-        _log.error(
-          '[DB] table=app_settings op=SELECT id=$key',
-          error: error,
-          stackTrace: stack,
-        );
-        rethrow;
-      }
-    });
+    .family<bool, int>(
+      (ref, year) =>
+          _watchDismissal(ref.watch(appDatabaseProvider), _dismissalKey(year)),
+    );
+
+Stream<bool> _watchDismissal(AppDatabase db, String key) async* {
+  try {
+    yield* db.appSettingsDao.watch(key).map((value) => value == '1').distinct();
+  } catch (error, stack) {
+    _log.error(
+      '[DB] table=app_settings op=SELECT id=$key',
+      error: error,
+      stackTrace: stack,
+    );
+    rethrow;
+  }
+}
 
 Future<void> dismissAnnualReportBanner(AppDatabase db, int year) async {
   final key = _dismissalKey(year);

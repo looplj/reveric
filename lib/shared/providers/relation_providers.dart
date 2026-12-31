@@ -38,30 +38,33 @@ relationsForEntityProvider({
 }
 
 final relationDetailProvider = StreamProvider.autoDispose
-    .family<EntityRelation?, RelationRef>((ref, target) async* {
+    .family<EntityRelation?, RelationRef>((ref, target) {
       if (target.work.source != localSource) {
-        yield* watchRemoteReading(ref, target.work, remoteRelationDetail, {
+        return watchRemoteReading(ref, target.work, remoteRelationDetail, {
           'relationId': target.relationId,
         });
-        return;
       }
-      final queries = await ref.watch(
-        relationQueriesProvider(target.work).future,
-      );
-      yield* queries.watchRelationById(target);
+      return ref
+          .watch(relationQueriesProvider(target.work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchRelationById(target));
     });
 
 final relationCurrentProvider = StreamProvider.autoDispose
-    .family<RelationSummary?, RelationRef>((ref, target) async* {
+    .family<RelationSummary?, RelationRef>((ref, target) {
       if (target.work.source != localSource) {
-        final rows = await ref.watch(allRelationsProvider(target.work).future);
-        yield rows.where((row) => row.id == target.relationId).firstOrNull;
-        return;
+        return ref
+            .watch(allRelationsProvider(target.work).future)
+            .asStream()
+            .map(
+              (rows) =>
+                  rows.where((row) => row.id == target.relationId).firstOrNull,
+            );
       }
-      final queries = await ref.watch(
-        relationQueriesProvider(target.work).future,
-      );
-      yield* queries.watchRelationSummaryById(target);
+      return ref
+          .watch(relationQueriesProvider(target.work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchRelationSummaryById(target));
     });
 
 final relationQueriesProvider = FutureProvider.autoDispose

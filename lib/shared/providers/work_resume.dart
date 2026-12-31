@@ -50,49 +50,44 @@ StreamProviderFamily<ChapterResume?, WorkRef> _chapterPreview({
 });
 
 final screenplayResumeProvider = StreamProvider.autoDispose
-    .family<ScreenplayResume?, WorkRef>((ref, work) async* {
+    .family<ScreenplayResume?, WorkRef>((ref, work) {
       if (work.source != localSource) {
-        yield* watchRemoteReading(ref, work, remoteScreenplayResume);
-        return;
+        return watchRemoteReading(ref, work, remoteScreenplayResume);
       }
-      final root = await ref.watch(screenplayRootProvider(work).future);
-      if (!ref.mounted) {
-        return;
-      }
-      if (root == null) {
-        yield null;
-        return;
-      }
-      final state = ref.watch(screenplayWorkspaceStateControllerProvider(work));
-      final (episodes, seasons) = await (
-        ref.watch(screenplayEpisodesOfScreenplayProvider(work, root.id).future),
-        ref.watch(screenplaySeasonsProvider(work, root.id).future),
-      ).wait;
-      if (!ref.mounted) {
-        return;
-      }
-      final episode =
-          episodes.where((e) => e.id == state.episodeId).firstOrNull ??
-          episodes.where((e) => e.seasonId == state.seasonId).firstOrNull ??
-          episodes.firstOrNull;
-      if (episode == null) {
-        yield null;
-        return;
-      }
-      final season = seasons.where((s) => s.id == episode.seasonId).firstOrNull;
-      final previews = await ref.watch(
-        screenplayEpisodeScriptPreviewProvider(work, episode.id).future,
-      );
-      final (:preview, :quote) = screenplayContinuePoint(
-        previews,
-        state.sceneId,
-      );
-      yield (
-        seasonNumber: seasons.length > 1 ? season?.seasonNumber : null,
-        episodeId: episode.id,
-        episodeNumber: episode.episodeNumber,
-        episodeTitle: episode.title.trim(),
-        scene: preview?.scene,
-        excerpt: quote,
-      );
+      return _localScreenplayResume(ref, work).asStream();
     });
+
+Future<ScreenplayResume?> _localScreenplayResume(Ref ref, WorkRef work) async {
+  final root = await ref.watch(screenplayRootProvider(work).future);
+  if (!ref.mounted || root == null) {
+    return null;
+  }
+  final state = ref.watch(screenplayWorkspaceStateControllerProvider(work));
+  final (episodes, seasons) = await (
+    ref.watch(screenplayEpisodesOfScreenplayProvider(work, root.id).future),
+    ref.watch(screenplaySeasonsProvider(work, root.id).future),
+  ).wait;
+  if (!ref.mounted) {
+    return null;
+  }
+  final episode =
+      episodes.where((e) => e.id == state.episodeId).firstOrNull ??
+      episodes.where((e) => e.seasonId == state.seasonId).firstOrNull ??
+      episodes.firstOrNull;
+  if (episode == null) {
+    return null;
+  }
+  final season = seasons.where((s) => s.id == episode.seasonId).firstOrNull;
+  final previews = await ref.watch(
+    screenplayEpisodeScriptPreviewProvider(work, episode.id).future,
+  );
+  final (:preview, :quote) = screenplayContinuePoint(previews, state.sceneId);
+  return (
+    seasonNumber: seasons.length > 1 ? season?.seasonNumber : null,
+    episodeId: episode.id,
+    episodeNumber: episode.episodeNumber,
+    episodeTitle: episode.title.trim(),
+    scene: preview?.scene,
+    excerpt: quote,
+  );
+}

@@ -54,11 +54,13 @@ Stream<List<ScreenplayOutlineEntry>> screenplayOutline(
   Ref ref,
   WorkRef work,
   String episodeId,
-) async* {
-  final queries = await ref.watch(
-    screenplayOutlineQueriesProvider(work).future,
-  );
-  yield* queries.watchOutline((work: work, episodeId: episodeId));
+) {
+  return ref
+      .watch(screenplayOutlineQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand(
+        (queries) => queries.watchOutline((work: work, episodeId: episodeId)),
+      );
 }
 
 @riverpod
@@ -66,9 +68,11 @@ Stream<List<ScreenplayBeatSummary>> screenplayBeats(
   Ref ref,
   WorkRef work,
   String episodeId,
-) async* {
-  final queries = await ref.watch(
-    screenplayOutlineQueriesProvider(work).future,
-  );
-  yield* queries.watchBeats((work: work, episodeId: episodeId));
+) {
+  return ref
+      .watch(screenplayOutlineQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand(
+        (queries) => queries.watchBeats((work: work, episodeId: episodeId)),
+      );
 }

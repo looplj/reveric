@@ -46,15 +46,16 @@ final documentCommandsProvider = FutureProvider.autoDispose
     });
 
 final documentsProvider = StreamProvider.autoDispose
-    .family<List<Document>, ({WorkRef work, String type})>((ref, key) async* {
+    .family<List<Document>, ({WorkRef work, String type})>((ref, key) {
       if (key.work.source != localSource) {
-        yield* watchRemoteReading(ref, key.work, remoteDocuments, {
+        return watchRemoteReading(ref, key.work, remoteDocuments, {
           'type': key.type,
         });
-        return;
       }
-      final queries = await ref.watch(documentQueriesProvider(key.work).future);
-      yield* queries.watchDocuments(key.work, key.type);
+      return ref
+          .watch(documentQueriesProvider(key.work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchDocuments(key.work, key.type));
     });
 
 /// 本机选择器交付的路径仅由本机导入流程使用。

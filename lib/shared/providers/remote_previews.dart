@@ -19,58 +19,56 @@ import 'production_canvas.dart';
 import 'remote_access_providers.dart';
 
 final editingPreviewDocumentProvider = StreamProvider.autoDispose
-    .family<PreviewDocument<EditingDocument>, PreviewTarget>((
-      ref,
-      target,
-    ) async* {
+    .family<PreviewDocument<EditingDocument>, PreviewTarget>((ref, target) {
       final work = target.canvas.work;
       if (work.source != localSource) {
-        yield* ref
+        return ref
             .watch(remoteClientProvider(work.source))
             .watch(editingDocument, previewArgs(target));
-        return;
       }
-      final queries = await ref.watch(
-        productionCanvasQueriesProvider(work).future,
-      );
-      yield* queries.watchEditing(target.canvas, target.id).map((row) {
-        if (row == null) {
-          throw StateError('editing.unavailable');
-        }
-        return (
-          title: row.title,
-          version: row.revision,
-          document: row.document,
-        );
-      });
+      return ref
+          .watch(productionCanvasQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand(
+            (queries) => queries.watchEditing(target.canvas, target.id),
+          )
+          .map((row) {
+            if (row == null) {
+              throw StateError('editing.unavailable');
+            }
+            return (
+              title: row.title,
+              version: row.revision,
+              document: row.document,
+            );
+          });
     });
 
 final directorPreviewDocumentProvider = StreamProvider.autoDispose
-    .family<PreviewDocument<DirectorDocument?>, PreviewTarget>((
-      ref,
-      target,
-    ) async* {
+    .family<PreviewDocument<DirectorDocument?>, PreviewTarget>((ref, target) {
       final work = target.canvas.work;
       if (work.source != localSource) {
-        yield* ref
+        return ref
             .watch(remoteClientProvider(work.source))
             .watch(directorDocument, previewArgs(target));
-        return;
       }
-      final queries = await ref.watch(
-        productionCanvasQueriesProvider(work).future,
-      );
-      yield* queries.watchStaging(target.canvas, target.id).map((row) {
-        if (row == null) {
-          throw StateError('director.unavailable');
-        }
-        final data = row.document;
-        return (
-          title: row.title,
-          version: row.version,
-          document: data == null ? null : DirectorDocument.fromJson(data),
-        );
-      });
+      return ref
+          .watch(productionCanvasQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand(
+            (queries) => queries.watchStaging(target.canvas, target.id),
+          )
+          .map((row) {
+            if (row == null) {
+              throw StateError('director.unavailable');
+            }
+            final data = row.document;
+            return (
+              title: row.title,
+              version: row.version,
+              document: data == null ? null : DirectorDocument.fromJson(data),
+            );
+          });
     });
 
 /// 已订阅画布拿到节点标题、时长与版本。只有可见的卡片才读取首帧。

@@ -46,8 +46,17 @@ final toolPermissionRulesProvider = StreamProvider.autoDispose
 
 /// 某会话等待用户决定的审批请求；审批卡、运行条和悬浮球共用这一份。
 final pendingToolApprovalsProvider = StreamProvider.autoDispose
-    .family<List<AiToolApprovalRequest>, String>((ref, sessionId) async* {
-      final approvals = ref.watch(aiToolApprovalControllerProvider);
-      yield approvals.pendingFor(sessionId);
-      yield* approvals.stream.map((_) => approvals.pendingFor(sessionId));
-    });
+    .family<List<AiToolApprovalRequest>, String>(
+      (ref, sessionId) => _pendingApprovals(
+        ref.watch(aiToolApprovalControllerProvider),
+        sessionId,
+      ),
+    );
+
+Stream<List<AiToolApprovalRequest>> _pendingApprovals(
+  AiToolApprovalController approvals,
+  String sessionId,
+) async* {
+  yield approvals.pendingFor(sessionId);
+  yield* approvals.stream.map((_) => approvals.pendingFor(sessionId));
+}

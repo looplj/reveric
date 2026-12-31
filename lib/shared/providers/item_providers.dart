@@ -45,13 +45,14 @@ final itemCommandsProvider = FutureProvider.autoDispose
     });
 
 final itemsProvider = StreamProvider.autoDispose
-    .family<List<Item>, ({WorkRef work, String type})>((ref, key) async* {
+    .family<List<Item>, ({WorkRef work, String type})>((ref, key) {
       if (key.work.source != localSource) {
-        yield* watchRemoteReading(ref, key.work, remoteItems, {
+        return watchRemoteReading(ref, key.work, remoteItems, {
           'type': key.type,
         });
-        return;
       }
-      final queries = await ref.watch(itemQueriesProvider(key.work).future);
-      yield* queries.watchItems(key.work, key.type);
+      return ref
+          .watch(itemQueriesProvider(key.work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchItems(key.work, key.type));
     });

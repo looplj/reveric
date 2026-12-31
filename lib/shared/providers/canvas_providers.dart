@@ -48,9 +48,11 @@ Future<CanvasCommands> canvasCommands(Ref ref, WorkRef work) async {
 }
 
 @riverpod
-Stream<List<CanvasEntry>> canvases(Ref ref, WorkRef work) async* {
-  final queries = await ref.watch(canvasQueriesProvider(work).future);
-  yield* queries.watchCanvases(work);
+Stream<List<CanvasEntry>> canvases(Ref ref, WorkRef work) {
+  return ref
+      .watch(canvasQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchCanvases(work));
 }
 
 /// 一条整剧摘要流供所有场次节点共享；父级变化也使标题、位置与有效性刷新。
@@ -134,15 +136,19 @@ class CanvasAiActivityNotifier extends _$CanvasAiActivityNotifier {
 }
 
 @riverpod
-Stream<CanvasContent> canvasContentStream(Ref ref, CanvasRef target) async* {
-  final queries = await ref.watch(canvasQueriesProvider(target.work).future);
-  yield* queries.watchCanvasContent(target);
+Stream<CanvasContent> canvasContentStream(Ref ref, CanvasRef target) {
+  return ref
+      .watch(canvasQueriesProvider(target.work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchCanvasContent(target));
 }
 
 @riverpod
-Stream<CanvasEntry?> canvasEntry(Ref ref, CanvasRef target) async* {
-  final queries = await ref.watch(canvasQueriesProvider(target.work).future);
-  yield* queries.watchCanvasById(target);
+Stream<CanvasEntry?> canvasEntry(Ref ref, CanvasRef target) {
+  return ref
+      .watch(canvasQueriesProvider(target.work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchCanvasById(target));
 }
 
 /// 场次及其父级变化时重新判断引用有效性。

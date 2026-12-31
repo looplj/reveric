@@ -306,7 +306,7 @@ final class StoryboardShotsProvider
   }
 }
 
-String _$storyboardShotsHash() => r'8d7e7cb5f8bb92c4a6133ce7159810bf8acbb72d';
+String _$storyboardShotsHash() => r'4fc99c8ee8aa7ff3aee218abac041ab0d0a5fbbe';
 
 final class StoryboardShotsFamily extends $Family
     with
@@ -384,7 +384,7 @@ final class ProductionClipProvider
   }
 }
 
-String _$productionClipHash() => r'16ba2834c35605df12ae78eeac5dc35018e9ffcd';
+String _$productionClipHash() => r'2a3b37d1119c38fe204b5556f4d92893e023c121';
 
 final class ProductionClipFamily extends $Family
     with

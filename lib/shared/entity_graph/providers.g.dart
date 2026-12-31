@@ -66,7 +66,7 @@ final class AllRelationsProvider
   }
 }
 
-String _$allRelationsHash() => r'e302b91dcdff1f1069d270b55feca1d94200493f';
+String _$allRelationsHash() => r'692bc081abc44ab2d4899ab7cc33891b0d8ec4c0';
 
 final class AllRelationsFamily extends $Family
     with $FunctionalFamilyOverride<Stream<List<RelationSummary>>, WorkRef> {

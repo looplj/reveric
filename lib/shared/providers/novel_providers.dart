@@ -304,9 +304,11 @@ Future<WorkingChangeCommands> workingChangeCommands(
 }
 
 @riverpod
-Stream<List<WorkingChange>> workingChanges(Ref ref, WorkRef work) async* {
-  final queries = await ref.watch(workingChangeQueriesProvider(work).future);
-  yield* queries.watchChanges(work);
+Stream<List<WorkingChange>> workingChanges(Ref ref, WorkRef work) {
+  return ref
+      .watch(workingChangeQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchChanges(work));
 }
 
 @riverpod
@@ -314,13 +316,17 @@ Stream<List<WorkingChange>> sessionChanges(
   Ref ref,
   WorkRef work,
   String? sessionId,
-) async* {
+) {
   if (sessionId == null || sessionId.isEmpty) {
-    yield const [];
-    return;
+    return Stream.value(const <WorkingChange>[]);
   }
-  final queries = await ref.watch(workingChangeQueriesProvider(work).future);
-  yield* queries.watchSessionChanges((work: work, sessionId: sessionId));
+  return ref
+      .watch(workingChangeQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand(
+        (queries) =>
+            queries.watchSessionChanges((work: work, sessionId: sessionId)),
+      );
 }
 
 @riverpod
@@ -328,13 +334,15 @@ Stream<List<WorkingFieldReview>> workingFieldReviews(
   Ref ref,
   WorkRef work,
   List<WorkingChange> changes,
-) async* {
+) {
   // 作品元数据在应用库中，不会触发内容库的表更新通知。
   if (changes.any((row) => row.resourceType == 'novel')) {
     ref.watch(novelProvider(work));
   }
-  final queries = await ref.watch(workingChangeQueriesProvider(work).future);
-  yield* queries.watchFieldReviews(work, changes);
+  return ref
+      .watch(workingChangeQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchFieldReviews(work, changes));
 }
 
 @riverpod
@@ -381,9 +389,11 @@ Stream<List<ChangeCommit>> changeCommits(
   Ref ref, {
   required WorkRef work,
   int? limit,
-}) async* {
-  final queries = await ref.watch(changeHistoryQueriesProvider(work).future);
-  yield* queries.watchCommits(work, limit: limit);
+}) {
+  return ref
+      .watch(changeHistoryQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchCommits(work, limit: limit));
 }
 
 @riverpod
@@ -558,12 +568,16 @@ Stream<List<RelationSummary>> entityRelations(
   required String entityType,
   required String entityId,
   String? relationType,
-}) async* {
-  final queries = await ref.watch(relationQueriesProvider(work).future);
-  yield* queries.watchRelationsForEntity(
-    work,
-    entityType: entityType,
-    entityId: entityId,
-    relationType: relationType,
-  );
+}) {
+  return ref
+      .watch(relationQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand(
+        (queries) => queries.watchRelationsForEntity(
+          work,
+          entityType: entityType,
+          entityId: entityId,
+          relationType: relationType,
+        ),
+      );
 }

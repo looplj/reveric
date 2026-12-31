@@ -30,13 +30,14 @@ class EntityGraphNodeDetail {
 }
 
 @riverpod
-Stream<List<RelationSummary>> allRelations(Ref ref, WorkRef work) async* {
+Stream<List<RelationSummary>> allRelations(Ref ref, WorkRef work) {
   if (work.source != localSource) {
-    yield* watchRemoteReading(ref, work, remoteRelations);
-    return;
+    return watchRemoteReading(ref, work, remoteRelations);
   }
-  final queries = await ref.watch(relationQueriesProvider(work).future);
-  yield* queries.watchAllRelations(work);
+  return ref
+      .watch(relationQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchAllRelations(work));
 }
 
 @riverpod

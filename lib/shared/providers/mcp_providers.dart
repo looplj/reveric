@@ -30,9 +30,14 @@ final mcpSettingsProvider = StreamProvider<McpSettings>(
       .map(McpSettings.decode),
 );
 final mcpConnectionStatesProvider =
-    StreamProvider<Map<String, McpConnectionState>>((ref) async* {
-      final service = ref.watch(mcpSettingsServiceProvider);
-      await service.initialized;
-      yield service.runtime.states;
-      yield* service.runtime.changes;
-    });
+    StreamProvider<Map<String, McpConnectionState>>(
+      (ref) => _connectionStates(ref.watch(mcpSettingsServiceProvider)),
+    );
+
+Stream<Map<String, McpConnectionState>> _connectionStates(
+  McpSettingsService service,
+) async* {
+  await service.initialized;
+  yield service.runtime.states;
+  yield* service.runtime.changes;
+}

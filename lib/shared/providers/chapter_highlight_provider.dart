@@ -42,9 +42,9 @@ final chapterAnnotationCommandsProvider = FutureProvider.autoDispose
     });
 
 final chapterHighlightsProvider = StreamProvider.autoDispose
-    .family<List<ChapterHighlight>, ChapterRef>((ref, target) async* {
-      final queries = await ref.watch(
-        chapterAnnotationQueriesProvider(target.work).future,
-      );
-      yield* queries.watchHighlights(target);
+    .family<List<ChapterHighlight>, ChapterRef>((ref, target) {
+      return ref
+          .watch(chapterAnnotationQueriesProvider(target.work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchHighlights(target));
     });

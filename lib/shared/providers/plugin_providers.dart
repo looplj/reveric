@@ -50,11 +50,14 @@ final pluginHostServiceProvider = Provider<PluginHostService>((ref) {
   });
   return host;
 });
-final pluginStatusesProvider = StreamProvider<List<PluginStatus>>((ref) async* {
-  final host = ref.watch(pluginHostServiceProvider);
+final pluginStatusesProvider = StreamProvider<List<PluginStatus>>(
+  (ref) => _pluginStatuses(ref.watch(pluginHostServiceProvider)),
+);
+
+Stream<List<PluginStatus>> _pluginStatuses(PluginHostService host) async* {
   yield host.statuses;
   yield* host.changes;
-});
+}
 
 /// 只订阅声明缓存变化，不创建插件运行时或数据库依赖。
 final pluginProviderModelsRevisionProvider = Provider<int>((ref) {

@@ -61,9 +61,13 @@ Stream<List<ScreenplaySceneSummary>> screenplayScenes(
   Ref ref,
   WorkRef work,
   String episodeId,
-) async* {
-  final queries = await ref.watch(screenplaySceneQueriesProvider(work).future);
-  yield* queries.watchScenes((work: work, episodeId: episodeId));
+) {
+  return ref
+      .watch(screenplaySceneQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand(
+        (queries) => queries.watchScenes((work: work, episodeId: episodeId)),
+      );
 }
 
 @riverpod
@@ -71,18 +75,21 @@ Stream<Map<String, List<ScreenplaySceneSummary>>> screenplayScenesOfScreenplay(
   Ref ref,
   WorkRef work,
   String screenplayId,
-) async* {
+) {
   if (work.source != localSource) {
-    yield* watchRemoteReading(ref, work, remoteSeriesScenes, {
+    return watchRemoteReading(ref, work, remoteSeriesScenes, {
       'screenplayId': screenplayId,
     });
-    return;
   }
-  final queries = await ref.watch(screenplaySceneQueriesProvider(work).future);
-  yield* queries.watchScenesOfScreenplay((
-    work: work,
-    screenplayId: screenplayId,
-  ));
+  return ref
+      .watch(screenplaySceneQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand(
+        (queries) => queries.watchScenesOfScreenplay((
+          work: work,
+          screenplayId: screenplayId,
+        )),
+      );
 }
 
 @riverpod
@@ -90,9 +97,14 @@ Stream<List<ScreenplayAppearanceMatrixRow>> screenplayAppearanceMatrix(
   Ref ref,
   WorkRef work,
   String episodeId,
-) async* {
-  final queries = await ref.watch(screenplaySceneQueriesProvider(work).future);
-  yield* queries.watchAppearanceMatrix((work: work, episodeId: episodeId));
+) {
+  return ref
+      .watch(screenplaySceneQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand(
+        (queries) =>
+            queries.watchAppearanceMatrix((work: work, episodeId: episodeId)),
+      );
 }
 
 @riverpod
@@ -100,9 +112,13 @@ Stream<List<ScreenplayElement>> screenplaySceneElements(
   Ref ref,
   WorkRef work,
   String sceneId,
-) async* {
-  final queries = await ref.watch(screenplaySceneQueriesProvider(work).future);
-  yield* queries.watchElements((work: work, sceneId: sceneId));
+) {
+  return ref
+      .watch(screenplaySceneQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand(
+        (queries) => queries.watchElements((work: work, sceneId: sceneId)),
+      );
 }
 
 @riverpod
@@ -110,24 +126,27 @@ Stream<List<EpisodeScriptScenePreview>> screenplayEpisodeScriptPreview(
   Ref ref,
   WorkRef work,
   String episodeId,
-) async* {
+) {
   if (work.source != localSource) {
-    yield* watchRemoteReading(ref, work, remoteScript, {
+    return watchRemoteReading(ref, work, remoteScript, {
       'episodeId': episodeId,
     });
-    return;
   }
-  final queries = await ref.watch(screenplaySceneQueriesProvider(work).future);
-  yield* queries.watchEpisodeScriptPreview((work: work, episodeId: episodeId));
+  return ref
+      .watch(screenplaySceneQueriesProvider(work).future)
+      .asStream()
+      .asyncExpand(
+        (queries) => queries.watchEpisodeScriptPreview((
+          work: work,
+          episodeId: episodeId,
+        )),
+      );
 }
 
 @riverpod
-Stream<ScreenplayDocument> screenplayDocument(
-  Ref ref,
-  EpisodeRef episode,
-) async* {
-  final queries = await ref.watch(
-    screenplaySceneQueriesProvider(episode.work).future,
-  );
-  yield* queries.watchDocument(episode);
+Stream<ScreenplayDocument> screenplayDocument(Ref ref, EpisodeRef episode) {
+  return ref
+      .watch(screenplaySceneQueriesProvider(episode.work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchDocument(episode));
 }

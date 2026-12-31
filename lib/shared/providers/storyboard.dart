@@ -86,23 +86,19 @@ Future<StoryboardCommands> storyboardCommands(Ref ref, WorkRef work) async {
 }
 
 @riverpod
-Stream<List<ProductionClipRow>> storyboardShots(
-  Ref ref,
-  EpisodeRef episode,
-) async* {
-  final queries = await ref.watch(
-    storyboardQueriesProvider(episode.work).future,
-  );
-  yield* queries.watchShots(episode);
+Stream<List<ProductionClipRow>> storyboardShots(Ref ref, EpisodeRef episode) {
+  return ref
+      .watch(storyboardQueriesProvider(episode.work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchShots(episode));
 }
 
 @riverpod
-Stream<ProductionClipRow?> productionClip(
-  Ref ref,
-  ProductionClipRef clip,
-) async* {
-  final queries = await ref.watch(storyboardQueriesProvider(clip.work).future);
-  yield* queries.watchClip(clip);
+Stream<ProductionClipRow?> productionClip(Ref ref, ProductionClipRef clip) {
+  return ref
+      .watch(storyboardQueriesProvider(clip.work).future)
+      .asStream()
+      .asyncExpand((queries) => queries.watchClip(clip));
 }
 
 /// 画廊等独立装配已持有专属画布库，不能回到全局作品登记解析。

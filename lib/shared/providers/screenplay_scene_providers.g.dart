@@ -224,7 +224,7 @@ final class ScreenplayScenesProvider
   }
 }
 
-String _$screenplayScenesHash() => r'9a9860e9c31b3bf2ec6e0d3b2fac4f834fbee030';
+String _$screenplayScenesHash() => r'8fd797e3b7b86d5893151d92e50cff346a6b7837';
 
 final class ScreenplayScenesFamily extends $Family
     with
@@ -307,7 +307,7 @@ final class ScreenplayScenesOfScreenplayProvider
 }
 
 String _$screenplayScenesOfScreenplayHash() =>
-    r'df5d9d767a5cdecc63f8bc95e795ded214d379f6';
+    r'6a2083a77786d13ac8c505fd60559245f94af1a1';
 
 final class ScreenplayScenesOfScreenplayFamily extends $Family
     with
@@ -395,7 +395,7 @@ final class ScreenplayAppearanceMatrixProvider
 }
 
 String _$screenplayAppearanceMatrixHash() =>
-    r'1663b4c2b51ae4f84c8b3867fcb3f08c0439b126';
+    r'ad5c85022ca2331347d84585fc73f915804801b2';
 
 final class ScreenplayAppearanceMatrixFamily extends $Family
     with
@@ -481,7 +481,7 @@ final class ScreenplaySceneElementsProvider
 }
 
 String _$screenplaySceneElementsHash() =>
-    r'09bfa87eddfab88ea4c89d13f475ba00c549d930';
+    r'f7f194bf1494c7210b0b58a5b9d38138dd05d07a';
 
 final class ScreenplaySceneElementsFamily extends $Family
     with
@@ -565,7 +565,7 @@ final class ScreenplayEpisodeScriptPreviewProvider
 }
 
 String _$screenplayEpisodeScriptPreviewHash() =>
-    r'a7d59df1cd6979ed1e0d142043dc2f994b99586a';
+    r'cd4c0b482328cc4abdfa23902adec6dcca811e88';
 
 final class ScreenplayEpisodeScriptPreviewFamily extends $Family
     with
@@ -650,7 +650,7 @@ final class ScreenplayDocumentProvider
 }
 
 String _$screenplayDocumentHash() =>
-    r'02646ea1e9dc4e82c7d676856934cd17aea285f5';
+    r'bf1eb7f257aaaa6c9239363d4abe9d7006e0abad';
 
 final class ScreenplayDocumentFamily extends $Family
     with $FunctionalFamilyOverride<Stream<ScreenplayDocument>, EpisodeRef> {

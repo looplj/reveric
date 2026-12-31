@@ -22,41 +22,42 @@ import 'storyboard.dart';
 
 /// 只读取已经绑定的画布；未建立画布的剧集在首次创建后自动收到 ID。
 final productionEpisodeCanvasProvider = StreamProvider.autoDispose
-    .family<String?, EpisodeRef>((ref, episode) async* {
+    .family<String?, EpisodeRef>((ref, episode) {
       final work = episode.work;
       if (work.source != localSource) {
-        yield* watchRemoteReading(ref, work, remoteCanvasId, {
+        return watchRemoteReading(ref, work, remoteCanvasId, {
           'episodeId': episode.episodeId,
         });
-        return;
       }
       if (episode.episodeId.isNotEmpty) {
-        final queries = await ref.watch(screenplayQueriesProvider(work).future);
-        yield* queries
-            .watchEpisode(episode)
-            .map((row) => row?.canvasId)
-            .distinct();
-        return;
+        return ref
+            .watch(screenplayQueriesProvider(work).future)
+            .asStream()
+            .asyncExpand(
+              (queries) => queries
+                  .watchEpisode(episode)
+                  .map((row) => row?.canvasId)
+                  .distinct(),
+            );
       }
-      final queries = await ref.watch(
-        productionCanvasQueriesProvider(work).future,
-      );
-      yield (await queries.forEpisode(episode))?.id;
+      return ref
+          .watch(productionCanvasQueriesProvider(work).future)
+          .asStream()
+          .asyncMap((queries) async => (await queries.forEpisode(episode))?.id);
     });
 
 final productionCanvasEpisodeProvider = StreamProvider.autoDispose
-    .family<String?, CanvasRef>((ref, target) async* {
+    .family<String?, CanvasRef>((ref, target) {
       final work = target.work;
       if (work.source != localSource) {
-        yield* watchRemoteReading(ref, work, remoteEpisodeId, {
+        return watchRemoteReading(ref, work, remoteEpisodeId, {
           'canvasId': target.canvasId,
         });
-        return;
       }
-      final queries = await ref.watch(
-        productionCanvasQueriesProvider(work).future,
-      );
-      yield await queries.episodeIdForCanvas(target.canvasId);
+      return ref
+          .watch(productionCanvasQueriesProvider(work).future)
+          .asStream()
+          .asyncMap((queries) => queries.episodeIdForCanvas(target.canvasId));
     });
 
 /// 直接返回已有订阅，画布、制作入口和分镜列表共用同一份数据。

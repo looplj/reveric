@@ -43,15 +43,14 @@ final foreshadowingCommandsProvider = FutureProvider.autoDispose
     });
 
 final foreshadowingsProvider = StreamProvider.autoDispose
-    .family<List<Foreshadowing>, WorkRef>((ref, work) async* {
+    .family<List<Foreshadowing>, WorkRef>((ref, work) {
       if (work.source != localSource) {
-        yield* watchRemoteReading(ref, work, remoteForeshadowings);
-        return;
+        return watchRemoteReading(ref, work, remoteForeshadowings);
       }
-      final queries = await ref.watch(
-        foreshadowingQueriesProvider(work).future,
-      );
-      yield* queries.watchAll(work);
+      return ref
+          .watch(foreshadowingQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchAll(work));
     });
 
 final foreshadowingProvider = FutureProvider.autoDispose

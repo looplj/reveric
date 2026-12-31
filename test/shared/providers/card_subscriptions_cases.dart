@@ -1,17 +1,23 @@
-// 职责: 验证卡片和阅读页面在首次异步查询前被卸载时安全取消章节和大纲订阅。
+// 职责: 验证卡片和工作区在首次异步查询前被卸载时安全取消订阅。
 // 关联文件:
 //   lib/shared/providers/chapter_providers.dart
 //   lib/shared/providers/outline_providers.dart
 //   lib/shared/providers/work_resume.dart
+//   lib/shared/providers/character_providers.dart
+//   lib/shared/providers/production_canvas.dart
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/chapter_providers.dart';
+import 'package:reveric/shared/providers/character_providers.dart';
 import 'package:reveric/shared/providers/outline_providers.dart';
+import 'package:reveric/shared/providers/production_canvas.dart';
 import 'package:reveric/shared/providers/work_resume.dart';
 import 'package:reveric/shared/services/chapter_queries.dart';
+import 'package:reveric/shared/services/character_queries.dart';
 import 'package:reveric/shared/services/outline_queries.dart';
+import 'package:reveric/shared/services/production/canvas_queries.dart';
 
 void main() {
   final work = localWorkRef('book');
@@ -26,6 +32,11 @@ void main() {
     'last written preview': lastWrittenPreviewProvider(work),
     'outline list': outlinesProvider(work),
     'outline card': outlineProvider((work: work, documentId: 'outline')),
+    'characters': characterProfilesProvider(work),
+    'production canvas': productionCanvasSnapshotProvider((
+      work: work,
+      canvasId: 'canvas',
+    )),
   };
   for (final entry in providers.entries) {
     test('dispose ${entry.key} before first query completes', () async {
@@ -39,6 +50,14 @@ void main() {
           outlineQueriesProvider.overrideWith((ref, work) {
             started++;
             return Completer<OutlineQueries>().future;
+          }),
+          characterQueriesProvider.overrideWith((ref, work) {
+            started++;
+            return Completer<CharacterQueries>().future;
+          }),
+          productionCanvasQueriesProvider.overrideWith((ref, work) {
+            started++;
+            return Completer<ProductionCanvasQueries>().future;
           }),
         ],
       );
