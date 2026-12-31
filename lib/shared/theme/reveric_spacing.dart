@@ -39,6 +39,14 @@ class RevericRadius {
 }
 
 class RevericSizes {
+  /// 年度报告的桌面弹窗、作品封面与分享海报。
+  static const double annualReportWidth = 880;
+  static const double annualReportHeight = 620;
+  static const double annualCoverWidth = 200;
+  static const double annualCoverMaxWidth = 264;
+  static const double annualPosterWidth = 360;
+  static const double annualPosterHeight = 600;
+
   /// 导演台的分类栏、侧面板和固定预览区。
   static const double directorRailWidth = 56;
   static const double directorRailTab = 46;

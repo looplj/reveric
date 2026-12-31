@@ -46,6 +46,7 @@ import 'package:reveric/shared/services/novel_commands.dart';
 import 'package:reveric/shared/services/novel_import.dart'
     show novelDistillationKickoffPrompt;
 import 'package:reveric/shared/theme/theme.dart';
+import 'package:reveric/shared/widgets/annual_report/entry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -270,6 +271,8 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
       HomeCreationMode? submittedMode;
       String? submittedIdea;
       List<HomeStartAttachment> submittedAttachments = const [];
@@ -287,6 +290,8 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appSettingsDatabaseProvider.overrideWithValue(db),
             anonymousReportingConsentProvider.overrideWith(
               _EnabledReportingConsent.new,
             ),
@@ -461,6 +466,14 @@ void main() {
       ]);
 
       expect(tester.takeException(), isNull);
+      expect(
+        tester
+            .widget<AnnualReportEntry>(find.byType(AnnualReportEntry))
+            .seasonal,
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
     },
     timeout: const Timeout(Duration(minutes: 1)),
   );
@@ -483,12 +496,13 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appSettingsDatabaseProvider.overrideWithValue(db),
             anonymousReportingConsentProvider.overrideWith(
               _EnabledReportingConsent.new,
             ),
             deviceIdServiceProvider.overrideWith((_) => _TestDeviceIdService()),
             anonymousOutboxServiceProvider.overrideWithValue(outbox),
-            appDatabaseProvider.overrideWithValue(db),
             availableAiModelsProvider.overrideWithValue([
               _modelOption(AiModelKind.chat),
             ]),
@@ -546,6 +560,14 @@ void main() {
       );
       expect(find.text('Neon rain chase'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      expect(
+        tester
+            .widget<AnnualReportEntry>(find.byType(AnnualReportEntry))
+            .seasonal,
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
     },
     timeout: const Timeout(Duration(minutes: 1)),
   );

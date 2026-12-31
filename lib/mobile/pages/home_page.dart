@@ -35,6 +35,7 @@ import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/production_media.dart';
 import '../../shared/services/home_quick_create.dart';
 import '../../shared/theme/theme.dart';
+import '../../shared/widgets/annual_report/entry.dart';
 import '../../shared/widgets/home/mode_switcher.dart';
 import '../../shared/widgets/home/recent_work_card.dart';
 import '../../shared/widgets/home/start_composer.dart';
@@ -211,6 +212,7 @@ class MobileHomePage extends HookConsumerWidget {
                 desktop: false,
                 pickAttachments: pickAttachments,
               ),
+              const AnnualReportEntry(seasonal: true),
               const MobilePluginPageShelf(),
               if (recentWorks.isNotEmpty) ...[
                 const SizedBox(height: RevericSpacing.x4l),

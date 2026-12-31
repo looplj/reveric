@@ -23,11 +23,13 @@ import '../../components/reveric_select.dart';
 import '../../database/app_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../localization/usage_label.dart';
 import '../../models/ai_provider.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/usage_query_providers.dart';
 import '../../services/ai/usage_service.dart';
 import '../../theme/theme.dart';
+import '../annual_report/entry.dart';
 import 'usage_sessions_view.dart';
 
 /// 窄屏阈值：低于此宽度切换为移动端单列布局。
@@ -242,6 +244,7 @@ class _UsageOverviewView extends HookConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const AnnualReportEntry(),
             // Activity heatmap
             _UsageHeatmap(
               activityAsync: activityAsync,
@@ -497,19 +500,6 @@ String _formatTokens(int tokens) {
   return tokens.toString();
 }
 
-String _usageSourceLabel(BuildContext context, String rawSource) {
-  return context.t(switch (UsageSources.canonicalize(rawSource)) {
-    UsageSources.chat => LocaleKeys.settingsUsageSourceChat,
-    UsageSources.assistant => LocaleKeys.settingsUsageSourceAssistant,
-    UsageSources.roleplay => LocaleKeys.settingsUsageSourceRoleplay,
-    UsageSources.monologue => LocaleKeys.settingsUsageSourceMonologue,
-    UsageSources.theater => LocaleKeys.settingsUsageSourceTheater,
-    UsageSources.council => LocaleKeys.settingsUsageSourceCouncil,
-    UsageSources.plugin => LocaleKeys.settingsUsageSourcePlugin,
-    _ => LocaleKeys.settingsUsageSourceOther,
-  });
-}
-
 Color _usageSourceColor(RevericColors colors, String rawSource) {
   return switch (UsageSources.canonicalize(rawSource)) {
     UsageSources.chat => colors.accent,
@@ -612,7 +602,7 @@ class _TokenSectionHeader extends StatelessWidget {
         for (final source in UsageSources.values)
           RevericSelectItem<String?>(
             value: source,
-            label: _usageSourceLabel(context, source),
+            label: usageSourceLabel(context, source),
           ),
       ],
       onChanged: controls.onSourceChanged,
@@ -1340,7 +1330,7 @@ class _SourceDistributionRow extends StatelessWidget {
               const SizedBox(width: RevericSpacing.sm),
               Expanded(
                 child: Text(
-                  _usageSourceLabel(context, source.source),
+                  usageSourceLabel(context, source.source),
                   style: typo.uiSmall.copyWith(color: colors.textSecondary),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1501,7 +1491,7 @@ class _UsageChartSection extends HookWidget {
                     for (final source in UsageSources.values)
                       _LegendItem(
                         color: _usageSourceColor(colors, source),
-                        label: _usageSourceLabel(context, source),
+                        label: usageSourceLabel(context, source),
                       ),
                   ],
           ),
@@ -1670,7 +1660,7 @@ class _SourceStackedBar extends StatelessWidget {
     final tooltip = [
       '${data.date.month}/${data.date.day}: ${_formatTokens(total)} ${context.t(LocaleKeys.settingsUsageTokens)}',
       for (final item in segments)
-        '${_usageSourceLabel(context, item.source)}: ${_formatTokens(item.value)}',
+        '${usageSourceLabel(context, item.source)}: ${_formatTokens(item.value)}',
     ].join('\n');
     return Tooltip(
       message: tooltip,
