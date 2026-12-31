@@ -1,4 +1,16 @@
 {
+  "1.0.1": {
+    "summary": {
+      "zh": "修复了 Windows 版安装或自动更新后无法启动的问题。",
+      "en": "Fixed a Windows launch issue after installation or automatic updates."
+    },
+    "fixed": [
+      {
+        "zh": "在 Windows 上，桌面和开始菜单快捷方式现可正常打开幻界。安装或更新后自动启动、开机自启也已恢复正常。",
+        "en": "The Windows desktop and Start menu shortcuts now open Reveric. Automatic launch also works again after installation, after updates, and at Windows sign-in when enabled."
+      }
+    ]
+  },
   "1.0.0": {
     "summary": {
       "zh": "手机可远程访问电脑上的作品，视频剪辑新增主体追踪、自动混音和子时间线。",
