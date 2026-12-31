@@ -151,7 +151,14 @@ void main() {
       expect(find.text('剪映草稿'), findsOneWidget);
       expect(find.textContaining('可编辑'), findsNothing);
       expect(find.textContaining('兼容处理'), findsNothing);
-      expect(find.widgetWithText(RevericButton, '导出'), findsOneWidget);
+      final close = find.byTooltip('关闭');
+      final export = find.widgetWithText(RevericButton, '导出');
+      expect(close, findsOneWidget);
+      expect(export, findsOneWidget);
+      expect(
+        tester.getRect(close).right,
+        closeTo(tester.getRect(export).right, 1),
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },
@@ -164,62 +171,57 @@ void main() {
     TargetPlatform.linux,
   ]) {
     for (final locale in [const Locale('zh', 'CN'), const Locale('en')]) {
-      testWidgets(
-        '$platform $locale episode filename and close alignment',
-        (tester) async {
-          debugDefaultTargetPlatformOverride = platform;
-          tester.view.physicalSize = const Size(1200, 1000);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          final zh = locale.languageCode == 'zh';
-          await tester.pumpWidget(
-            _wrap(
-              locale,
-              Builder(
-                builder: (context) {
-                  expect(
-                    editingEpisodeExportName(context, 1, '一脚踹飞'),
-                    zh ? '第一集 一脚踹飞' : 'Episode 1 一脚踹飞',
-                  );
-                  expect(
-                    editingEpisodeExportName(context, 21, ''),
-                    zh ? '第二十一集' : 'Episode 21',
-                  );
-                  expect(
-                    editingEpisodeExportName(context, 1, '雨/夜:风'),
-                    zh ? '第一集 雨 夜 风' : 'Episode 1 雨 夜 风',
-                  );
-                  return EditingExportDialog(
-                    deliverExport: const DesktopEditingPlatform().deliverExport,
-                    renderer: renderer,
-                    document: fixture(),
-                    title: editingEpisodeExportName(context, 1, '一脚踹飞'),
-                  );
-                },
-              ),
+      testWidgets('$platform $locale episode filename and close alignment', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = platform;
+        tester.view.physicalSize = const Size(1200, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final zh = locale.languageCode == 'zh';
+        await tester.pumpWidget(
+          _wrap(
+            locale,
+            Builder(
+              builder: (context) {
+                expect(
+                  editingEpisodeExportName(context, 1, '一脚踹飞'),
+                  zh ? '第一集 一脚踹飞' : 'Episode 1 一脚踹飞',
+                );
+                expect(
+                  editingEpisodeExportName(context, 21, ''),
+                  zh ? '第二十一集' : 'Episode 21',
+                );
+                expect(
+                  editingEpisodeExportName(context, 1, '雨/夜:风'),
+                  zh ? '第一集 雨 夜 风' : 'Episode 1 雨 夜 风',
+                );
+                return EditingExportDialog(
+                  deliverExport: const DesktopEditingPlatform().deliverExport,
+                  renderer: renderer,
+                  document: fixture(),
+                  title: editingEpisodeExportName(context, 1, '一脚踹飞'),
+                );
+              },
             ),
-          );
+          ),
+        );
+        await tester.pumpAndSettle();
+        final close = find.byTooltip(zh ? '关闭' : 'Close');
+        final export = find.widgetWithText(RevericButton, zh ? '导出' : 'Export');
+        for (final width in [1200.0, 650.0, 440.0]) {
+          tester.view.physicalSize = Size(width, width == 440 ? 420 : 1000);
           await tester.pumpAndSettle();
-          final close = find.byTooltip(zh ? '关闭' : 'Close');
-          final export = find.widgetWithText(
-            RevericButton,
-            zh ? '导出' : 'Export',
+          expect(
+            tester.getRect(close).right,
+            closeTo(tester.getRect(export).right, 1),
           );
-          for (final width in [1200.0, 650.0, 440.0]) {
-            tester.view.physicalSize = Size(width, width == 440 ? 420 : 1000);
-            await tester.pumpAndSettle();
-            expect(
-              tester.getRect(close).right,
-              closeTo(tester.getRect(export).right, 1),
-            );
-            expect(tester.takeException(), isNull);
-          }
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pumpAndSettle();
-          debugDefaultTargetPlatformOverride = null;
-        },
-        timeout: const Timeout(Duration(seconds: 30)),
-      );
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        debugDefaultTargetPlatformOverride = null;
+      }, timeout: const Timeout(Duration(seconds: 30)));
     }
   }
 
