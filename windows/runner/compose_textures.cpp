@@ -8,7 +8,7 @@
 #include "compose_textures.h"
 
 #include <d3d10_1.h>
-#include <d3d11.h>
+#include <d3d11_1.h>
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -29,6 +29,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <new>
 #include <thread>
 
 #include "utils.h"
@@ -152,6 +153,8 @@ int64_t Micros(Clock::duration duration) {
   return std::chrono::duration_cast<std::chrono::microseconds>(duration).count();
 }
 
+enum class Conversion { ToRgb, FromRgb, Nv12 };
+
 struct VideoPass {
   ComPtr<ID3D11VideoProcessorEnumerator> formats;
   ComPtr<ID3D11VideoProcessor> processor;
@@ -258,7 +261,7 @@ class Decoder {
         ReleaseSlots();
         output_width_ = static_cast<UINT>(width);
         output_height_ = static_cast<UINT>(height);
-        CHECK_HR(CreatePass(preview_, output_width_, output_height_, false));
+        CHECK_HR(CreatePass(preview_, output_width_, output_height_, Conversion::ToRgb));
       }
       CHECK_HR(CreateSlot(index));
       setup_ += Clock::now() - start;
@@ -283,6 +286,9 @@ class Decoder {
         {Value("nativeNV12MapUs"), Value(Micros(nv12_map_))},
         {Value("nativeNV12CopyUs"), Value(Micros(nv12_copy_))},
         {Value("nativeNV12Frames"), Value(nv12_frames_)},
+        {Value("nativeSingleBltFrames"), Value(single_blt_frames_)},
+        {Value("nativeDoubleBltFrames"), Value(double_blt_frames_)},
+        {Value("nativeColorRejects"), Value(color_rejects_)},
         {Value("nativeScaledFrames"), Value(scaled_frames_)},
         {Value("nativeFrames"), Value(frames_)},
     });
@@ -292,7 +298,8 @@ class Decoder {
   Clock::duration seek_{}, sample_time_{}, setup_{}, submit_{}, wait_{};
   Clock::duration nv12_map_{}, nv12_copy_{};
   int64_t seeks_ = 0, samples_ = 0, frames_ = 0, scaled_frames_ = 0;
-  int64_t nv12_frames_ = 0;
+  int64_t nv12_frames_ = 0, single_blt_frames_ = 0, double_blt_frames_ = 0;
+  int64_t color_rejects_ = 0;
 
   HRESULT Select(int64_t target) {
     if (target == last_request_) {
@@ -373,7 +380,9 @@ class Decoder {
     }
   }
 
-  HRESULT CreatePass(VideoPass& pass, UINT width, UINT height, bool pack);
+  HRESULT CreatePass(VideoPass& pass, UINT width, UINT height, Conversion mode);
+  HRESULT VerifyConversion(UINT width, UINT height);
+  HRESULT ConfigureNV12(UINT width, UINT height, bool single);
   HRESULT Blit(const VideoPass& pass, ID3D11Texture2D* source, UINT slice,
                ID3D11VideoProcessorOutputView* output);
   HRESULT SampleTexture(IMFSample* sample, ComPtr<ID3D11Texture2D>& texture,
@@ -408,9 +417,9 @@ class Decoder {
   ComPtr<IMFSample> pending_, current_;
 };
 
-// 首次转换与 Flutter 共用源矩阵、范围及缩放设置。写 NV12 时显式经过
-// BGRA，避免驱动对 YUV 到 YUV 的同格式 Blt 忽略 BT.601 → BT.709。
-HRESULT Decoder::CreatePass(VideoPass& pass, UINT width, UINT height, bool pack) {
+HRESULT Decoder::CreatePass(VideoPass& pass, UINT width, UINT height,
+                            Conversion mode) {
+  const bool pack = mode == Conversion::FromRgb;
   pass = {};
   D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc{};
   desc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
@@ -426,8 +435,9 @@ HRESULT Decoder::CreatePass(VideoPass& pass, UINT width, UINT height, bool pack)
   UINT input_flags = 0, output_flags = 0;
   CHECK_HR(pass.formats->CheckVideoProcessorFormat(pack ? bgra : format_,
                                                     &input_flags));
-  CHECK_HR(pass.formats->CheckVideoProcessorFormat(pack ? DXGI_FORMAT_NV12 : bgra,
-                                                    &output_flags));
+  CHECK_HR(pass.formats->CheckVideoProcessorFormat(
+      mode == Conversion::ToRgb ? bgra : DXGI_FORMAT_NV12,
+      &output_flags));
   if (!(input_flags & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) ||
       !(output_flags & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT)) {
     return DXGI_ERROR_UNSUPPORTED;
@@ -443,6 +453,25 @@ HRESULT Decoder::CreatePass(VideoPass& pass, UINT width, UINT height, bool pack)
   processor_context_->VideoProcessorSetStreamSourceRect(processor, 0, TRUE, &crop);
   const RECT dest{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
   processor_context_->VideoProcessorSetStreamDestRect(processor, 0, TRUE, &dest);
+  if (mode == Conversion::Nv12) {
+    ComPtr<ID3D11VideoProcessorEnumerator1> formats;
+    ComPtr<ID3D11VideoContext1> context;
+    CHECK_HR(pass.formats.As(&formats));
+    CHECK_HR(processor_context_.As(&context));
+    const auto input = bt709_
+        ? (full_range_ ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709
+                       : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709)
+        : (full_range_ ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601
+                       : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601);
+    constexpr auto output = DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;
+    BOOL supported = FALSE;
+    CHECK_HR(formats->CheckVideoProcessorFormatConversion(
+        DXGI_FORMAT_NV12, input, DXGI_FORMAT_NV12, output, &supported));
+    if (!supported) return DXGI_ERROR_UNSUPPORTED;
+    context->VideoProcessorSetStreamColorSpace1(processor, 0, input);
+    context->VideoProcessorSetOutputColorSpace1(processor, output);
+    return S_OK;
+  }
   D3D11_VIDEO_PROCESSOR_COLOR_SPACE input{};
   input.YCbCr_Matrix = !pack && bt709_ ? 1 : 0;
   input.Nominal_Range = pack || full_range_
@@ -562,6 +591,106 @@ HRESULT Decoder::Publish(IMFSample* sample) {
              registrar_, slot->id) ? S_OK : E_FAIL;
 }
 
+// 只允许新的视频处理器格式组合不受支持时走原路径。解码、设备丢失、
+// 缓冲区失效和显存错误需保留原始失败，不能把错误误判为一次可用的回退。
+bool UnsupportedNV12(HRESULT hr) {
+  return hr == DXGI_ERROR_UNSUPPORTED || hr == E_NOTIMPL ||
+         hr == E_NOINTERFACE || hr == E_INVALIDARG;
+}
+
+// 个别驱动会接受同格式 Blt 却原样复制 YUV。每次建立输出时用相同的
+// 尺寸和处理器检查绿、红、黑、白条带，覆盖矩阵和范围，不依赖首帧内容。
+HRESULT Decoder::VerifyConversion(UINT width, UINT height) {
+  if (width_ < 16 || height_ < 16 || width < 16 || height < 16 ||
+      (width_ | height_) % 2 != 0) {
+    return DXGI_ERROR_UNSUPPORTED;
+  }
+  struct Patch { uint8_t y, u, v; };
+  constexpr Patch expected[] = {{173, 42, 26}, {63, 102, 240},
+                                {16, 128, 128}, {235, 128, 128}};
+  constexpr Patch limited601[] = {{145, 54, 34}, {81, 90, 240},
+                                  {16, 128, 128}, {235, 128, 128}};
+  constexpr Patch full601[] = {{150, 44, 21}, {76, 85, 255},
+                               {0, 128, 128}, {255, 128, 128}};
+  constexpr Patch full709[] = {{182, 30, 12}, {54, 99, 255},
+                               {0, 128, 128}, {255, 128, 128}};
+  const auto* bars = full_range_ ? (bt709_ ? full709 : full601)
+                                  : (bt709_ ? expected : limited601);
+  ComPtr<ID3D11Texture2D> input;
+  {
+    const size_t area = static_cast<size_t>(width_) * height_;
+    std::unique_ptr<uint8_t[]> pixels(new (std::nothrow) uint8_t[area * 3 / 2]);
+    if (!pixels) return E_OUTOFMEMORY;
+    for (UINT row = 0; row < height_ / 2; ++row) {
+      const auto& bar = bars[row * 8 / height_];
+      std::memset(pixels.get() + 2 * row * width_, bar.y, 2 * width_);
+      auto* uv = pixels.get() + area + row * width_;
+      for (UINT x = 0; x < width_; x += 2) {
+        uv[x] = bar.u;
+        uv[x + 1] = bar.v;
+      }
+    }
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width_;
+    desc.Height = height_;
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = DXGI_FORMAT_NV12;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    D3D11_SUBRESOURCE_DATA data{pixels.get(), width_, 0};
+    CHECK_HR(device_->CreateTexture2D(&desc, &data, &input));
+  }
+  CHECK_HR(Blit(direct_.to_nv12, input.Get(), 0, direct_.nv12_view.Get()));
+  context_->CopyResource(direct_.staging.Get(), direct_.nv12.Get());
+  D3D11_MAPPED_SUBRESOURCE mapped{};
+  CHECK_HR(context_->Map(direct_.staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
+  const auto* src = static_cast<const uint8_t*>(mapped.pData);
+  const size_t pitch = mapped.RowPitch;
+  bool valid = src && pitch >= width;
+  const UINT x = (width / 2) & ~1u;
+  for (UINT i = 0; valid && i < 4; ++i) {
+    const UINT y = height * (2 * i + 1) / 8;
+    const auto* uv = src + (height + y / 2) * pitch + x;
+    valid = std::abs(src[y * pitch + x] - expected[i].y) <= 4 &&
+            std::abs(uv[0] - expected[i].u) <= 4 &&
+            std::abs(uv[1] - expected[i].v) <= 4;
+  }
+  context_->Unmap(direct_.staging.Get(), 0);
+  if (!valid) {
+    ++color_rejects_;
+    return DXGI_ERROR_UNSUPPORTED;
+  }
+  return S_OK;
+}
+
+HRESULT Decoder::ConfigureNV12(UINT width, UINT height, bool single) {
+  direct_.nv12_view.Reset();
+  CHECK_HR(CreatePass(direct_.to_nv12, width, height,
+                      single ? Conversion::Nv12 : Conversion::FromRgb));
+  D3D11_TEXTURE2D_DESC desc{};
+  desc.Width = width;
+  desc.Height = height;
+  desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+  desc.Usage = D3D11_USAGE_DEFAULT;
+  desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+  desc.Format = DXGI_FORMAT_NV12;
+  if (!direct_.nv12) {
+    CHECK_HR(device_->CreateTexture2D(&desc, nullptr, &direct_.nv12));
+  }
+  D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view{};
+  view.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+  CHECK_HR(video_->CreateVideoProcessorOutputView(
+      direct_.nv12.Get(), direct_.to_nv12.formats.Get(), &view,
+      &direct_.nv12_view));
+  if (single) return VerifyConversion(width, height);
+
+  CHECK_HR(CreatePass(direct_.to_rgb, width, height, Conversion::ToRgb));
+  desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  desc.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
+  CHECK_HR(device_->CreateTexture2D(&desc, nullptr, &direct_.rgb));
+  return video_->CreateVideoProcessorOutputView(
+      direct_.rgb.Get(), direct_.to_rgb.formats.Get(), &view, &direct_.rgb_view);
+}
+
 HRESULT Decoder::PrepareNV12(UINT width, UINT height) {
   if (direct_.width == width && direct_.height == height) {
     return S_OK;
@@ -578,23 +707,12 @@ HRESULT Decoder::PrepareNV12(UINT width, UINT height) {
 
   // 解码面已是等尺寸的 BT.709 限幅 NV12 时，仅复制可见区域。
   if (!bt709_ || full_range_ || width != width_ || height != height_) {
-    CHECK_HR(CreatePass(direct_.to_rgb, width, height, false));
-    CHECK_HR(CreatePass(direct_.to_nv12, width, height, true));
-    desc.Usage = D3D11_USAGE_DEFAULT;
-    desc.CPUAccessFlags = 0;
-    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
-    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view{};
-    view.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-    CHECK_HR(device_->CreateTexture2D(&desc, nullptr, &direct_.nv12));
-    CHECK_HR(video_->CreateVideoProcessorOutputView(
-        direct_.nv12.Get(), direct_.to_nv12.formats.Get(), &view,
-        &direct_.nv12_view));
-    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    desc.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
-    CHECK_HR(device_->CreateTexture2D(&desc, nullptr, &direct_.rgb));
-    CHECK_HR(video_->CreateVideoProcessorOutputView(
-        direct_.rgb.Get(), direct_.to_rgb.formats.Get(), &view,
-        &direct_.rgb_view));
+    const HRESULT hr = ConfigureNV12(width, height, true);
+    if (UnsupportedNV12(hr)) {
+      CHECK_HR(ConfigureNV12(width, height, false));
+    } else {
+      CHECK_HR(hr);
+    }
   }
   direct_.width = width;
   direct_.height = height;
@@ -602,23 +720,29 @@ HRESULT Decoder::PrepareNV12(UINT width, UINT height) {
 }
 
 HRESULT Decoder::SubmitNV12(ID3D11Texture2D* texture, UINT slice) {
-  if (direct_.nv12) {
-    CHECK_HR(Blit(direct_.to_rgb, texture, slice, direct_.rgb_view.Get()));
-    CHECK_HR(Blit(direct_.to_nv12, direct_.rgb.Get(), 0, direct_.nv12_view.Get()));
-    context_->CopyResource(direct_.staging.Get(), direct_.nv12.Get());
-  } else {
+  if (!direct_.nv12) {
     const D3D11_BOX box{0, 0, 0, width_, height_, 1};
     context_->CopySubresourceRegion(direct_.staging.Get(), 0, 0, 0, 0,
                                     texture, slice, &box);
+    return S_OK;
   }
+  if (!direct_.rgb) {
+    const HRESULT hr = Blit(direct_.to_nv12, texture, slice, direct_.nv12_view.Get());
+    if (UnsupportedNV12(hr)) {
+      // 有的驱动支持普通纹理却不接受解码面。保留当前样本，原地重试一次。
+      CHECK_HR(ConfigureNV12(direct_.width, direct_.height, false));
+    } else {
+      CHECK_HR(hr);
+      ++single_blt_frames_;
+    }
+  }
+  if (direct_.rgb) {
+    CHECK_HR(Blit(direct_.to_rgb, texture, slice, direct_.rgb_view.Get()));
+    CHECK_HR(Blit(direct_.to_nv12, direct_.rgb.Get(), 0, direct_.nv12_view.Get()));
+    ++double_blt_frames_;
+  }
+  context_->CopyResource(direct_.staging.Get(), direct_.nv12.Get());
   return S_OK;
-}
-
-// 只允许新的视频处理器格式组合不受支持时走原路径。解码、设备丢失、
-// 缓冲区失效和显存错误需保留原始失败，不能把错误误判为一次可用的回退。
-bool UnsupportedNV12(HRESULT hr) {
-  return hr == DXGI_ERROR_UNSUPPORTED || hr == E_NOTIMPL ||
-         hr == E_NOINTERFACE || hr == E_INVALIDARG;
 }
 
 HRESULT Decoder::ReadNV12(const Args& args) {

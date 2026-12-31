@@ -62,11 +62,16 @@ Future<File> _videoPatches(
   required int width,
   required int height,
   required bool bt709,
+  required bool fullRange,
 }) async {
   final raw = File('${dir.path}/patches.yuv');
-  final video = File('${dir.path}/patches_$width.mp4');
-  final green = bt709 ? [173, 42, 26] : [145, 54, 34];
-  final red = bt709 ? [63, 102, 240] : [81, 90, 240];
+  final video = File('${dir.path}/patches_${width}_${bt709}_$fullRange.mp4');
+  final (green, red) = switch ((bt709, fullRange)) {
+    (false, false) => ([145, 54, 34], [81, 90, 240]),
+    (false, true) => ([150, 44, 21], [76, 85, 255]),
+    (true, false) => ([173, 42, 26], [63, 102, 240]),
+    (true, true) => ([182, 30, 12], [54, 99, 255]),
+  };
   final bytes = Uint8List(width * height * 3 ~/ 2 * 5);
   var start = 0;
   for (var frame = 0; frame < 5; frame++) {
@@ -79,7 +84,9 @@ Future<File> _videoPatches(
         start += w;
       }
       final end = start + w * h ~/ 2;
-      bytes.fillRange(start, end, plane == 0 ? 25 + frame * 50 : 128);
+      final gray = 25 + frame * 50;
+      final luma = fullRange ? ((gray - 16) * 255 / 219).round() : gray;
+      bytes.fillRange(start, end, plane == 0 ? luma : 128);
       start = end;
     }
   }
@@ -94,7 +101,8 @@ Future<File> _videoPatches(
       '-c:v', 'libx264',
       '-crf', '8',
       // 无矩阵标记的素材由渲染器按 BT.601 读取。
-      if (bt709) ...['-colorspace', 'bt709'],
+      if (bt709 || fullRange) ...['-colorspace', bt709 ? 'bt709' : 'smpte170m'],
+      if (fullRange) ...['-color_range', 'pc'],
       video.path,
     ],
     probe: false,
@@ -118,14 +126,27 @@ void main() {
       // 宽度不对齐到 256 字节，验证拷贝时没有把 D3D11 RowPitch 当作画面宽度。
       const width = 352, height = 192;
       final sources = <String, File>{};
-      for (final scale in [2, 1, .5]) {
-        sources['v$scale'] = await _videoPatches(
+      // Windows 额外覆盖等尺寸矩阵转换和全范围输入。仅 BT.709 限幅等尺寸可直接复制。
+      final cases = [
+        (2.0, false, false),
+        (1.0, true, false),
+        (.5, false, false),
+        if (Platform.isWindows) ...[
+          (1.0, false, false),
+          (1.0, false, true),
+          (1.0, true, true),
+          (2.0, true, false),
+        ],
+      ];
+      for (final (i, (scale, bt709, fullRange)) in cases.indexed) {
+        sources['v$i'] = await _videoPatches(
           dir,
           runner,
           token,
           width: (width * scale).round(),
           height: (height * scale).round(),
-          bt709: scale == 1,
+          bt709: bt709,
+          fullRange: fullRange,
         );
       }
       final decoder = ComposeFrameDecoder(
@@ -146,8 +167,8 @@ void main() {
       addTearDown(encoder.dispose);
       final renderer = ComposeCanvasRenderer();
       addTearDown(renderer.releaseTextures);
-      for (final scale in [2, 1, .5]) {
-        final first = scale == 2 ? 0 : (scale == 1 ? 6 : 12);
+      for (final (index, (scale, _, _)) in cases.indexed) {
+        final first = index * 6;
         final plans = <ComposeFramePlan>[
           for (var i = 0; i < 5; i++)
             ComposeFramePlan(
@@ -155,7 +176,7 @@ void main() {
               ops: [
                 {
                   'op': 'drawVideo',
-                  'source': 'v$scale',
+                  'source': 'v$index',
                   'timeSec': i / 24,
                   'dstRect': [0, 0, width, height],
                   // 第三帧强制走 Flutter 作为颜色参照，第四帧只保留左半幅。
@@ -185,12 +206,33 @@ void main() {
           onProgress: progress.add,
         );
         expect(progress, [for (var i = 2; i <= 6; i++) first + i]);
-        expect(renderer.nativeFrames - hits, Platform.isWindows ? 3 : 0);
+        expect(
+          renderer.nativeFrames - hits,
+          Platform.isWindows ? 3 : 0,
+          reason: 'source ${cases[index]}',
+        );
         if (Platform.isWindows) {
           expect(decoder.textureFrames - snapshots, 2);
         }
       }
       await encoder.finish();
+      if (Platform.isWindows) {
+        await decoder.preload({}, token);
+        for (final factor in [1, 2, .5]) {
+          final variants = cases.where((c) => c.$1 == factor);
+          final converted = variants.where((c) => factor != 1 || !c.$2 || c.$3);
+          final stats = decoder.textureTimings(
+            (width * factor).round(),
+            (height * factor).round(),
+          );
+          // 不支持单次转换的驱动仍须用两次 Blt 正确输出相同颜色。
+          expect(
+            stats['nativeSingleBltFrames']! + stats['nativeDoubleBltFrames']!,
+            converted.length * 3,
+          );
+          expect(stats['nativeNV12Frames'], variants.length * 3);
+        }
+      }
       final raw = File('${dir.path}/mixed.yuv');
       await runner.execute(
         [
@@ -209,8 +251,8 @@ void main() {
       );
       final data = await raw.readAsBytes();
       const area = width * height, stride = area * 3 ~/ 2;
-      expect(data, hasLength(stride * 18));
-      for (var frame = 0; frame < 18; frame++) {
+      expect(data, hasLength(stride * 6 * cases.length));
+      for (var frame = 0; frame < 6 * cases.length; frame++) {
         final index = frame % 6;
         void patch(int x, int y, List<int> yuv) {
           final start = frame * stride;
