@@ -107,6 +107,23 @@ class DesktopEditingPlatform extends EditingPlatform {
   }
 
   @override
+  Future<EditingDelivery?> deliverProject(
+    String name,
+    Future<void> Function(Directory directory) write,
+    MediaCancellation cancellation,
+  ) async {
+    final parent = await getDirectoryPath(canCreateDirectories: true);
+    if (parent == null || cancellation.cancelled) {
+      return null;
+    }
+    final folder = Directory(
+      p.join(parent, '$name-${DateTime.now().microsecondsSinceEpoch}'),
+    );
+    await write(folder);
+    return (path: folder.path);
+  }
+
+  @override
   Widget toolbar({
     required Widget leading,
     required List<Widget> trailing,

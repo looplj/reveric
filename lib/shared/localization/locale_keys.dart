@@ -1940,6 +1940,10 @@ abstract final class LocaleKeys {
   static const editingAutoMixClear = 'screenplay.editing.autoMixClear';
   static const editingAutoMixNoVoice = 'screenplay.editing.autoMixNoVoice';
   static const editingAutoMixFailed = 'screenplay.editing.autoMixFailed';
+  static const editingProjectFormat = 'screenplay.editing.projectFormat';
+  static const editingProjectJianying = 'screenplay.editing.projectJianying';
+  static const editingProjectSummary = 'screenplay.editing.projectSummary';
+  static const editingProjectDelivered = 'screenplay.editing.projectDelivered';
   static const editingNest = 'screenplay.editing.nest';
   static const editingNestFollow = 'screenplay.editing.nestFollow';
   static const editingNestEmpty = 'screenplay.editing.nestEmpty';

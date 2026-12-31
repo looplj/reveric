@@ -18,7 +18,9 @@ import '../../../models/production/settings.dart';
 import '../../editing/service.dart';
 import '../../editing/auto_mix.dart';
 import '../../editing/nesting.dart';
+import '../../editing/project_export.dart';
 import '../../tracking/effect.dart';
+import '../../../utils/random_id.dart';
 import '../../editing/compose_sources.dart';
 import '../../compose/library.dart';
 import '../../compose/draw_list.dart';
@@ -193,6 +195,7 @@ class EditingToolHost {
       'analyze_mix',
       'auto_mix',
       'clear_auto_mix',
+      'export_project',
       'add_timeline',
       'apply_subject_effect',
       'apply',
@@ -231,6 +234,13 @@ class EditingToolHost {
         'clip_id',
         'track_id',
         'effect',
+      },
+      'export_project' => {
+        'editing_id',
+        'expected_revision',
+        'format',
+        'resolution',
+        'include_media',
       },
       'read' => {'editing_id', 'track_id', 'start_frame', 'end_frame'},
       'duplicate' => {'editing_id', 'title', 'expected_revision'},
@@ -459,6 +469,14 @@ class EditingToolHost {
       if (mixAction) {
         EditingAutoMix.checkTargets(targetLufs, duckDb);
       }
+      if (action == 'export_project' &&
+          (!editingProjectFormats.contains(options['format']) ||
+              (options.containsKey('include_media') &&
+                  options['include_media'] != true))) {
+        throw const FormatException(
+          'Use jianying, capcut, otio, fcpxml or xml with included media.',
+        );
+      }
       if (action == 'add_timeline') {
         text(options, 'child_id');
         if (options.containsKey('follow') && options['follow'] is! bool) {
@@ -521,6 +539,7 @@ class EditingToolHost {
             exporting ||
             mixAction ||
             {
+              'export_project',
               'add_timeline',
               'apply_subject_effect',
             }.contains(action),
@@ -551,6 +570,43 @@ class EditingToolHost {
             operation.checkCancelled();
             void progress(String stage, double value) =>
                 operation.report(progress: {'stage': stage, 'progress': value});
+            if (action == 'export_project') {
+              final directory = Directory(
+                p.join(
+                  (await files.directory(context.sessionId!)).path,
+                  buildRandomId('project'),
+                ),
+              );
+              final doc = service is EditingService
+                  ? await service.pinCompose(frozen, cancellation: token)
+                  : frozen;
+              final report = await EditingProjectExportOrchestrator().export(
+                document: doc,
+                renderer: renderer,
+                directory: directory,
+                title: title,
+                format: text(options, 'format'),
+                resolution: resolution,
+                cancellation: token,
+                progress: progress,
+              );
+              final file = File(
+                p.join(directory.path, report['project_file'] as String),
+              );
+              return commandFileResult({
+                'ok': true,
+                'editing_id': id,
+                'revision': expected,
+                ...report,
+                'files': [
+                  {
+                    'delivered': true,
+                    'file_path': files.reference(file),
+                    'bytes': await file.length(),
+                  },
+                ],
+              }, files);
+            }
             if (mixAction ||
                 action == 'add_timeline' ||
                 action == 'apply_subject_effect') {

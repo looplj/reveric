@@ -497,6 +497,7 @@ mixin _AiToolManagerRunMixin
         'analyze_mix': _RunCodemodeAccess.read(),
         'auto_mix': _RunCodemodeAccess.write(),
         'clear_auto_mix': _RunCodemodeAccess.write(),
+        'export_project': _RunCodemodeAccess.write(),
         'add_timeline': _RunCodemodeAccess.write(),
         'apply_subject_effect': _RunCodemodeAccess.write(),
 
@@ -520,6 +521,7 @@ mixin _AiToolManagerRunMixin
         'analyze_mix': RunPermission.none(),
         'auto_mix': RunPermission.none(),
         'clear_auto_mix': RunPermission.none(),
+        'export_project': RunPermission.none(),
         'add_timeline': RunPermission.none(),
         'apply_subject_effect': RunPermission.none(),
 

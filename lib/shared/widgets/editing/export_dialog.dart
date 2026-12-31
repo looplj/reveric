@@ -34,6 +34,7 @@ import '../../services/production/media_service.dart';
 import '../../theme/theme.dart';
 import 'host.dart';
 import 'support.dart';
+import 'project_delivery.dart';
 
 final _log = AppLogger.forModule('EditingExport');
 
@@ -48,6 +49,7 @@ class EditingExportDialog extends HookWidget {
     required this.document,
     required this.title,
     required this.deliverExport,
+    this.formatPicker,
     this.touch = false,
     this.onExportNode,
   });
@@ -57,6 +59,7 @@ class EditingExportDialog extends HookWidget {
   /// 剧集名，用在标题和默认文件名。
   final String title;
   final EditingDeliver deliverExport;
+  final Widget? formatPicker;
   final bool touch;
   final Future<void> Function(File file, String name)? onExportNode;
   @override
@@ -244,6 +247,7 @@ class EditingExportDialog extends HookWidget {
 
     final body = switch (phase.value) {
       _Phase.form => [
+        ?formatPicker,
         _ExportRow(
           icon: RevericIcons.file_text,
           title: context.t(LocaleKeys.editingExportFile),
@@ -707,14 +711,29 @@ Future<void> showEditingExport(
   Future<void> Function(File file, String name)? onExportNode,
 }) => platform.presentExport(
   context,
-  (_) => EditingExportDialog(
-    renderer: renderer,
-    document: document,
-    title: title,
-    deliverExport: deliverExport ?? platform.deliverExport,
-    touch: platform.presentPanel != null,
-    onExportNode: onExportNode,
-  ),
+  (_) => onExportNode != null || renderer is! EditingRenderService
+      ? EditingExportDialog(
+          renderer: renderer,
+          document: document,
+          title: title,
+          deliverExport: deliverExport ?? platform.deliverExport,
+          touch: platform.presentPanel != null,
+          onExportNode: onExportNode,
+        )
+      : EditingProjectDelivery(
+          renderer: renderer,
+          document: document,
+          title: title,
+          platform: platform,
+          movie: (picker) => EditingExportDialog(
+            renderer: renderer,
+            document: document,
+            title: title,
+            deliverExport: deliverExport ?? platform.deliverExport,
+            touch: platform.presentPanel != null,
+            formatPicker: picker,
+          ),
+        ),
 );
 
 class _ExportCodecRow extends HookWidget {

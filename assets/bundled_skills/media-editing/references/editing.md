@@ -29,6 +29,7 @@ editing 负责组织素材并剪辑成片，FFmpeg 负责素材加工。需要�
 | `clear_auto_mix` | `editing_id`、`expected_revision` | 清除自动混音，保留手动音量和关键帧 |
 | `add_timeline` | `editing_id`、`expected_revision`、`child_id` | 同一作品内插入主轨，`index` 默认末尾，`follow` 默认 true |
 | `apply_subject_effect` | `editing_id`、`expected_revision`、`clip_id`、`effect` | 使用追踪得到的 `track_id`，清除时省略 |
+| `export_project` | `editing_id`、`expected_revision`、`format` | jianying、capcut、xml、fcpxml 或 otio，可选 `resolution`，始终带素材 |
 | `cleanup` | `run_id` | 清理已结束预览任务的会话输出，重复执行安全 |
 
 ## 定位与读取
@@ -206,10 +207,11 @@ cleanup 只删除该已结束预览任务记录的会话视频及其副本；不
 2. 读取工程，确认目标轨的时段空闲。图片用 `add_media` 放到 `overlay` 角色的叠加轨（默认 V2）；纯文字用 `add_text` 放到普通文字轨，没有时先用 `add_text_track`。再用 `trim_clip` 调整时长，用 `update_clip` 设置位置、大小和透明度。全片水印从第 0 帧覆盖到原片尾，不要延长成片。多个角标需同时出现时可用 `add_video_track` 添加叠加轨。
 3. 用 `frames` 检查显示区间首尾及相邻帧，确认水印清晰、有边距，不遮挡字幕或人物。导出后抽查实际 MP4，不只凭时间线预览判断交付完成。
 
-## 混音、嵌套、主体效果
+## 混音、嵌套、主体效果和工程交付
 
-这些操作除 `clear_auto_mix` 外均通过后台任务返回结果。用 `operations wait` 或完成通知核对终态，同一工程的下一次修改使用最新 revision。
+混音分析、应用、嵌套、主体效果和工程导出除 `clear_auto_mix` 外均通过后台任务返回结果。用 `operations wait` 或完成通知核对终态，同一工程的下一次修改使用最新 revision。
 
 - 自动混音只分析独立对白与音乐轨。先核对轨道角色，混合原声需要先取得干净对白；不会分离人声。对白移动后音乐避让随之移动。新素材上轨后重新分析。应用后抽听对白与音乐交叠处。
 - 插入子时间线前检查作品、主轨锁和循环引用。固定模式保留插入时的 1080p 音画快照。跟随模式在打开预览或渲染时解析最新子工程，保持父剪口和片长；子工程变短导致越界时先修整父片段。
 - 对普通视频片段使用 `videos track` 返回的追踪 ID。效果选 `cutout`（透明抠像）、`blur`（虚化背景）、`mosaic`（主体马赛克）、`outline`（描边）、`follow`（跟随裁切）、`mask`（黑白蒙版）或 `clear`。应用后抽帧检查。遮挡或跟丢时先纠正追踪，再应用新结果。
+- 需要继续剪辑时使用 `export_project`。交付整个目录，包含主文件、素材和报告。检查 `warnings` 和 `report_file`；有 `reference` 时同时交付对照成片。子工程和脚本可能已渲染为媒体，复杂效果以对照成片为准。生成工程文件不代表已在目标软件中成功打开。

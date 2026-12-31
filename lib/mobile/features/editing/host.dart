@@ -10,6 +10,7 @@
 
 import 'dart:io';
 
+import 'package:archive/archive_io.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -73,6 +74,50 @@ class MobileEditingPlatform extends EditingPlatform {
       return result.status == ShareResultStatus.success ? (path: null) : null;
     } finally {
       await staging.delete(recursive: true);
+    }
+  }
+
+  @override
+  Future<EditingDelivery?> deliverProject(
+    String name,
+    Future<void> Function(Directory directory) write,
+    MediaCancellation cancellation,
+  ) async {
+    final root = await (await getTemporaryDirectory()).createTemp(
+      'reveric_project_',
+    );
+    try {
+      final folder = Directory(p.join(root.path, 'project'));
+      await write(folder);
+      if (cancellation.cancelled) {
+        return null;
+      }
+      final target = p.join(root.path, '$name.zip');
+      final zip = ZipFileEncoder()..create(target, level: ZipFileEncoder.store);
+      try {
+        await zip.addDirectory(
+          folder,
+          includeDirName: true,
+          followLinks: false,
+          filter: (_, _) => cancellation.cancelled
+              ? ZipFileOperation.cancel
+              : ZipFileOperation.include,
+          level: ZipFileEncoder.store,
+        );
+      } finally {
+        await zip.close();
+      }
+      if (cancellation.cancelled) {
+        return null;
+      }
+      final shared = await shareMobileProductionMedia(
+        target,
+        name: '$name.zip',
+        mimeType: 'application/zip',
+      );
+      return shared.status == ShareResultStatus.success ? (path: null) : null;
+    } finally {
+      await root.delete(recursive: true);
     }
   }
 

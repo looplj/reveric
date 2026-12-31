@@ -8,6 +8,7 @@ import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'commands_cases.dart' show fixture, mainLayout, videoSource;
 import 'dart:convert';
+import 'package:path/path.dart' as p;
 import 'package:image/image.dart' as img;
 import 'package:reveric/shared/agent/message.dart';
 import 'package:reveric/shared/services/ai/files/attachments.dart';
@@ -592,6 +593,53 @@ void main() {
         );
       }
       expect((await db.editingDao.get(id))!.revision, 1);
+    },
+  );
+
+  test(
+    'editing project delivery returns a session file and validates the revision',
+    () async {
+      final created = await createEditing({'title': '字幕', 'ratio': '9:16'});
+      final id = created['id'] as String;
+      await run('apply', {
+        'editing_id': id,
+        'expected_revision': 0,
+        'commands': [
+          {
+            'op': 'add_text',
+            'track_id': 'T1',
+            'start_frame': 0,
+            'text': 'Hello',
+          },
+        ],
+      });
+      final options = {'editing_id': id, 'expected_revision': 1};
+      await expectLater(
+        run('export_project', {...options, 'format': 'bad'}),
+        throwsFormatException,
+      );
+      await expectLater(
+        run('auto_mix', {...options, 'duck_db': 50}),
+        throwsFormatException,
+      );
+      final request = await run('export_project', {
+        ...options,
+        'format': 'jianying',
+      });
+      final finished = await operations.wait(
+        request['run_id'] as String,
+        context,
+      );
+      expect(finished['status'], 'completed', reason: '$finished');
+      final result = finished['result'] as Map;
+      final file = (result['files'] as List).single as Map;
+      expect(
+        await File(p.join(root.path, file['snapshot_path'] as String)).exists(),
+        isTrue,
+      );
+      expect(result['format'], 'jianying');
+      expect((await run('clear_auto_mix', options))['revision'], 1);
+      expect(() => jsonEncode(result), returnsNormally);
     },
   );
 

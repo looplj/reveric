@@ -57,6 +57,13 @@ abstract class EditingPlatform {
     String? srt,
   );
 
+  /// 桌面写新目录，移动端将独立目录压缩后交给系统分享。
+  Future<EditingDelivery?> deliverProject(
+    String name,
+    Future<void> Function(Directory directory) write,
+    MediaCancellation cancellation,
+  );
+
   Widget toolbar({
     required Widget leading,
     required List<Widget> trailing,
