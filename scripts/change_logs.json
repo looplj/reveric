@@ -1,4 +1,56 @@
 {
+  "1.0.0": {
+    "summary": {
+      "zh": "手机可远程访问电脑上的作品，视频剪辑新增主体追踪、自动混音和子时间线。",
+      "en": "Access your desktop projects from your phone, track video subjects, mix audio automatically, and nest timelines."
+    },
+    "added": [
+      {
+        "zh": "在电脑的「设置」中开启「远程访问」，用同一局域网内的手机扫码配对，即可只读浏览电脑上的小说和剧本、预览画布和剪辑、继续 AI 对话并处理智能体的确认请求。",
+        "en": "Enable Remote access in desktop Settings and scan the QR code with a phone on the same local network. You can open novels and screenplays in read-only mode, preview canvases and edits, continue AI chats, and respond to agent approval requests."
+      },
+      {
+        "zh": "macOS 和 Windows 端可在画布或剪辑时间线上点选视频主体，在本机追踪并应用抠像、背景虚化、主体马赛克、描边或跟随裁切。",
+        "en": "On macOS and Windows, select a video subject on the canvas or timeline to track it locally. Cut it out, blur the background, pixelate or outline the subject, or crop the frame to follow it."
+      },
+      {
+        "zh": "剪辑时可插入同一作品的其他时间线，选择固定快照或跟随最新版本。「自动混音」可平衡对白响度，在有人说话时降低配乐音量，并保留手动音量和关键帧。",
+        "en": "Nest another timeline from the same work as a fixed snapshot or keep it linked to the latest version. Auto mix balances dialogue and lowers music during speech while preserving manual levels and keyframes."
+      },
+      {
+        "zh": "可让 AI 用 Compose 制作带关键帧的动效和转场，预览指定片段，并在剪辑时间线上播放效果。",
+        "en": "Ask AI to create keyframed motion graphics and transitions with Compose, preview a selected range, and play back the effects on the timeline."
+      },
+      {
+        "zh": "在「AI 用量」中打开「年度创作报告」，回顾新建章节的字数、写作天数、角色和伏笔，挑选年度代表作并生成分享卡片。",
+        "en": "Open Your writing year in AI Usage to revisit word counts for new chapters, writing days, characters, and foreshadowing. Pick a featured work and create a card to share."
+      },
+      {
+        "zh": "音乐模型可单独配置。选择支持的模型后，可填写歌词生成歌曲，或描述风格、情绪和乐器来生成纯音乐。",
+        "en": "Configure music models separately. With a supported model, enter lyrics to generate a song or describe the style, mood, and instruments for an instrumental track."
+      },
+      {
+        "zh": "桌面端「3D 导演台」可用 Bob 在本机渲染高清静帧。",
+        "en": "On desktop, use Bob in 3D Director to render HD stills locally."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "对话输入框会显示下一句建议，桌面端按 Tab、移动端点「采纳」即可填入输入框，编辑后再发送。",
+        "en": "Chat now suggests a follow-up in the message field. Press Tab on desktop or tap Use on mobile to insert the suggestion and edit it before sending."
+      },
+      {
+        "zh": "剪辑时间线上的动效预览更流畅。",
+        "en": "Motion effects now play more smoothly in timeline previews."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "查询媒体生成进度时遇到短暂网络故障会自动重试。单条任务记录异常也不会再阻塞其他任务的恢复和进度更新。",
+        "en": "Media generation status checks now retry after temporary network failures. A malformed task record no longer blocks recovery or progress updates for other tasks."
+      }
+    ]
+  },
   "0.15.0": {
     "summary": {
       "zh": "对话可用卡片、图表和时间轴展示作品内容，移动端画布更灵活",
