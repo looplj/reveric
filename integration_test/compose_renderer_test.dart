@@ -3,6 +3,7 @@
 //   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/compose/frame_decoder.dart
 //   lib/shared/services/compose/draw_list.dart
+//   lib/shared/services/compose/video_encoder.dart
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -53,10 +54,186 @@ class _VideoCapture extends Fake implements ComposeVideoEncoder {
   }
 }
 
+// 上半幅为绿、红两块，下半幅的灰阶标记源帧序号。两种矩阵描述相同的颜色。
+Future<File> _videoPatches(
+  Directory dir,
+  FfmpegRunner runner,
+  MediaCancellation token, {
+  required int width,
+  required int height,
+  required bool bt709,
+}) async {
+  final raw = File('${dir.path}/patches.yuv');
+  final video = File('${dir.path}/patches_$width.mp4');
+  final green = bt709 ? [173, 42, 26] : [145, 54, 34];
+  final red = bt709 ? [63, 102, 240] : [81, 90, 240];
+  final bytes = Uint8List(width * height * 3 ~/ 2 * 5);
+  var start = 0;
+  for (var frame = 0; frame < 5; frame++) {
+    for (var plane = 0; plane < 3; plane++) {
+      final w = plane == 0 ? width : width ~/ 2;
+      final h = plane == 0 ? height : height ~/ 2;
+      for (var row = 0; row < h ~/ 2; row++) {
+        bytes.fillRange(start, start + w ~/ 2, green[plane]);
+        bytes.fillRange(start + w ~/ 2, start + w, red[plane]);
+        start += w;
+      }
+      final end = start + w * h ~/ 2;
+      bytes.fillRange(start, end, plane == 0 ? 25 + frame * 50 : 128);
+      start = end;
+    }
+  }
+  await raw.writeAsBytes(bytes);
+  await runner.execute(
+    [
+      '-f', 'rawvideo',
+      '-s', '${width}x$height',
+      '-pix_fmt', 'yuv420p',
+      '-framerate', '24',
+      '-i', raw.path,
+      '-c:v', 'libx264',
+      '-crf', '8',
+      // 无矩阵标记的素材由渲染器按 BT.601 读取。
+      if (bt709) ...['-colorspace', 'bt709'],
+      video.path,
+    ],
+    probe: false,
+    cancellation: token,
+  );
+  return video;
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
   tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
+
+  test(
+    'native and composed frames share BT.709 color, crop and repeat order',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_nv12_');
+      addTearDown(() => dir.delete(recursive: true));
+      final runner = FfmpegRunner();
+      final token = MediaCancellation();
+      // 宽度不对齐到 256 字节，验证拷贝时没有把 D3D11 RowPitch 当作画面宽度。
+      const width = 352, height = 192;
+      final sources = <String, File>{};
+      for (final scale in [2, 1, .5]) {
+        sources['v$scale'] = await _videoPatches(
+          dir,
+          runner,
+          token,
+          width: (width * scale).round(),
+          height: (height * scale).round(),
+          bt709: scale == 1,
+        );
+      }
+      final decoder = ComposeFrameDecoder(
+        runner: runner,
+        sources: sources,
+        tempDir: dir,
+      );
+      addTearDown(decoder.dispose);
+      final output = File('${dir.path}/mixed.mp4');
+      final encoder = await ComposeVideoEncoder.open(
+        file: output,
+        width: width,
+        height: height,
+        fps: 24,
+        crf: 12,
+        cancellation: token,
+      );
+      addTearDown(encoder.dispose);
+      final renderer = ComposeCanvasRenderer();
+      addTearDown(renderer.releaseTextures);
+      for (final scale in [2, 1, .5]) {
+        final first = scale == 2 ? 0 : (scale == 1 ? 6 : 12);
+        final plans = <ComposeFramePlan>[
+          for (var i = 0; i < 5; i++)
+            ComposeFramePlan(
+              frame: first + (i == 0 ? 0 : i + 1),
+              ops: [
+                {
+                  'op': 'drawVideo',
+                  'source': 'v$scale',
+                  'timeSec': i / 24,
+                  'dstRect': [0, 0, width, height],
+                  // 第三帧强制走 Flutter 作为颜色参照，第四帧只保留左半幅。
+                  if (i == 2) 'border': {'width': 4, 'color': '#ffffff'},
+                  'srcRect': [
+                    0,
+                    0,
+                    i == 3 ? width * scale ~/ 2 : width * scale,
+                    height * scale,
+                  ],
+                },
+              ],
+            ),
+        ];
+        final hits = renderer.nativeFrames;
+        final snapshots = decoder.textureFrames;
+        final progress = <int>[];
+        await renderer.encodeBatch(
+          plans,
+          token,
+          width: width,
+          height: height,
+          scale: 1,
+          end: first + 6,
+          decoder: decoder,
+          encoder: encoder,
+          onProgress: progress.add,
+        );
+        expect(progress, [for (var i = 2; i <= 6; i++) first + i]);
+        expect(renderer.nativeFrames - hits, Platform.isWindows ? 3 : 0);
+        if (Platform.isWindows) {
+          expect(decoder.textureFrames - snapshots, 2);
+        }
+      }
+      await encoder.finish();
+      final raw = File('${dir.path}/mixed.yuv');
+      await runner.execute(
+        [
+          '-i',
+          output.path,
+          '-fps_mode',
+          'passthrough',
+          '-pix_fmt',
+          'yuv420p',
+          '-f',
+          'rawvideo',
+          raw.path,
+        ],
+        probe: false,
+        cancellation: token,
+      );
+      final data = await raw.readAsBytes();
+      const area = width * height, stride = area * 3 ~/ 2;
+      expect(data, hasLength(stride * 18));
+      for (var frame = 0; frame < 18; frame++) {
+        final index = frame % 6;
+        void patch(int x, int y, List<int> yuv) {
+          final start = frame * stride;
+          final chroma = start + area + (y ~/ 2) * (width ~/ 2) + x ~/ 2;
+          final offsets = [start + y * width + x, chroma, chroma + area ~/ 4];
+          for (final (plane, offset) in offsets.indexed) {
+            expect(
+              data[offset],
+              closeTo(yuv[plane], 6),
+              reason: 'frame $frame at ($x, $y), plane $plane',
+            );
+          }
+        }
+
+        const green = [173, 42, 26], red = [63, 102, 240];
+        patch(width ~/ 4, height ~/ 4, green);
+        patch(width * 3 ~/ 4, height ~/ 4, index == 4 ? green : red);
+        final gray = [25, 25, 75, 125, 175, 225][index];
+        patch(width ~/ 2, height * 3 ~/ 4, [gray, 128, 128]);
+      }
+    },
+    skip: !Platform.isWindows && !Platform.isMacOS,
+  );
 
   test(
     'full-frame video reuses original and downsampled pixels without cropping',

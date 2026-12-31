@@ -79,6 +79,12 @@ class _SourceMeta {
   final double? videoDuration;
 
   bool get swapAxes => rotation % 180 != 0;
+
+  // srcRect 在原素材坐标系中。不能把恰好等于输出尺寸的局部裁剪当成整帧。
+  bool fullOpaqueFrame(ui.Rect? crop) =>
+      textureEligible &&
+      (crop == null ||
+          crop == ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()));
 }
 
 const _imageExtensions = <String>{
@@ -109,6 +115,7 @@ class ComposeFrameDecoder {
   final bool enableTextures;
   final _textures = <String, _TextureSource>{};
   final _unsupportedTextures = <String>{};
+  final _unsupportedNV12 = <(String, int, int)>{};
   final _timings = <(int, int), _TextureTimings>{};
 
   @visibleForTesting
@@ -168,12 +175,12 @@ class ComposeFrameDecoder {
     return image;
   }
 
-  /// 返回不带透明通道的缓存视频帧。它可能已经降采样，调用方还须校验裁剪和输出尺寸。
-  ui.Image? getOpaqueVideo(String sourceKey, double timeSec) {
+  /// 返回无裁剪、不带透明通道的视频帧。它可能已经降采样，调用方还须校验输出尺寸。
+  ui.Image? getOpaqueVideo(String sourceKey, double timeSec, {ui.Rect? crop}) {
     final meta = _meta[sourceKey];
     // 原生纹理白名单限于无 alpha 的 H.264 / HEVC YUV 4:2:0。图片和其他
     // 格式即使被脚本用 drawVideo 引用，也需要正常绘制以保留背景混合。
-    if (meta == null || !meta.textureEligible) {
+    if (meta == null || !meta.fullOpaqueFrame(crop)) {
       return null;
     }
     return getCached(sourceKey, timeSec);
@@ -1026,12 +1033,99 @@ class ComposeFrameDecoder {
     await previous?.close();
   }
 
+  /// 只探测规格。编码器取得空闲缓冲区后才打开会话和读帧，确保前面的合成帧先提交。
+  Future<Future<bool> Function(int)?> prepareNativeNV12(
+    String key,
+    double timeSec,
+    ui.Rect? crop,
+    (int, int) size,
+    MediaCancellation token,
+  ) async {
+    final mode = (key, size.$1, size.$2);
+    if (!Platform.isWindows ||
+        !enableTextures ||
+        ui.PlatformDispatcher.instance.engineId == null ||
+        _unsupportedTextures.contains(key) ||
+        _unsupportedNV12.contains(mode)) {
+      return null;
+    }
+    final meta = _meta[key] ?? await _probeSource(key, token);
+    if (!meta.fullOpaqueFrame(crop) ||
+        meta.tenBit ||
+        meta.rotation != 0 ||
+        // 目标是独立的编码表面，允许整帧放大。输入和输出分别检查尺寸预算。
+        size.$1 * size.$2 * 4 > _maxBytes ||
+        meta.width * meta.height * 4 > _maxBytes ||
+        maxCachedImages < 1) {
+      return null;
+    }
+    final position = _texturePosition(timeSec, meta);
+    return (bufferToken) async {
+      // 前面的合成批次可能刚回退到软件解码。仅在切源时回收无关的会话和
+      // 大尺寸 staging，保留当前素材的游标，顺播期间不再逐帧遍历会话。
+      if (_unsupportedTextures.contains(key)) {
+        return false;
+      }
+      if (_streams.isNotEmpty ||
+          _textures.length > 1 ||
+          !_textures.containsKey(key)) {
+        for (final other in {..._streams.keys, ..._textures.keys}) {
+          if (other != key) {
+            await _closeStream(other);
+          }
+        }
+      }
+      return _useTexture(key, meta, size, token, (source) async {
+        final success = await (source as _WindowsTexture).readNV12(
+          position,
+          bufferToken,
+        );
+        if (!success) {
+          _unsupportedNV12.add(mode);
+          _log.warning(
+            'Native NV12 unavailable for ${meta.width}x${meta.height} to ${size.$1}x${size.$2}, using Compose.',
+          );
+        }
+        return success;
+      });
+    };
+  }
+
   Future<bool> _loadTextures(
     String key,
     _SourceMeta meta,
     List<double> times,
     (int, int) size,
     MediaCancellation token,
+  ) => _useTexture(key, meta, size, token, (source) async {
+    final targets = <int, Set<double>>{};
+    for (final time in times) {
+      (targets[_texturePosition(time, meta)] ??= {}).add(time);
+    }
+    for (final entry in targets.entries) {
+      if (token.cancelled) {
+        throw const MediaException(MediaFailure.cancelled);
+      }
+      final image = await source.read(entry.key);
+      if (token.cancelled) {
+        image.dispose();
+        throw const MediaException(MediaFailure.cancelled);
+      }
+      _textureFrames++;
+      for (final (i, time) in entry.value.indexed) {
+        _putCached(_cacheKey(key, time), i == 0 ? image : image.clone());
+      }
+    }
+    return true;
+  });
+
+  // 原生直出和快照共用解码游标、会话上限及失败处理。编码错误由调用方处理。
+  Future<bool> _useTexture(
+    String key,
+    _SourceMeta meta,
+    (int, int) size,
+    MediaCancellation token,
+    Future<bool> Function(_TextureSource source) read,
   ) async {
     try {
       var source = _textures.remove(key);
@@ -1046,25 +1140,10 @@ class ComposeFrameDecoder {
       }
       _textures[key] = source;
       source.target = size;
-      final targets = <int, Set<double>>{};
-      for (final time in times) {
-        (targets[_texturePosition(time, meta)] ??= {}).add(time);
+      if (token.cancelled) {
+        throw const MediaException(MediaFailure.cancelled);
       }
-      for (final entry in targets.entries) {
-        if (token.cancelled) {
-          throw const MediaException(MediaFailure.cancelled);
-        }
-        final image = await source.read(entry.key);
-        if (token.cancelled) {
-          image.dispose();
-          throw const MediaException(MediaFailure.cancelled);
-        }
-        _textureFrames++;
-        for (final (i, time) in entry.value.indexed) {
-          _putCached(_cacheKey(key, time), i == 0 ? image : image.clone());
-        }
-      }
-      return true;
+      return await read(source);
     } catch (error, trace) {
       await _closeStream(key);
       if (token.cancelled) {

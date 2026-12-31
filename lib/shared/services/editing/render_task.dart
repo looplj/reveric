@@ -174,8 +174,9 @@ class _RenderTask {
   Future<void> encode(
     ComposeVideoEncoder encoder,
     _BlockRange range,
-    void Function(double) progress,
-  ) async {
+    void Function(double) progress, {
+    bool preview = false,
+  }) async {
     final (:size, :start, :count, :subtitles) = range;
     if (watermark != null && _logo == null) {
       final asset = await rootBundle.load(
@@ -201,23 +202,17 @@ class _RenderTask {
         }
       }
       final scale = math.min(size.$1, size.$2) / 1080;
-      await _decoder.encodeBatches(
+      await _canvas.encodeBatch(
         plans,
         token,
+        width: _timeline.size.$1,
+        height: _timeline.size.$2,
+        decoder: _decoder,
+        encoder: encoder,
         scale: scale,
         end: end,
-        encode: (plan, repeat) async {
-          await _canvas.encodeFrame(
-            plan,
-            width: _timeline.size.$1,
-            height: _timeline.size.$2,
-            decoder: _decoder,
-            scale: scale,
-            encoder: encoder,
-            repeat: repeat,
-          );
-          progress((plan.frame + repeat - start) / count);
-        },
+        preview: preview,
+        onProgress: (next) => progress((next - start) / count),
       );
       await Future<void>.delayed(Duration.zero);
     }

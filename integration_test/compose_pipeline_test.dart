@@ -437,6 +437,68 @@ void main() {
     timeout: const Timeout(Duration(minutes: 1)),
   );
   test(
+    'NV12 slots survive a rejected fill, a failed read and cancellation',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_slots_');
+      addTearDown(() => dir.delete(recursive: true));
+      await initializeMediaRuntime();
+      final token = MediaCancellation();
+      final encoder = await ComposeVideoEncoder.open(
+        file: File('${dir.path}/cancel.mp4'),
+        width: 320,
+        height: 192,
+        fps: 24,
+        crf: 18,
+        cancellation: token,
+      );
+      addTearDown(encoder.dispose);
+      expect(encoder.prefersNV12, isTrue);
+      final tickets = <int>{};
+      for (var i = 0; i < 3; i++) {
+        expect(
+          await encoder.tryNativeNV12(1, (ticket) async {
+            expect(tickets.add(ticket), isTrue);
+            return false;
+          }),
+          isFalse,
+        );
+      }
+      final failure = StateError('native read failed');
+      await expectLater(
+        encoder.tryNativeNV12(1, (_) async => throw failure),
+        throwsA(same(failure)),
+      );
+      // 未写入的缓冲区不能送入编码器，尤其不能误用上次的像素。
+      await expectLater(
+        encoder.tryNativeNV12(1, (_) async => true),
+        throwsA(
+          isA<MediaException>().having(
+            (e) => e.reason,
+            'reason',
+            MediaFailure.encoding_failed,
+          ),
+        ),
+      );
+      await encoder.addNV12Frame(Uint8List(320 * 192 * 3 ~/ 2), 1);
+      await expectLater(
+        encoder.tryNativeNV12(1, (_) async {
+          await token.cancel();
+          await encoder.dispose();
+          return false;
+        }),
+        throwsA(
+          isA<MediaException>().having(
+            (e) => e.reason,
+            'reason',
+            MediaFailure.cancelled,
+          ),
+        ),
+      );
+    },
+    skip: !Platform.isWindows,
+  );
+
+  test(
     'ultrawide HEVC keeps the codec and all repeated frame timestamps',
     () async {
       final dir = await Directory.systemTemp.createTemp('compose_hevc_');

@@ -1163,6 +1163,7 @@ class EditingRenderService implements EditingRenderer {
             encoder,
             range,
             (fraction) => progress('render', fraction),
+            preview: true,
           );
           await encoder.finish();
         } finally {

@@ -18,6 +18,8 @@ import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math_64.dart' show Matrix4;
 
 import '../../logger/app_logger.dart';
+import '../../models/production/media.dart';
+import '../production/ffmpeg_runner.dart';
 import 'draw_list.dart';
 import 'frame_decoder.dart';
 import 'svg_path_parser.dart';
@@ -51,6 +53,8 @@ class ComposeCanvasRenderer {
   int _previewFrames = 0;
   int _directFrames = 0;
   int get directFrames => _directFrames;
+  int _nativeFrames = 0;
+  int get nativeFrames => _nativeFrames;
   int _previewUs = 0;
   int _composeUs = 0;
   int _conversionUs = 0;
@@ -78,11 +82,11 @@ class ComposeCanvasRenderer {
     }
     if (_draws > 0) {
       _gpuLog.info(
-        'frames=$_draws directFrames=$_directFrames composeUs=$_composeUs yuvSubmitUs=$_conversionUs readbackWaitUs=$_readUs',
+        'frames=$_draws directFrames=$_directFrames nativeFrames=$_nativeFrames composeUs=$_composeUs yuvSubmitUs=$_conversionUs readbackWaitUs=$_readUs',
       );
       _draws = _composeUs = _conversionUs = _readUs = 0;
     }
-    _directFrames = 0;
+    _directFrames = _nativeFrames = 0;
     for (final image in _layers.values) {
       image.dispose();
     }
@@ -249,6 +253,85 @@ class ComposeCanvasRenderer {
     }
   }
 
+  /// 同一编码器按时间线顺序接收纯视频和合成帧。直出前先提交前面的
+  /// 合成批次；驱动拒绝直出时把当前帧留给原路径，不跳帧也不重复提交。
+  Future<void> encodeBatch(
+    List<ComposeFramePlan> plans,
+    MediaCancellation cancellation, {
+    required int width,
+    required int height,
+    required double scale,
+    required int end,
+    required ComposeFrameDecoder decoder,
+    required ComposeVideoEncoder encoder,
+    void Function(int next)? onProgress,
+    bool preview = false,
+  }) async {
+    var first = 0;
+    int frameAt(int index) => index == plans.length ? end : plans[index].frame;
+    Future<void> composeUntil(int stop) async {
+      if (first == stop) {
+        return;
+      }
+      await decoder.encodeBatches(
+        first == 0 && stop == plans.length ? plans : plans.sublist(first, stop),
+        cancellation,
+        scale: scale,
+        end: frameAt(stop),
+        encode: (plan, repeat) async {
+          await encodeFrame(
+            plan,
+            width: width,
+            height: height,
+            scale: scale,
+            decoder: decoder,
+            encoder: encoder,
+            repeat: repeat,
+          );
+          onProgress?.call(plan.frame + repeat);
+        },
+      );
+      first = stop;
+    }
+
+    if (!preview && Platform.isWindows && enableGpu && encoder.prefersNV12) {
+      final size = _outputSize(width, height, scale);
+      for (final (i, plan) in plans.indexed) {
+        if (cancellation.cancelled) {
+          throw const MediaException(MediaFailure.cancelled);
+        }
+        final request = _directRequest(plan, width, height);
+        if (request == null) {
+          continue;
+        }
+        final fill = await decoder.prepareNativeNV12(
+          request.source,
+          request.time,
+          request.crop,
+          size,
+          cancellation,
+        );
+        if (fill == null) {
+          continue;
+        }
+        await composeUntil(i);
+        final next = frameAt(i + 1);
+        if (await encoder.tryNativeNV12(next - plan.frame, fill)) {
+          _draws++;
+          _nativeFrames++;
+          first = i + 1;
+          onProgress?.call(next);
+        }
+      }
+    }
+    await composeUntil(plans.length);
+  }
+
+  static (int, int) _outputSize(int width, int height, double scale) => (
+    math.max(2, ((width * scale) / 2).round() * 2),
+    math.max(2, ((height * scale) / 2).round() * 2),
+  );
+
   /// 优先在 GPU 转换成 BT.709 有限范围 I420 或 NV12，编码时仅回读一次。
   Future<void> encodeFrame(
     ComposeFramePlan plan, {
@@ -373,8 +456,7 @@ class ComposeCanvasRenderer {
     required Future<T> Function(ui.Image, _GpuRenderer?) output,
   }) async {
     await _ensureShaders();
-    final outW = math.max(2, ((width * scale) / 2).round() * 2);
-    final outH = math.max(2, ((height * scale) / 2).round() * 2);
+    final (outW, outH) = _outputSize(width, height, scale);
     Future<T> draw(_GpuRenderer? gpuRenderer) => _renderFrame<T>(
       plan,
       width: width,
@@ -427,13 +509,10 @@ class ComposeCanvasRenderer {
 
   // 只识别脚本的整帧视频和剪辑求值器的默认变换。后者先移到片段中心，
   // 再减去锚点；两次平移必须严格抵消。任何其他图层或新指令仍交给 Canvas。
-  ui.Image? _directVideo(
+  ({String source, double time, ui.Rect? crop})? _directRequest(
     ComposeFramePlan plan,
-    ComposeFrameDecoder decoder,
     int width,
     int height,
-    int outW,
-    int outH,
   ) {
     if (drawForeground != null || plan.programs.isNotEmpty) {
       return null;
@@ -475,18 +554,32 @@ class ComposeCanvasRenderer {
         !full(op['dstRect'], width, height)) {
       return null;
     }
-    final image = decoder.getOpaqueVideo(source, _num(op['timeSec'], 0));
-    if (image == null || image.width != outW || image.height != outH) {
+    final crop = _readRect(op['srcRect']);
+    if (op['srcRect'] != null && crop == null) {
       return null;
     }
-    // srcRect 使用原素材坐标，先按绘制路径换算，避免把与输出等大的局部裁剪当成整帧。
-    if (op['srcRect'] != null) {
-      final crop = _readRect(op['srcRect']);
-      if (crop == null ||
-          decoder.sourceRect(source, crop, image) !=
-              ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble())) {
-        return null;
-      }
+    return (source: source, time: _num(op['timeSec'], 0), crop: crop);
+  }
+
+  ui.Image? _directVideo(
+    ComposeFramePlan plan,
+    ComposeFrameDecoder decoder,
+    int width,
+    int height,
+    int outW,
+    int outH,
+  ) {
+    final request = _directRequest(plan, width, height);
+    if (request == null) {
+      return null;
+    }
+    final image = decoder.getOpaqueVideo(
+      request.source,
+      request.time,
+      crop: request.crop,
+    );
+    if (image == null || image.width != outW || image.height != outH) {
+      return null;
     }
     return image.clone();
   }

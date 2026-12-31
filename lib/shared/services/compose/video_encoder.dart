@@ -24,9 +24,11 @@ enum _Pixels { rgba, i420, nv12 }
 /// 一次导出独占一个编码器。调用方顺序等待 addFrame，成功时 finish，
 /// 并在 finally 中等待 dispose 后再清理临时目录。
 class ComposeVideoEncoder {
-  ComposeVideoEncoder._(this._frameBytes, this._cancellation);
+  ComposeVideoEncoder._(this._width, this._height, this._cancellation);
 
-  final int _frameBytes;
+  final int _width;
+  final int _height;
+  int get _frameBytes => _width * _height * 4;
   final MediaCancellation _cancellation;
   final _events = ReceivePort();
   final _ready = Completer<void>();
@@ -48,6 +50,8 @@ class ComposeVideoEncoder {
   int _frames = 0;
   final _wait = Stopwatch();
   int _packed = 0;
+  int _nativeFrames = 0;
+  bool _filling = false;
   int _encodeUs = 0;
   int _convertUs = 0;
   static final _buffer = _encoderLibrary()
@@ -60,6 +64,15 @@ class ComposeVideoEncoder {
         Void Function(Pointer<_Video>),
         void Function(Pointer<_Video>)
       >('reveric_video_release');
+  static final _reserveNV12 = _encoderLibrary()
+      .lookupFunction<
+        Int64 Function(Pointer<_Video>, Int32, Int32),
+        int Function(Pointer<_Video>, int, int)
+      >('reveric_video_reserve_nv12');
+  static final _endNV12 = _encoderLibrary()
+      .lookupFunction<Int32 Function(Int64), int Function(int)>(
+        'reveric_video_end_nv12',
+      );
   final _free = <int>[];
   late final Future<void> _worker;
   SendPort? _commands;
@@ -112,7 +125,7 @@ class ComposeVideoEncoder {
       throw ArgumentError('Invalid codec, dimensions, frame rate or crf.');
     }
     final watch = Stopwatch()..start();
-    final encoder = ComposeVideoEncoder._(width * height * 4, cancellation);
+    final encoder = ComposeVideoEncoder._(width, height, cancellation);
     final candidates = pinnedBackend != null
         ? [pinnedBackend]
         : [
@@ -229,7 +242,7 @@ class ComposeVideoEncoder {
 
   void _checkActive() {
     _checkResult();
-    if (_closing || _waiting != null) {
+    if (_closing || _waiting != null || _filling) {
       throw StateError('Video encoder closed or awaiting a frame buffer.');
     }
   }
@@ -244,6 +257,68 @@ class ComposeVideoEncoder {
   Future<void> addNV12Frame(Uint8List bytes, int repeat) =>
       _push(bytes, repeat, _Pixels.nv12);
 
+  Future<void> _waitForSlot() async {
+    _waiting = Completer<void>();
+    _wait.start();
+    await _waiting!.future;
+    _wait.stop();
+    _waiting = null;
+  }
+
+  /// 由原生解码线程直接填充空闲槽。只有驱动明确不支持时返回 false，
+  /// 保留同一编码会话和时间戳供普通绘制路径继续送帧。
+  Future<bool> tryNativeNV12(
+    int repeat,
+    Future<bool> Function(int token) fill,
+  ) async {
+    _checkActive();
+    if (!Platform.isWindows || !prefersNV12) {
+      return false;
+    }
+    if (repeat < 1 || repeat > composeMaxDurationFrames) {
+      throw ArgumentError.value(repeat, 'repeat');
+    }
+    if (_free.isEmpty) {
+      await _waitForSlot();
+      _checkActive();
+    }
+    final index = _free.last;
+    final buffer = _buffers[index];
+    final token = _reserveNV12(buffer, _width, _height);
+    if (token == 0) {
+      throw const MediaException(
+        MediaFailure.encoding_failed,
+        message: 'Cannot reserve native NV12 buffer',
+      );
+    }
+    _filling = true;
+    late final bool supported;
+    late final bool written;
+    try {
+      supported = await fill(token);
+    } finally {
+      written = _endNV12(token) != 0;
+      _filling = false;
+    }
+    // 等待解码期间可能收到取消、编码失败或另一个槽的归还通知。
+    _checkActive();
+    if (!supported) {
+      return false;
+    }
+    if (!written) {
+      throw const MediaException(
+        MediaFailure.encoding_failed,
+        message: 'Native NV12 buffer was not filled',
+      );
+    }
+    _free.remove(index);
+    _frames += repeat;
+    _nativeFrames += repeat;
+    _packed++;
+    _commands!.send((index, buffer.address, repeat, _Pixels.nv12));
+    return true;
+  }
+
   Future<void> _push(Uint8List bytes, int repeat, _Pixels layout) async {
     final packed = layout != _Pixels.rgba;
     if (layout == _Pixels.nv12 && !prefersNV12) {
@@ -256,10 +331,7 @@ class ComposeVideoEncoder {
       throw ArgumentError('Invalid video frame size or repeat count.');
     }
     if (_free.isEmpty) {
-      _waiting = Completer<void>();
-      _wait.start();
-      await _waiting!.future;
-      _wait.stop();
+      await _waitForSlot();
       _checkActive();
     }
     final index = _free.removeLast();
@@ -288,7 +360,7 @@ class ComposeVideoEncoder {
     await _worker;
     _checkResult();
     _log.info(
-      'backend=${_names[backend]} frames=$_frames packed=$_packed '
+      'backend=${_names[backend]} frames=$_frames packed=$_packed nativeFrames=$_nativeFrames '
       'copyUs=${_copy.elapsedMicroseconds} cpuConversionUs=$_convertUs encodeMuxUs=$_encodeUs bufferWaitUs=${_wait.elapsedMicroseconds}',
     );
   }

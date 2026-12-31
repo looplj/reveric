@@ -425,22 +425,17 @@ class ComposeRenderOrchestrator {
           for (var i = 0; i < plans.length; i++)
             if (i == 0 || !plans[i - 1].hasSameDrawingAs(plans[i])) plans[i],
         ];
-        await activeDecoder.encodeBatches(
+        await _renderer.encodeBatch(
           distinct,
           token,
+          width: config.width,
+          height: config.height,
+          decoder: activeDecoder,
+          encoder: encoder,
           scale: scale,
           end: end,
-          encode: (plan, repeat) async {
-            await _renderer.encodeFrame(
-              plan,
-              width: config.width,
-              height: config.height,
-              decoder: activeDecoder,
-              scale: scale,
-              encoder: encoder!,
-              repeat: repeat,
-            );
-            final rendered = plan.frame + repeat - range.start;
+          onProgress: (next) {
+            final rendered = next - range.start;
             onProgress?.call(
               'render',
               0.85 * rendered / totalFrames,

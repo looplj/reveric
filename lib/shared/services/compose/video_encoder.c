@@ -1,4 +1,4 @@
-// 职责: 为单次合成导出保持一个 H.264 / HEVC 编码会话，将 RGBA 或 I420 帧写成无声 MP4。
+// 职责: 为单次合成导出保持一个 H.264 / HEVC 编码会话，将 RGBA、I420 或 NV12 帧写成无声 MP4。
 // 关联文件:
 //   lib/shared/services/compose/video_encoder.dart
 //   lib/shared/services/production/runtime.dart
@@ -13,6 +13,7 @@
 #include <libavutil/opt.h>
 #include <libavutil/time.h>
 #ifdef _WIN32
+#include <windows.h>
 #include "windows_encoder.h"
 #endif
 #include <libswscale/swscale.h>
@@ -357,6 +358,96 @@ static int push_packed(VideoEncoder *video, AVBufferRef **slot, int repetitions)
 }
 
 #ifdef _WIN32
+// MethodChannel 只传一次性编号，不接收地址。解码线程写入期间独立持有
+// AVBufferRef，即使编码器因取消或错误提前销毁，也不会释放仍在写的像素。
+typedef struct NV12Lease {
+  struct NV12Lease *next;
+  int64_t token;
+  int width, height;
+  AVBufferRef *buffer;
+  enum { NV12_RESERVED, NV12_WRITING, NV12_WRITTEN, NV12_ABANDONED } state;
+} NV12Lease;
+
+static SRWLOCK lease_lock = SRWLOCK_INIT;
+static NV12Lease *leases;
+static int64_t next_token;
+
+// 仅在持锁时操作链表，驱动调用、等待和像素复制均在锁外执行。
+static NV12Lease **find_lease(int64_t token) {
+  NV12Lease **link = &leases;
+  while (*link && (*link)->token != token) link = &(*link)->next;
+  return link;
+}
+
+static void drop_lease(NV12Lease **link) {
+  NV12Lease *lease = *link;
+  *link = lease->next;
+  av_buffer_unref(&lease->buffer);
+  free(lease);
+}
+
+VIDEO_API int64_t reveric_video_reserve_nv12(AVBufferRef **slot, int width,
+                                             int height) {
+  if (width <= 0 || height <= 0 || ((width | height) & 1) ||
+      (int64_t)width * height > INT_MAX / 3 ||
+      !reveric_video_buffer(slot, width * height * 3 / 2)) return 0;
+  NV12Lease *lease = calloc(1, sizeof(*lease));
+  if (!lease) return 0;
+  lease->buffer = av_buffer_ref(*slot);
+  if (!lease->buffer) {
+    free(lease);
+    return 0;
+  }
+  lease->width = width;
+  lease->height = height;
+  AcquireSRWLockExclusive(&lease_lock);
+  next_token = next_token == INT64_MAX ? 1 : next_token + 1;
+  lease->token = next_token;
+  lease->next = leases;
+  leases = lease;
+  ReleaseSRWLockExclusive(&lease_lock);
+  return lease->token;
+}
+
+VIDEO_API int reveric_video_acquire_nv12(int64_t token, int width, int height,
+                                         uint8_t **data) {
+  int result = -1;
+  AcquireSRWLockExclusive(&lease_lock);
+  NV12Lease *lease = *find_lease(token);
+  if (data && lease && lease->state == NV12_RESERVED &&
+      lease->width == width && lease->height == height) {
+    lease->state = NV12_WRITING;
+    *data = lease->buffer->data;
+    result = 0;
+  }
+  ReleaseSRWLockExclusive(&lease_lock);
+  return result;
+}
+
+VIDEO_API void reveric_video_release_nv12(int64_t token) {
+  AcquireSRWLockExclusive(&lease_lock);
+  NV12Lease **link = find_lease(token);
+  if (*link && (*link)->state == NV12_ABANDONED) {
+    drop_lease(link);
+  } else if (*link && (*link)->state == NV12_WRITING) {
+    (*link)->state = NV12_WRITTEN;
+  }
+  ReleaseSRWLockExclusive(&lease_lock);
+}
+
+VIDEO_API int reveric_video_end_nv12(int64_t token) {
+  AcquireSRWLockExclusive(&lease_lock);
+  NV12Lease **link = find_lease(token);
+  int written = *link && (*link)->state == NV12_WRITTEN;
+  if (*link && (*link)->state == NV12_WRITING) {
+    (*link)->state = NV12_ABANDONED;
+  } else if (*link && (*link)->state != NV12_ABANDONED) {
+    drop_lease(link);
+  }
+  ReleaseSRWLockExclusive(&lease_lock);
+  return written;
+}
+
 VIDEO_API int reveric_video_push_nv12(VideoEncoder *video, AVBufferRef **slot,
                                       int repetitions) {
   if (!video || !slot || !*slot || repetitions < 1 || repetitions > 3600 ||

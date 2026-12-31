@@ -1,8 +1,9 @@
-// 职责: 用 Media Foundation 按展示时间取帧，在 D3D11 转色并缩放后向 Flutter 发布共享纹理。
+// 职责: 按展示时间取帧，用 D3D11 转色缩放后发布共享纹理或直接写入编码器 NV12 缓冲。
 // 关联文件:
 //   windows/runner/compose_textures.h
 //   lib/shared/services/compose/texture_source.dart
 //   lib/shared/services/compose/frame_decoder.dart
+//   lib/shared/services/compose/video_encoder.c
 
 #include "compose_textures.h"
 
@@ -22,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -30,6 +32,10 @@
 #include <thread>
 
 #include "utils.h"
+
+extern "C" __declspec(dllimport) int reveric_video_acquire_nv12(
+    int64_t token, int width, int height, uint8_t** data);
+extern "C" __declspec(dllimport) void reveric_video_release_nv12(int64_t token);
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -146,6 +152,20 @@ int64_t Micros(Clock::duration duration) {
   return std::chrono::duration_cast<std::chrono::microseconds>(duration).count();
 }
 
+struct VideoPass {
+  ComPtr<ID3D11VideoProcessorEnumerator> formats;
+  ComPtr<ID3D11VideoProcessor> processor;
+};
+
+// 直出和外部纹理可在同一个解码会话中交替出现。直出不复用尚在 Flutter
+// 采样的槽，也不改变它们的尺寸、处理器状态或回绕顺序。
+struct Nv12Output {
+  UINT width = 0, height = 0;
+  VideoPass to_rgb, to_nv12;
+  ComPtr<ID3D11VideoProcessorOutputView> rgb_view, nv12_view;
+  ComPtr<ID3D11Texture2D> rgb, nv12, staging;
+};
+
 class Decoder {
  public:
   explicit Decoder(Registrar registrar) : registrar_(registrar) {}
@@ -172,6 +192,7 @@ class Decoder {
     // 旋转在 Dart 快照时统一执行。解码器与共享纹理都用源文件方向。
     width_ = static_cast<UINT>(rotation % 180 ? height : width);
     height_ = static_cast<UINT>(rotation % 180 ? width : height);
+    rotated_ = rotation != 0;
     vfr_ = Argument<bool>(args, "vfr");
     bt709_ = Argument<bool>(args, "bt709");
     full_range_ = Argument<bool>(args, "fullRange");
@@ -235,14 +256,48 @@ class Decoder {
           return E_INVALIDARG;
         }
         ReleaseSlots();
-        CHECK_HR(CreateOutput(static_cast<UINT>(width), static_cast<UINT>(height)));
+        output_width_ = static_cast<UINT>(width);
+        output_height_ = static_cast<UINT>(height);
+        CHECK_HR(CreatePass(preview_, output_width_, output_height_, false));
       }
       CHECK_HR(CreateSlot(index));
       setup_ += Clock::now() - start;
     }
     active_ = index;
-    const int64_t target = time_us * 10;
-    if (target == last_request_) return Publish(current_.Get());
+    CHECK_HR(Select(time_us * 10));
+    return Publish(current_.Get());
+  }
+
+  HRESULT ReadNV12(const Args& args);
+
+  // 仅在关闭时返回工作线程上的计时。NV12 的 Map 等待不涉及跨设备查询。
+  Value Timings() const {
+    return Value(Args{
+        {Value("nativeSeekUs"), Value(Micros(seek_))},
+        {Value("nativeSeekCount"), Value(seeks_)},
+        {Value("nativeSampleUs"), Value(Micros(sample_time_))},
+        {Value("nativeSampleCount"), Value(samples_)},
+        {Value("nativeSetupUs"), Value(Micros(setup_))},
+        {Value("nativeSubmitUs"), Value(Micros(submit_))},
+        {Value("nativeWaitUs"), Value(Micros(wait_))},
+        {Value("nativeNV12MapUs"), Value(Micros(nv12_map_))},
+        {Value("nativeNV12CopyUs"), Value(Micros(nv12_copy_))},
+        {Value("nativeNV12Frames"), Value(nv12_frames_)},
+        {Value("nativeScaledFrames"), Value(scaled_frames_)},
+        {Value("nativeFrames"), Value(frames_)},
+    });
+  }
+
+ private:
+  Clock::duration seek_{}, sample_time_{}, setup_{}, submit_{}, wait_{};
+  Clock::duration nv12_map_{}, nv12_copy_{};
+  int64_t seeks_ = 0, samples_ = 0, frames_ = 0, scaled_frames_ = 0;
+  int64_t nv12_frames_ = 0;
+
+  HRESULT Select(int64_t target) {
+    if (target == last_request_) {
+      return S_OK;
+    }
     if (!vfr_) current_.Reset();
     const auto deadline = GetTickCount64() + 10000;
     // Dart 只让起点为零的素材走该通道。MF 读取含 B 帧的 MP4 时可能保留
@@ -285,30 +340,9 @@ class Decoder {
     }
     // VFR 的多次请求能命中同一帧。仍写入指定槽，避免跨组读取旧槽。
     if (!current_) return MF_E_INVALID_TIMESTAMP;
-    CHECK_HR(Publish(current_.Get()));
     last_request_ = target;
     return S_OK;
   }
-
-  // 仅在关闭时汇总工作线程上的耗时。setup 计入 read 期间按需创建的
-  // 视频处理器和共享槽，wait 复用原有跨设备同步。
-  Value Timings() const {
-    return Value(Args{
-        {Value("nativeSeekUs"), Value(Micros(seek_))},
-        {Value("nativeSeekCount"), Value(seeks_)},
-        {Value("nativeSampleUs"), Value(Micros(sample_time_))},
-        {Value("nativeSampleCount"), Value(samples_)},
-        {Value("nativeSetupUs"), Value(Micros(setup_))},
-        {Value("nativeSubmitUs"), Value(Micros(submit_))},
-        {Value("nativeWaitUs"), Value(Micros(wait_))},
-        {Value("nativeScaledFrames"), Value(scaled_frames_)},
-        {Value("nativeFrames"), Value(frames_)},
-    });
-  }
-
- private:
-  Clock::duration seek_{}, sample_time_{}, setup_{}, submit_{}, wait_{};
-  int64_t seeks_ = 0, samples_ = 0, frames_ = 0, scaled_frames_ = 0;
 
   HRESULT NextSample(ULONGLONG deadline) {
     while (!pending_ && !ended_) {
@@ -339,7 +373,13 @@ class Decoder {
     }
   }
 
-  HRESULT CreateOutput(UINT width, UINT height);
+  HRESULT CreatePass(VideoPass& pass, UINT width, UINT height, bool pack);
+  HRESULT Blit(const VideoPass& pass, ID3D11Texture2D* source, UINT slice,
+               ID3D11VideoProcessorOutputView* output);
+  HRESULT SampleTexture(IMFSample* sample, ComPtr<ID3D11Texture2D>& texture,
+                        UINT* slice);
+  HRESULT PrepareNV12(UINT width, UINT height);
+  HRESULT SubmitNV12(ID3D11Texture2D* texture, UINT slice);
   HRESULT CreateSlot(size_t index);
   HRESULT Publish(IMFSample* sample);
 
@@ -350,7 +390,7 @@ class Decoder {
   UINT width_ = 0, height_ = 0;
   UINT output_width_ = 0, output_height_ = 0;
   DXGI_FORMAT format_ = DXGI_FORMAT_UNKNOWN;
-  bool vfr_ = false, ended_ = false;
+  bool vfr_ = false, ended_ = false, rotated_ = false;
   bool bt709_ = false, full_range_ = false;
   int64_t frame_ticks_ = 0, last_request_ = -1;
   LONGLONG origin_ = 0, pending_pts_ = 0;
@@ -359,8 +399,8 @@ class Decoder {
   ComPtr<ID3D11DeviceContext> context_;
   ComPtr<ID3D11VideoDevice> video_;
   ComPtr<ID3D11VideoContext> processor_context_;
-  ComPtr<ID3D11VideoProcessorEnumerator> formats_;
-  ComPtr<ID3D11VideoProcessor> processor_;
+  VideoPass preview_;
+  Nv12Output direct_;
   ComPtr<ID3D11Texture2D> sync_pixel_;
   ComPtr<ID3D11Query> ready_;
   ComPtr<IMFDXGIDeviceManager> manager_;
@@ -368,50 +408,55 @@ class Decoder {
   ComPtr<IMFSample> pending_, current_;
 };
 
-HRESULT Decoder::CreateOutput(UINT width, UINT height) {
-  processor_.Reset();
-  formats_.Reset();
+// 首次转换与 Flutter 共用源矩阵、范围及缩放设置。写 NV12 时显式经过
+// BGRA，避免驱动对 YUV 到 YUV 的同格式 Blt 忽略 BT.601 → BT.709。
+HRESULT Decoder::CreatePass(VideoPass& pass, UINT width, UINT height, bool pack) {
+  pass = {};
   D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc{};
   desc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
-  desc.InputWidth = width_;
-  desc.InputHeight = height_;
+  desc.InputWidth = pack ? width : width_;
+  desc.InputHeight = pack ? height : height_;
   desc.OutputWidth = width;
   desc.OutputHeight = height;
   desc.InputFrameRate = desc.OutputFrameRate = {
       10000000, static_cast<UINT>(frame_ticks_)};
   desc.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
-  CHECK_HR(video_->CreateVideoProcessorEnumerator(&desc, &formats_));
+  CHECK_HR(video_->CreateVideoProcessorEnumerator(&desc, &pass.formats));
   constexpr auto bgra = DXGI_FORMAT_B8G8R8A8_UNORM;
   UINT input_flags = 0, output_flags = 0;
-  CHECK_HR(formats_->CheckVideoProcessorFormat(format_, &input_flags));
-  CHECK_HR(formats_->CheckVideoProcessorFormat(bgra, &output_flags));
+  CHECK_HR(pass.formats->CheckVideoProcessorFormat(pack ? bgra : format_,
+                                                    &input_flags));
+  CHECK_HR(pass.formats->CheckVideoProcessorFormat(pack ? DXGI_FORMAT_NV12 : bgra,
+                                                    &output_flags));
   if (!(input_flags & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) ||
       !(output_flags & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT)) {
     return DXGI_ERROR_UNSUPPORTED;
   }
-  CHECK_HR(video_->CreateVideoProcessor(formats_.Get(), 0, &processor_));
-  auto* processor = processor_.Get();
+  CHECK_HR(video_->CreateVideoProcessor(pass.formats.Get(), 0, &pass.processor));
+  auto* processor = pass.processor.Get();
   processor_context_->VideoProcessorSetStreamAutoProcessingMode(
       processor, 0, FALSE);
   processor_context_->VideoProcessorSetStreamFrameFormat(
       processor, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
-  const RECT crop{0, 0, static_cast<LONG>(width_), static_cast<LONG>(height_)};
+  const RECT crop{0, 0, static_cast<LONG>(desc.InputWidth),
+                  static_cast<LONG>(desc.InputHeight)};
   processor_context_->VideoProcessorSetStreamSourceRect(processor, 0, TRUE, &crop);
   const RECT dest{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
   processor_context_->VideoProcessorSetStreamDestRect(processor, 0, TRUE, &dest);
   D3D11_VIDEO_PROCESSOR_COLOR_SPACE input{};
-  input.YCbCr_Matrix = bt709_ ? 1 : 0;
-  input.Nominal_Range = full_range_ ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255
-                                    : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+  input.YCbCr_Matrix = !pack && bt709_ ? 1 : 0;
+  input.Nominal_Range = pack || full_range_
+                            ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255
+                            : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
   processor_context_->VideoProcessorSetStreamColorSpace(processor, 0, &input);
   D3D11_VIDEO_PROCESSOR_COLOR_SPACE output{};
-  output.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
+  output.YCbCr_Matrix = pack ? 1 : 0;
+  output.Nominal_Range = pack ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235
+                              : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
   processor_context_->VideoProcessorSetOutputColorSpace(processor, &output);
   processor_context_->VideoProcessorSetOutputAlphaFillMode(
       processor, D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_OPAQUE, 0);
 
-  output_width_ = width;
-  output_height_ = height;
   return S_OK;
 }
 
@@ -429,7 +474,7 @@ HRESULT Decoder::CreateSlot(size_t index) {
   D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view{};
   view.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
   CHECK_HR(video_->CreateVideoProcessorOutputView(
-      slot->texture.Get(), formats_.Get(), &view, &slot->output));
+      slot->texture.Get(), preview_.formats.Get(), &view, &slot->output));
   ComPtr<IDXGIResource> resource;
   CHECK_HR(slot->texture.As(&resource));
   auto& info = slot->info;
@@ -444,14 +489,12 @@ HRESULT Decoder::CreateSlot(size_t index) {
   return S_OK;
 }
 
-HRESULT Decoder::Publish(IMFSample* sample) {
-  const auto submit_start = Clock::now();
-  auto& slot = slots_[active_];
+HRESULT Decoder::SampleTexture(IMFSample* sample, ComPtr<ID3D11Texture2D>& texture,
+                               UINT* slice) {
   ComPtr<IMFMediaBuffer> buffer;
   CHECK_HR(sample->GetBufferByIndex(0, &buffer));
   ComPtr<IMFDXGIBuffer> gpu;
   CHECK_HR(buffer.As(&gpu));
-  ComPtr<ID3D11Texture2D> texture;
   CHECK_HR(gpu->GetResource(IID_PPV_ARGS(&texture)));
   D3D11_TEXTURE2D_DESC desc{};
   texture->GetDesc(&desc);
@@ -460,17 +503,31 @@ HRESULT Decoder::Publish(IMFSample* sample) {
       desc.MipLevels != 1) {
     return MF_E_UNSUPPORTED_D3D_TYPE;
   }
+  return gpu->GetSubresourceIndex(slice);
+}
+
+HRESULT Decoder::Blit(const VideoPass& pass, ID3D11Texture2D* source,
+                      UINT slice, ID3D11VideoProcessorOutputView* output) {
   D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC view{};
   view.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-  CHECK_HR(gpu->GetSubresourceIndex(&view.Texture2D.ArraySlice));
+  view.Texture2D.ArraySlice = slice;
   ComPtr<ID3D11VideoProcessorInputView> input;
   CHECK_HR(video_->CreateVideoProcessorInputView(
-      texture.Get(), formats_.Get(), &view, &input));
+      source, pass.formats.Get(), &view, &input));
   D3D11_VIDEO_PROCESSOR_STREAM stream{};
   stream.Enable = TRUE;
   stream.pInputSurface = input.Get();
-  CHECK_HR(processor_context_->VideoProcessorBlt(
-      processor_.Get(), slot->output.Get(), 0, 1, &stream));
+  return processor_context_->VideoProcessorBlt(pass.processor.Get(), output, 0,
+                                                1, &stream);
+}
+
+HRESULT Decoder::Publish(IMFSample* sample) {
+  const auto submit_start = Clock::now();
+  auto& slot = slots_[active_];
+  ComPtr<ID3D11Texture2D> texture;
+  UINT slice;
+  CHECK_HR(SampleTexture(sample, texture, &slice));
+  CHECK_HR(Blit(preview_, texture.Get(), slice, slot->output.Get()));
 
   // Flutter/ANGLE 在另一个设备上读取共享纹理。Intel Iris Xe 和 MX330
   // 实测只在 VideoProcessorBlt 后查询 EVENT 仍可能读到旧帧。用一次
@@ -505,6 +562,139 @@ HRESULT Decoder::Publish(IMFSample* sample) {
              registrar_, slot->id) ? S_OK : E_FAIL;
 }
 
+HRESULT Decoder::PrepareNV12(UINT width, UINT height) {
+  if (direct_.width == width && direct_.height == height) {
+    return S_OK;
+  }
+  direct_ = {};
+  D3D11_TEXTURE2D_DESC desc{};
+  desc.Width = width;
+  desc.Height = height;
+  desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+  desc.Usage = D3D11_USAGE_STAGING;
+  desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+  desc.Format = DXGI_FORMAT_NV12;
+  CHECK_HR(device_->CreateTexture2D(&desc, nullptr, &direct_.staging));
+
+  // 解码面已是等尺寸的 BT.709 限幅 NV12 时，仅复制可见区域。
+  if (!bt709_ || full_range_ || width != width_ || height != height_) {
+    CHECK_HR(CreatePass(direct_.to_rgb, width, height, false));
+    CHECK_HR(CreatePass(direct_.to_nv12, width, height, true));
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.CPUAccessFlags = 0;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view{};
+    view.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+    CHECK_HR(device_->CreateTexture2D(&desc, nullptr, &direct_.nv12));
+    CHECK_HR(video_->CreateVideoProcessorOutputView(
+        direct_.nv12.Get(), direct_.to_nv12.formats.Get(), &view,
+        &direct_.nv12_view));
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
+    CHECK_HR(device_->CreateTexture2D(&desc, nullptr, &direct_.rgb));
+    CHECK_HR(video_->CreateVideoProcessorOutputView(
+        direct_.rgb.Get(), direct_.to_rgb.formats.Get(), &view,
+        &direct_.rgb_view));
+  }
+  direct_.width = width;
+  direct_.height = height;
+  return S_OK;
+}
+
+HRESULT Decoder::SubmitNV12(ID3D11Texture2D* texture, UINT slice) {
+  if (direct_.nv12) {
+    CHECK_HR(Blit(direct_.to_rgb, texture, slice, direct_.rgb_view.Get()));
+    CHECK_HR(Blit(direct_.to_nv12, direct_.rgb.Get(), 0, direct_.nv12_view.Get()));
+    context_->CopyResource(direct_.staging.Get(), direct_.nv12.Get());
+  } else {
+    const D3D11_BOX box{0, 0, 0, width_, height_, 1};
+    context_->CopySubresourceRegion(direct_.staging.Get(), 0, 0, 0, 0,
+                                    texture, slice, &box);
+  }
+  return S_OK;
+}
+
+// 只允许新的视频处理器格式组合不受支持时走原路径。解码、设备丢失、
+// 缓冲区失效和显存错误需保留原始失败，不能把错误误判为一次可用的回退。
+bool UnsupportedNV12(HRESULT hr) {
+  return hr == DXGI_ERROR_UNSUPPORTED || hr == E_NOTIMPL ||
+         hr == E_NOINTERFACE || hr == E_INVALIDARG;
+}
+
+HRESULT Decoder::ReadNV12(const Args& args) {
+  const auto time_us = Integer(args, "timeUs");
+  const auto token = Integer(args, "bufferToken");
+  const auto w = Integer(args, "targetWidth");
+  const auto h = Integer(args, "targetHeight");
+  if (time_us < 0 || time_us > INT64_MAX / 10 || token <= 0 ||
+      w <= 0 || h <= 0 || w > 16384 || h > 16384 || (w | h) % 2 != 0 ||
+      format_ != DXGI_FORMAT_NV12 || rotated_) {
+    return E_INVALIDARG;
+  }
+
+  // token 只在当前写入期间持有编码缓冲区，取消和异常也要先释放再回复。
+  uint8_t* data = nullptr;
+  if (reveric_video_acquire_nv12(token, static_cast<int>(w),
+                                 static_cast<int>(h), &data) != 0) {
+    return E_HANDLE;
+  }
+  struct Lease {
+    int64_t token;
+    ~Lease() { reveric_video_release_nv12(token); }
+  } lease{token};
+
+  const auto start = Clock::now();
+  const HRESULT setup = PrepareNV12(static_cast<UINT>(w), static_cast<UINT>(h));
+  setup_ += Clock::now() - start;
+  if (UnsupportedNV12(setup)) {
+    direct_ = {};
+    return S_FALSE;
+  }
+  CHECK_HR(setup);
+  CHECK_HR(Select(time_us * 10));
+  const auto submit_start = Clock::now();
+  ComPtr<ID3D11Texture2D> texture;
+  UINT slice;
+  CHECK_HR(SampleTexture(current_.Get(), texture, &slice));
+  const HRESULT submit = SubmitNV12(texture.Get(), slice);
+  if (UnsupportedNV12(submit)) {
+    direct_ = {};
+    return S_FALSE;
+  }
+  CHECK_HR(submit);
+  const auto map_start = Clock::now();
+  submit_ += map_start - submit_start;
+
+  // 同一设备上的 Map 会等复制完成，无需跨设备 EVENT 或 Flutter 采样围栏。
+  D3D11_MAPPED_SUBRESOURCE mapped{};
+  CHECK_HR(context_->Map(direct_.staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
+  const auto copy_start = Clock::now();
+  nv12_map_ += copy_start - map_start;
+  const auto* src = static_cast<const uint8_t*>(mapped.pData);
+  const size_t bytes = direct_.width;
+  const size_t rows = direct_.height + direct_.height / 2;
+  // staging 为目标可见尺寸，UV 平面紧跟 Y 的全部 RowPitch 行。
+  if (!src || mapped.RowPitch < bytes) {
+    context_->Unmap(direct_.staging.Get(), 0);
+    return E_UNEXPECTED;
+  }
+  if (mapped.RowPitch == bytes) {
+    std::memcpy(data, src, rows * bytes);
+  } else {
+    for (size_t row = 0; row < rows; ++row) {
+      std::memcpy(data + row * bytes, src + row * mapped.RowPitch, bytes);
+    }
+  }
+  context_->Unmap(direct_.staging.Get(), 0);
+  nv12_copy_ += Clock::now() - copy_start;
+  ++frames_;
+  ++nv12_frames_;
+  if (direct_.width != width_ || direct_.height != height_) {
+    ++scaled_frames_;
+  }
+  return S_OK;
+}
+
 struct Request {
   std::string method;
   Args args;
@@ -522,7 +712,8 @@ struct ComposeTextures::State {
     channel.SetMethodCallHandler(
         [this](const flutter::MethodCall<Value>& call, Reply reply) {
           const auto& method = call.method_name();
-          if (method != "open" && method != "read" && method != "close") {
+          if (method != "open" && method != "read" && method != "readNV12" &&
+              method != "close") {
             reply->NotImplemented();
             return;
           }
@@ -623,9 +814,17 @@ struct ComposeTextures::State {
           reply->Success(timings);
           continue;
         }
-        const HRESULT hr = it == decoders.end() ? E_HANDLE : it->second->Read(args);
+        if (it == decoders.end()) {
+          Fail(reply, method, E_HANDLE);
+          continue;
+        }
+        const bool direct = method == "readNV12";
+        const HRESULT hr = direct ? it->second->ReadNV12(args)
+                                  : it->second->Read(args);
         if (FAILED(hr)) {
           Fail(reply, method, hr);
+        } else if (direct) {
+          reply->Success(Value(hr == S_OK));
         } else {
           reply->Success(Value(it->second->texture_id()));
         }
