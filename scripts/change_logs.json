@@ -1,4 +1,48 @@
 {
+  "1.1.0": {
+    "summary": {
+      "zh": "桌面端可用 Bob 制作独立三维动画、导出透明静帧，再用 Compose 合成两路画面。",
+      "en": "On desktop, create standalone 3D animations and transparent stills with Bob, then blend two scenes in Compose."
+    },
+    "added": [
+      {
+        "zh": "在桌面端的剧本或画布作品中，可让 AI 用 Bob 直接制作三维镜头，例如小球落地反弹或零件旋转展示。无需先搭建导演台，生成的 PNG 图片或 MP4 视频会直接放到制作画布上。",
+        "en": "In a screenplay or canvas work on desktop, ask AI to render a 3D shot with Bob, such as a bouncing ball or a rotating part. The PNG or MP4 goes straight onto the production canvas without setting up a 3D Director scene."
+      },
+      {
+        "zh": "桌面端「3D 导演台」导出 Bob 高清静帧或视频时可选「快速渲染」，先检查构图和动作节奏。静帧还可选「透明背景」，方便换背景或叠加到视频上。",
+        "en": "Choose Fast rendering for Bob HD stills or videos in 3D Director on desktop to check framing and timing. For stills, choose Transparent background to swap the backdrop or overlay the subject on video."
+      },
+      {
+        "zh": "桌面端 Compose 的自定义着色器可同时读取两路画面。可让 AI 用前后两个镜头制作转场，或用一张图控制另一幅画面的局部扭曲。",
+        "en": "Custom Compose shaders on desktop can now sample two scenes at once. Ask AI to create a transition between shots or use one image to distort parts of another."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "桌面端可让 AI 用 Bob 1.4 模拟道具落地、滚动和堆叠，把落稳后的造型保存为可复用的静态模型。",
+        "en": "On desktop, ask AI to simulate props falling, rolling and stacking with Bob 1.4, then save the settled arrangement as a reusable static model."
+      },
+      {
+        "zh": "Compose 保存或校验脚本时默认抽查从头到尾的五个位置。脚本函数也已按用途分组，使用旧写法的脚本需更新后再运行，例如将 std.animatedText 改为 std.text.animated。",
+        "en": "Compose now checks five positions across the clip by default when saving or validating a script. Functions are grouped by purpose. Update scripts that use the old names before running them, for example by changing std.animatedText to std.text.animated."
+      },
+      {
+        "zh": "长对话保存时只写入新增或有变化的消息，减少反复保存整段对话的开销。",
+        "en": "Long chats now save only new or changed messages, reducing the work needed to save each turn."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复了 Compose 打字机效果拆开组合字符、跨行时光标显示异常，以及多行歌词高亮顺序不正确的问题。",
+        "en": "Fixed split characters and misplaced cursors in Compose typewriter animations, and corrected the order of highlighting in multiline lyrics."
+      },
+      {
+        "zh": "AI 搜索设定或素材时，遇到空标题条目会跳过并继续查找同一目录中的其他内容。",
+        "en": "AI searches now skip untitled lore or material entries and continue searching the rest of the folder."
+      }
+    ]
+  },
   "1.0.1": {
     "summary": {
       "zh": "修复了 Windows 版安装或自动更新后无法启动的问题。",
