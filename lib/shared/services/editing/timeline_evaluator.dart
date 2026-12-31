@@ -158,17 +158,66 @@ class EditingTimelineEvaluator {
         'dy': -_h * transform.anchorY,
       });
       if (script == null) {
-        layer.add({
-          'op': image ? 'drawImage' : 'drawVideo',
-          'source': source.assetId,
-          // 视频解码器直接接收秒数，避免微秒舍入在倍频时把半帧边界推向下一帧。
-          if (!image)
-            'timeSec':
-                content.sourceInUs / 1000000 +
-                sample * content.speed / document.fps,
-          'srcRect': [x, y, w, h],
-          'dstRect': [left, top, w * fit, h * fit],
-        });
+        final subject = content.subject;
+        final time =
+            content.sourceInUs / 1000000 +
+            sample * content.speed / document.fps;
+        Future<Map<String, dynamic>> draw(String id) async {
+          final (sw, sh) = _dimensions[id] ??= await sourceSize(id);
+          return {
+            'op': image ? 'drawImage' : 'drawVideo',
+            'source': id,
+            if (!image) 'timeSec': time,
+            'srcRect': [
+              crop[0] * sw,
+              crop[1] * sh,
+              (crop[2] - crop[0]) * sw,
+              (crop[3] - crop[1]) * sh,
+            ],
+            'dstRect': [left, top, w * fit, h * fit],
+          };
+        }
+
+        if (subject != null && subject.effect == 'cutout') {
+          // 蒙版红通道转为透明度；在独立图层内裁切，避免抹去下方轨道。
+          layer.addAll([
+            {'op': 'saveLayer'},
+            await draw(source.assetId),
+            {
+              'op': 'saveLayer',
+              'blendMode': 'dstIn',
+              'colorMatrix': [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+              ],
+            },
+            await draw(subject.maskId),
+            _restore,
+            _restore,
+          ]);
+        } else {
+          layer.add(
+            await draw(subject?.visualId ?? subject?.maskId ?? source.assetId),
+          );
+        }
       } else if (script.enabled) {
         layer.addAll([
           {

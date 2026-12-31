@@ -20,6 +20,8 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/editing/commands.dart';
 import 'package:reveric/shared/services/editing/agent_commands.dart';
+import 'package:reveric/shared/services/editing/nesting.dart';
+import 'package:reveric/shared/services/editing/auto_mix.dart';
 import 'package:reveric/shared/services/editing/compose_sources.dart';
 import 'package:reveric/shared/services/compose/library.dart';
 import 'package:reveric/shared/services/compose/render_orchestrator.dart';
@@ -184,6 +186,95 @@ void main() {
             '${dir.path}/$folder/tone.wav',
           ]);
           final tone = await register('tone', 'audio');
+
+          // 用黑白半幅蒙版检查两路视频的时钟与透明合成；嵌套后再验证实际像素。
+          await run([
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            'color=c=black:s=128x72:r=24:d=1,drawbox=x=0:y=0:w=64:h=72:color=white:t=fill',
+            '-c:v',
+            'libx264',
+            '-pix_fmt',
+            'yuv420p',
+            '${dir.path}/$folder/mask.mp4',
+          ]);
+          await register('mask', 'video');
+          final sample = EditingDocument.empty('16:9').copyWith(
+            clips: [
+              EditingClip(
+                id: 'base',
+                trackId: 'V1',
+                startFrame: 0,
+                durationFrames: 12,
+                content: EditingVideoContent(
+                  source: blue,
+                  transform: const EditingTransform(scale: 4),
+                ),
+              ),
+              EditingClip(
+                id: 'top',
+                trackId: 'V2',
+                startFrame: 0,
+                durationFrames: 12,
+                content: EditingVideoContent(
+                  source: source,
+                  subject: const EditingSubject('test', 'cutout', 'mask', null),
+                ),
+              ),
+              EditingClip(
+                id: 'voice',
+                trackId: 'A1',
+                startFrame: 0,
+                durationFrames: 12,
+                content: EditingAudioContent(source: tone),
+              ),
+            ],
+          );
+          final measured = await analyzeEditingMix(
+            projects,
+            sample,
+            cancellation: MediaCancellation(),
+            runner: runner,
+          );
+          expect(measured.hasDialogue, isTrue);
+          final mixed = sample.copyWith(autoMix: measured);
+          await db.editingDao.create('child', 'Child', mixed);
+          final parent =
+              await NestedTimelineOrchestrator(
+                projects,
+                MediaCancellation(),
+              ).insert(
+                EditingDocument.empty('16:9'),
+                parentId: 'parent',
+                childId: 'child',
+                follow: true,
+              );
+          expect(parent.mainClips.single.durationFrames, 12);
+          expect(parent.mainClips.single.media!.source.hasAudio, isTrue);
+          for (final timeline in [mixed, parent]) {
+            final preview = await renderer.openPreview(timeline, 0);
+            try {
+              final picture = await preview.frame(3);
+              try {
+                final pixels = (await picture.toByteData())!;
+                final middle = (picture.height ~/ 2 * picture.width) * 4;
+                expect(
+                  pixels.getUint8(middle + (picture.width ~/ 4) * 4),
+                  greaterThan(200),
+                );
+                expect(
+                  pixels.getUint8(middle + (picture.width * 3 ~/ 4) * 4 + 2),
+                  greaterThan(200),
+                );
+              } finally {
+                picture.dispose();
+              }
+            } finally {
+              await preview.dispose();
+            }
+          }
 
           Future<Map<String, dynamic>> bind(String source) async {
             final validated = await ComposeRenderOrchestrator().validate(

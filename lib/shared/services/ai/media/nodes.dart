@@ -9,6 +9,7 @@ import '../../../agent/agent_tool_dispatcher.dart';
 import '../../../database/app_database.dart' show AssetRow;
 import '../../../database/novel_content_database.dart';
 import '../../../models/tool_permission.dart';
+import '../../../models/editing/subject.dart';
 import '../../../models/production/asset_content.dart';
 import '../../../models/production/media.dart';
 import '../../production/canvas_service.dart';
@@ -23,6 +24,7 @@ const productionVideoActions = {
   'separate-audio',
   'mute-video',
   'trim-video',
+  'subject-effect',
 };
 
 class ProductionNodeCommands {
@@ -41,6 +43,7 @@ class ProductionNodeCommands {
     final allowed = {
       'node_id',
       if (action == 'capture-frame') ...['position', 'at_ms'],
+      if (action == 'subject-effect') ...['effect', 'track_id'],
       if (action == 'trim-video') ...['start_ms', 'end_ms'],
     };
     if (options.keys.any((key) => !allowed.contains(key))) {
@@ -49,6 +52,16 @@ class ProductionNodeCommands {
     final nodeId = options['node_id'];
     if (nodeId is! String || nodeId.isEmpty) {
       throw const FormatException('node_id is required');
+    }
+    if (action == 'subject-effect' &&
+        (options['track_id'] is! String ||
+            !RegExp(
+              r'^[0-9a-f]{64}$',
+            ).hasMatch(options['track_id'] as String) ||
+            !EditingSubject.effects.contains(options['effect']))) {
+      throw const FormatException(
+        'Expected a subject track_id and valid effect.',
+      );
     }
     if (action == 'capture-frame') {
       final position = options['position'];
@@ -149,6 +162,10 @@ class ProductionNodeCommands {
               ),
               'separate-audio' => const SeparateVideoAudio(),
               'mute-video' => const MuteVideo(),
+              'subject-effect' => SubjectVideo.fromTrack(
+                id: options['track_id'] as String,
+                effect: options['effect'] as String,
+              ),
               'trim-video' => TrimVideo(
                 Duration(milliseconds: options['start_ms'] as int),
                 Duration(milliseconds: options['end_ms'] as int),

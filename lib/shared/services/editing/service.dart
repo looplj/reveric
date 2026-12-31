@@ -402,6 +402,17 @@ class EditingService implements EditingProjects {
         continue;
       }
       try {
+        if (c.content case EditingVideoContent(:final subject?)) {
+          for (final id in [subject.maskId, ?subject.visualId]) {
+            final extra = checked[id] ??= await library.media.probe(
+              library.resolvePath(await sourcePath(id)),
+              cancellation: token,
+            );
+            if (!extra.hasVideo) {
+              broken.add(c.id);
+            }
+          }
+        }
         final info = checked[source.assetId] ??= await library.media.probe(
           library.resolvePath(await sourcePath(source.assetId)),
           cancellation: token,
@@ -464,6 +475,11 @@ class EditingService implements EditingProjects {
         .whereType<String>()
         .toSet();
     late final registry = scripts ?? EditingScripts(composeLibrary);
+    for (final clip in document.clips) {
+      if (clip.content case EditingVideoContent(:final subject?)) {
+        ids.addAll([subject.maskId, ?subject.visualId]);
+      }
+    }
     final hashes = {
       for (final id in ids) id: await _hash(await sourcePath(id), token),
     };

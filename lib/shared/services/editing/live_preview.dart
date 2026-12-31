@@ -76,6 +76,7 @@ class _LivePreview implements EditingLivePreview {
     if (next.startFrame - frame > 2 * task.document.fps ||
         content is! EditingVideoContent ||
         content.source.mediaType != 'video' ||
+        content.subject != null ||
         task.document.transitions.any((t) => t.toClipId == next.id)) {
       return end;
     }

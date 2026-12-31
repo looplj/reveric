@@ -18,6 +18,7 @@ import '../../../models/production/settings.dart';
 import '../../editing/service.dart';
 import '../../editing/auto_mix.dart';
 import '../../editing/nesting.dart';
+import '../../tracking/effect.dart';
 import '../../editing/compose_sources.dart';
 import '../../compose/library.dart';
 import '../../compose/draw_list.dart';
@@ -193,6 +194,7 @@ class EditingToolHost {
       'auto_mix',
       'clear_auto_mix',
       'add_timeline',
+      'apply_subject_effect',
       'apply',
       'undo',
       'redo',
@@ -222,6 +224,13 @@ class EditingToolHost {
         'child_id',
         'index',
         'follow',
+      },
+      'apply_subject_effect' => {
+        'editing_id',
+        'expected_revision',
+        'clip_id',
+        'track_id',
+        'effect',
       },
       'read' => {'editing_id', 'track_id', 'start_frame', 'end_frame'},
       'duplicate' => {'editing_id', 'title', 'expected_revision'},
@@ -459,6 +468,15 @@ class EditingToolHost {
           number(options, 'index');
         }
       }
+      if (action == 'apply_subject_effect') {
+        for (final key in [
+          if (options['effect'] != 'clear') 'track_id',
+          'clip_id',
+          'effect',
+        ]) {
+          text(options, key);
+        }
+      }
       final requested =
           options['resolution'] ?? ProductionSettings.defaultResolution;
       final resolution = ProductionSettings.resolutions.firstWhere(
@@ -502,7 +520,10 @@ class EditingToolHost {
             action == 'preview' ||
             exporting ||
             mixAction ||
-            action == 'add_timeline',
+            {
+              'add_timeline',
+              'apply_subject_effect',
+            }.contains(action),
         input: options,
         verifyTarget: () async {
           if (exporting) {
@@ -530,7 +551,9 @@ class EditingToolHost {
             operation.checkCancelled();
             void progress(String stage, double value) =>
                 operation.report(progress: {'stage': stage, 'progress': value});
-            if (mixAction || action == 'add_timeline') {
+            if (mixAction ||
+                action == 'add_timeline' ||
+                action == 'apply_subject_effect') {
               final active = sessions.get(service, id);
               final done = active.retain();
               try {
@@ -560,22 +583,35 @@ class EditingToolHost {
                     next = before.copyWith(autoMix: mix);
                   }
                 } else if (service is EditingService) {
-                  next =
-                      await NestedTimelineOrchestrator(
-                        service,
-                        token,
-                        progress: progress,
-                      ).insert(
-                        before,
-                        parentId: id,
-                        childId: text(options, 'child_id'),
-                        follow: options['follow'] as bool? ?? true,
-                        index: options['index'] as int?,
-                      );
-                  report['clip_id'] = next
-                      .mainClips[options['index'] as int? ??
-                          before.mainClips.length]
-                      .id;
+                  if (action == 'add_timeline') {
+                    next =
+                        await NestedTimelineOrchestrator(
+                          service,
+                          token,
+                          progress: progress,
+                        ).insert(
+                          before,
+                          parentId: id,
+                          childId: text(options, 'child_id'),
+                          follow: options['follow'] as bool? ?? true,
+                          index: options['index'] as int?,
+                        );
+                    report['clip_id'] = next
+                        .mainClips[options['index'] as int? ??
+                            before.mainClips.length]
+                        .id;
+                  } else {
+                    next = await applySubjectEffect(
+                      service,
+                      before,
+                      text(options, 'clip_id'),
+                      text(options, 'effect'),
+                      token,
+                      trackId: options['effect'] == 'clear'
+                          ? null
+                          : text(options, 'track_id'),
+                    );
+                  }
                 } else {
                   throw UnsupportedError('Local editor required');
                 }

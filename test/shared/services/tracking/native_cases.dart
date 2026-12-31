@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/tracking/models.dart';
+import 'package:reveric/shared/services/tracking/effect.dart';
 import 'package:reveric/shared/services/tracking/orchestrator.dart';
 import 'package:reveric/shared/services/tracking/preview.dart';
 import '../../production/depth_native_cases.dart' show DepthTestFfmpeg;
@@ -124,6 +125,47 @@ void main() {
       );
       expect(second.id, result.id);
       expect(second.cached, isTrue);
+      for (final effect in ['cutout', 'mask']) {
+        final media = await renderSubject(input, result, effect, token, runner);
+        try {
+          expect(media.info.frameCount, 4, reason: effect);
+          expect(
+            media.info.duration.inMicroseconds,
+            closeTo(160000, 2000),
+            reason: effect,
+          );
+          final image = p.join(work.path, '$effect.rgb');
+          await runner.execute(
+            [
+              '-v',
+              'error',
+              '-i',
+              media.file.path,
+              '-frames:v',
+              '1',
+              '-f',
+              'rawvideo',
+              '-pix_fmt',
+              'rgb24',
+              image,
+            ],
+            probe: false,
+            cancellation: token,
+          );
+          final pixels = await File(image).readAsBytes();
+          final center = (256 * 512 + 240) * 3;
+          if (effect == 'mask') {
+            expect(pixels.first, lessThan(16));
+            expect(pixels[center], greaterThan(240));
+          } else {
+            expect(pixels.first, greaterThan(240));
+            expect(pixels[center], greaterThan(210));
+            expect(pixels[center + 1], lessThan(50));
+          }
+        } finally {
+          await media.dispose();
+        }
+      }
       final cancelled = MediaCancellation();
       await cancelled.cancel();
       await expectLater(

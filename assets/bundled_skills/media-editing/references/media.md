@@ -48,4 +48,4 @@ macOS 和 Windows 本地追踪使用作品视频的 `asset_id`。首次处理需
 - `videos inspect_track` 传原 `asset_id` 和 `track_id`。返回 `frame_count` 和 `frames`（frame、time_us、box，丢失为 null）。可传 `offset` 和 `limit`（默认 16，最多 200）。检查遮挡和快速运动处。
 - `videos correct_track` 传同一素材、原 `track_id` 与纠正用的 `keys`。同帧替换，其余锚点保留。使用结果中的新 `track_id`。
 
-追踪和纠正在后台执行，等待任务成功再使用 `track_id`。换源后重新定位，不复用其他视频的坐标。
+追踪和纠正在后台执行，等待任务成功再使用 `track_id`。保留时间线效果用剪辑命令。需要派生到原画布时用 `production subject-effect`，传原视频 `node_id`、`track_id` 和 `effect`（白底抠像 cutout、黑白蒙版 mask、背景虚化 blur、主体马赛克 mosaic、白色描边 outline、跟随裁切 follow）。换源后重新定位，不复用其他视频的坐标。

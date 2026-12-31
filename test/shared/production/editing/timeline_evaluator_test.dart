@@ -106,6 +106,62 @@ void main() {
       e.evaluate(frame, (_, _) => true);
 
   test(
+    'subject alpha and source sample the same trimmed time and crop with different resolutions',
+    () async {
+      const subject = EditingSubject('track', 'cutout', 'mask', null);
+      const video = EditingVideoContent(
+        source: EditingSource(
+          assetId: 'src',
+          mediaType: 'video',
+          durationUs: 5000000,
+        ),
+        speed: 2,
+        sourceInUs: 250000,
+        transform: EditingTransform(crop: [.25, 0, .75, 1]),
+        subject: subject,
+      );
+      final doc = EditingDocument.empty('16:9').copyWith(
+        clips: [
+          const EditingClip(
+            id: 'clip',
+            trackId: 'V1',
+            startFrame: 0,
+            durationFrames: 24,
+            content: video,
+          ),
+        ],
+      );
+      final copy = EditingDocument.fromJson(doc.toJson());
+      final plan = await frame(
+        EditingTimelineEvaluator(
+          copy,
+          bridge,
+          (id) async => id == 'mask' ? (512, 512) : (1920, 1080),
+        ),
+        12,
+      );
+      final draws = plan.ops.where((op) => op['op'] == 'drawVideo').toList();
+      expect(draws.map((d) => d['source']), ['src', 'mask']);
+      expect(draws.map((d) => d['timeSec']), [1.25, 1.25]);
+      expect(draws.last['srcRect'], [128, 0, 256, 512]);
+      expect(draws.last['dstRect'], draws.first['dstRect']);
+      expect(plan.ops.any((o) => o['blendMode'] == 'dstIn'), isTrue);
+      expect(
+        video
+            .copyWith(
+              source: const EditingSource(
+                assetId: 'new',
+                mediaType: 'video',
+                durationUs: 5000000,
+              ),
+            )
+            .subject,
+        isNull,
+      );
+    },
+  );
+
+  test(
     'half-speed 48fps Compose source preserves each frame in a 24fps edit',
     () async {
       final doc = EditingDocument.empty('16:9').copyWith(

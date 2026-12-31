@@ -466,6 +466,7 @@ mixin _AiToolManagerRunMixin
         'separate-audio': _RunCodemodeAccess.write(),
         'mute-video': _RunCodemodeAccess.write(),
         'trim-video': _RunCodemodeAccess.write(),
+        'subject-effect': _RunCodemodeAccess.write(),
         'generate-image': _RunCodemodeAccess.write(),
         'generate-video': _RunCodemodeAccess.write(),
         'generate-audio': _RunCodemodeAccess.write(),
@@ -483,6 +484,7 @@ mixin _AiToolManagerRunMixin
         'separate-audio': RunPermission.none(),
         'mute-video': RunPermission.none(),
         'trim-video': RunPermission.none(),
+        'subject-effect': RunPermission.none(),
         'generate-image': _generateImage,
         'generate-video': RunPermission.required('generation.video'),
         'generate-audio': RunPermission.required('generation.audio'),
@@ -496,6 +498,7 @@ mixin _AiToolManagerRunMixin
         'auto_mix': _RunCodemodeAccess.write(),
         'clear_auto_mix': _RunCodemodeAccess.write(),
         'add_timeline': _RunCodemodeAccess.write(),
+        'apply_subject_effect': _RunCodemodeAccess.write(),
 
         'list': _RunCodemodeAccess.read(),
         'read': _RunCodemodeAccess.read(),
@@ -518,6 +521,7 @@ mixin _AiToolManagerRunMixin
         'auto_mix': RunPermission.none(),
         'clear_auto_mix': RunPermission.none(),
         'add_timeline': RunPermission.none(),
+        'apply_subject_effect': RunPermission.none(),
 
         'list': RunPermission.none(),
         'create': RunPermission.none(),

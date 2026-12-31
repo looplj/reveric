@@ -5,6 +5,8 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
+//   assets/translations/en/production.json
+//   assets/translations/zh-CN/production.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/text-input-ime.md
@@ -26,6 +28,11 @@ import '../../theme/theme.dart';
 import 'controller.dart';
 import 'support.dart';
 import 'script_controls.dart';
+import '../../services/editing/service.dart';
+import '../../services/production/ffmpeg_runner.dart';
+import '../../services/tracking/orchestrator.dart';
+import '../../services/tracking/effect.dart';
+import '../production/subject_dialog.dart';
 
 class EditingInspector extends StatelessWidget {
   const EditingInspector({
@@ -622,6 +629,66 @@ class EditingInspector extends StatelessWidget {
                 ? LocaleKeys.editingNestLatest
                 : LocaleKeys.editingNestFixed,
           ),
+        ),
+      if (source.mediaType == 'video' &&
+          c.origin?.type != 'timeline' &&
+          controller.session.projects is EditingService &&
+          TrackingOrchestrator.supported)
+        RevericButton.secondary(
+          label: context.t(LocaleKeys.productionSubjectTitle),
+          onPressed: locked
+              ? null
+              : () => editingRun(context, () async {
+                  final session = controller.session;
+                  final projects = session.projects as EditingService;
+                  final release = session.retain();
+                  try {
+                    final path = projects.library.resolvePath(
+                      await projects.sourcePath(source.assetId),
+                    );
+                    if (!context.mounted) {
+                      return;
+                    }
+                    final choice = await showSubjectDialog(
+                      context,
+                      input: path,
+                      ffmpeg: FfmpegRunner(),
+                      transparent: true,
+                    );
+                    if (choice == null || !context.mounted) {
+                      return;
+                    }
+                    final next = await showSubjectProgress<EditingDocument>(
+                      context,
+                      choice,
+                      (operation, token) => applySubjectEffect(
+                        projects,
+                        doc,
+                        c.id,
+                        operation.effect,
+                        token,
+                        keys: operation.keys,
+                        progress: operation.progress,
+                      ),
+                    );
+                    if (next == null || !context.mounted) {
+                      return;
+                    }
+                    if (session.document != doc || session.commandBusy) {
+                      throw const EditingConflict();
+                    }
+                    session.commit(next);
+                  } finally {
+                    release();
+                  }
+                }),
+        ),
+      if (video.subject != null)
+        RevericButton.text(
+          label: context.t(LocaleKeys.productionSubjectClear),
+          onPressed: locked
+              ? null
+              : () => setContent(video.copyWith(subject: null)),
         ),
       ?speed,
       if (source.mediaType != 'image' && !video.audioDetached) volume,

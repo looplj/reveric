@@ -3,6 +3,8 @@
 //   lib/shared/services/editing/commands.dart
 //   lib/shared/database/type_converters.dart
 import 'dart:math' as math;
+import 'subject.dart';
+export 'subject.dart';
 import 'auto_mix.dart';
 
 export 'auto_mix.dart';
@@ -314,11 +316,13 @@ final class EditingVideoContent extends EditingSourceContent {
     this.transform = const EditingTransform(),
     this.opacity = 1,
     this.audioDetached = false,
+    this.subject,
     this.compose,
   });
   final EditingTransform transform;
   final double opacity;
   final bool audioDetached;
+  final EditingSubject? subject;
   final EditingComposeRef? compose;
   @override
   String get kind => 'video';
@@ -333,6 +337,7 @@ final class EditingVideoContent extends EditingSourceContent {
     EditingTransform? transform,
     double? opacity,
     bool? audioDetached,
+    Object? subject = _keepOrigin,
     Object? compose = _keepOrigin,
   }) => EditingVideoContent(
     source: source ?? this.source,
@@ -344,6 +349,11 @@ final class EditingVideoContent extends EditingSourceContent {
     transform: transform ?? this.transform,
     opacity: opacity ?? this.opacity,
     audioDetached: audioDetached ?? this.audioDetached,
+    subject: source != null && source.assetId != this.source.assetId
+        ? null
+        : identical(subject, _keepOrigin)
+        ? this.subject
+        : subject as EditingSubject?,
     compose: identical(compose, _keepOrigin)
         ? this.compose
         : compose as EditingComposeRef?,
@@ -354,6 +364,7 @@ final class EditingVideoContent extends EditingSourceContent {
     'transform': transform.toJson(),
     'opacity': opacity,
     'audio_detached': audioDetached,
+    if (subject != null) 'subject': subject!.toJson(),
     if (compose != null) 'compose': compose!.toJson(),
   };
   factory EditingVideoContent.fromJson(Map<String, dynamic> j) =>
@@ -369,6 +380,9 @@ final class EditingVideoContent extends EditingSourceContent {
         ),
         opacity: (j['opacity'] as num).toDouble(),
         audioDetached: j['audio_detached'] as bool,
+        subject: j['subject'] == null
+            ? null
+            : EditingSubject.fromJson(j['subject'] as Map<String, dynamic>),
         compose: j['compose'] == null
             ? null
             : EditingComposeRef.fromJson(j['compose']),
@@ -898,6 +912,12 @@ class EditingDocument {
       }
       final media = content as EditingSourceContent;
       final source = media.source;
+      if (media is EditingVideoContent && media.subject != null) {
+        require(
+          source.mediaType == 'video' && c.origin?.type != 'timeline',
+          'Subject effects require source video',
+        );
+      }
       require(source.assetId.isNotEmpty, 'Invalid source identity');
       require(
         media.sourceInUs >= 0 && source.durationUs >= 0,

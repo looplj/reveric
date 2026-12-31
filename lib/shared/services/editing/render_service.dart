@@ -801,6 +801,12 @@ class EditingRenderService implements EditingRenderer {
         'duration': clip.durationFrames,
         'content': properties,
         if (part != EditingRenderPart.audio) ...{
+          if (content case EditingVideoContent(:final subject?))
+            'subject_media': [
+              sourceFingerprints[subject.maskId],
+              if (subject.visualId != null)
+                sourceFingerprints[subject.visualId],
+            ],
           'effects': clip.effects.map((e) => e.toJson()).toList(),
           'grade': clip.colorGrade,
           'blend': clip.blendMode,

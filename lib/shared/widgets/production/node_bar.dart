@@ -54,6 +54,9 @@ import 'view/panorama_actions.dart';
 import 'inline_media.dart';
 import 'trim_dialog.dart';
 import 'depth_dialog.dart';
+import 'subject_dialog.dart';
+import '../../services/production/ffmpeg_runner.dart';
+import '../../services/tracking/orchestrator.dart';
 import 'editing_node.dart'
     show previewProductionEditing, exportProductionEditing;
 import '../editing/canvas_shell.dart' show CanvasEditingScope;
@@ -686,6 +689,41 @@ class ProductionNodeBar extends HookConsumerWidget {
                       label: context.t(LocaleKeys.productionTrim),
                       onTap: trim,
                     ),
+                    if (TrackingOrchestrator.supported &&
+                        target.work.source == localSource)
+                      RevericMenuItem(
+                        icon: RevericIcons.user_focus,
+                        label: context.t(LocaleKeys.productionSubjectTitle),
+                        onTap: () => productionRun(context, () async {
+                          final selection = await showSubjectDialog(
+                            context,
+                            input: service.library.resolve(sourceVideo!),
+                            ffmpeg: FfmpegRunner(),
+                          );
+                          if (selection == null || !context.mounted) {
+                            return;
+                          }
+                          final created = await showSubjectProgress<CanvasNode>(
+                            context,
+                            selection,
+                            (operation, token) =>
+                                service.videoToolCommands.process(
+                                  videoSource,
+                                  operation,
+                                  cancellation: token,
+                                  place: () => context.mounted
+                                      ? placeDerived?.call(
+                                          node.id,
+                                          audio: false,
+                                        )
+                                      : null,
+                                ),
+                          );
+                          if (created != null && context.mounted) {
+                            onSelectNode(created);
+                          }
+                        }),
+                      ),
                     if (Platform.isMacOS || Platform.isWindows)
                       RevericMenuItem(
                         icon: RevericIcons.layers_outlined,

@@ -22,6 +22,8 @@ import 'asset_queries.dart';
 import 'asset_resources.dart';
 import 'canvas_service.dart';
 import 'ffmpeg_runner.dart';
+import '../tracking/effect.dart';
+import '../tracking/orchestrator.dart';
 
 final _log = AppLogger.forModule('VideoTool');
 
@@ -34,6 +36,19 @@ typedef VideoToolSource = ({
 
 sealed class VideoOperation {
   const VideoOperation();
+}
+
+final class SubjectVideo extends VideoOperation {
+  const SubjectVideo({required this.keys, required this.effect, this.progress})
+    : trackId = null;
+  const SubjectVideo.fromTrack({required String id, required this.effect})
+    : trackId = id,
+      keys = const [],
+      progress = null;
+  final String? trackId;
+  final List<Map<String, dynamic>> keys;
+  final String effect;
+  final void Function(double)? progress;
 }
 
 final class CaptureVideoFrame extends VideoOperation {
@@ -234,6 +249,34 @@ class VideoToolOrchestrator {
               ? '${at.inMilliseconds}ms.png'
               : '${last ? 'last' : 'first'}.png',
         ),
+        SubjectVideo(
+          :final keys,
+          :final effect,
+          :final progress,
+          :final trackId,
+        ) =>
+          (
+            await renderSubject(
+              path,
+              trackId != null
+                  ? await TrackingOrchestrator().inspect(
+                      input: path,
+                      id: trackId,
+                      token: token,
+                    )
+                  : await TrackingOrchestrator().run(
+                      input: path,
+                      ffmpeg: FfmpegRunner(),
+                      token: token,
+                      keys: keys,
+                      progress: progress,
+                    ),
+              effect,
+              token,
+              FfmpegRunner(),
+            ),
+            'subject_$effect.mp4',
+          ),
         SeparateVideoAudio() => (
           await media.extractAudio(path, cancellation: token),
           'audio.m4a',
