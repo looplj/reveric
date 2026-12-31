@@ -43,6 +43,44 @@ void main() {
       await appDb.close();
     });
 
+    for (final (type, path) in [('lore', 'lore'), ('material', 'materials')]) {
+      test(
+        'Glob and Grep keep searchable siblings of untitled $path entries',
+        () async {
+          final docs = contentService.documentsService;
+          final folder = await docs.createFolder(type: type, title: '目录');
+          await docs.createDocument(
+            type: type,
+            parentId: folder,
+            title: '',
+            content: '线索',
+          );
+          await docs.createDocument(
+            type: type,
+            parentId: folder,
+            title: '正文',
+            content: '线索',
+          );
+          final glob = await toolManager.executeTool(
+            name: 'Glob',
+            input: {'pattern': '$path/**/正文'},
+            callId: 'glob_untitled',
+          );
+          expect(glob['matches'], ['$path/目录/正文']);
+          final grep = await toolManager.executeTool(
+            name: 'Grep',
+            input: {
+              'path': path,
+              'pattern': '线索',
+              'output_mode': 'files_with_matches',
+            },
+            callId: 'grep_untitled',
+          );
+          expect(grep['text'], '$path/目录/正文/content\n');
+        },
+      );
+    }
+
     // lore/materials 的 `?search=` 只过滤 path 的直属子节点，查不到
     // 子文件夹里的文档。`**/{标题}` 是它的替代，且根级与嵌套都覆盖。
     test('`**/{标题}` 跨层定位文档，根级与嵌套都命中', () async {

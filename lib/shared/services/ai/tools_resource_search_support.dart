@@ -250,7 +250,12 @@ mixin _AiToolManagerResourceSearchSupportMixin
           result?['is_folder'] == true || result?['type'] == 'folder';
       if (matched!.listing || isFolder) {
         for (final entry in (result!['entries'] as List).cast<Map>()) {
-          final child = parseAiToolPath(entry['path'] as String);
+          // 空标题的设定或素材没有可寻址路径，继续扫描同目录下的其他条目。
+          final path = entry['path'];
+          if (path is! String || path.trim().isEmpty) {
+            continue;
+          }
+          final child = parseAiToolPath(path);
           await visit(
             child,
             isLeaf: entry['is_folder'] != true,
