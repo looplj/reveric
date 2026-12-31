@@ -65,7 +65,7 @@ Timeline bindings (Run editing):
 
 Frame callbacks must be synchronous and deterministic. Use frame/t or seeded rng, never mutable counters. Uncached source metadata or text layout can restart the current frame. Plan static curves outside renderFrame.
 - For multi-track animation, path following, shape morphs, repeaters, particles or camera moves, read `Run compose spec` with topic `motion`.
-- `ctx.frame` and `ctx.t` (seconds) start at zero in each sequence and staggered copy. `ctx.absoluteFrame` and `ctx.absoluteT` always refer to the full composition. `ctx.fps` and `ctx.durationFrames` describe the full output. Drawing callbacks receive the current context first. Use `stdlib` for layout, sequences, text, FX, charts and transitions. See `shaders` for built-in effects and desktop GLSL fragments and filters. See `mesh` for desktop vertex animation.
+- `ctx.frame` and `ctx.t` (seconds) start at zero in each sequence and staggered copy. `ctx.absoluteFrame` and `ctx.absoluteT` always refer to the full composition. `ctx.fps` and `ctx.durationFrames` describe the full output. Drawing callbacks receive the current context first. Use `stdlib` for layout, sequences, text, FX, charts and transitions. See `shaders` for built-in effects and desktop GLSL fragments, filters and two-input transitions. See `mesh` for desktop vertex animation.
 - `Run compose validate` checks frame plans and audio. Supply source or compose_id. By default validate, write and patch check frames nearest 0%, 25%, 50%, 75% and 100% of the interval from frame 0 to the last frame, removing duplicates. Check diagnostics.validated_frames for coverage. For validate, pass frames for exact indices or all_frames:true for the full timeline. For saved scripts use `compose frames` with 1–16 exact frame indices to see pixels. To review motion use `compose preview` and pass the completed MP4 file_path to `videos visualize` as path. See the media skill for interval and audio checks.
 - `patch` applies unique, non-overlapping `edits:[{old_text,new_text}]` against `compose_id` + `expected_revision`. `preview` accepts `start_sec` and `end_sec` on the original timeline.
 
@@ -107,7 +107,7 @@ Use logical canvas pixels from the top left (+x right, +y down). Normalized imag
 - `ctx.layer({position:[x,y],anchor:[ax,ay],scale,rotation,mask,inverseMask,opacity,blur,colorMatrix,blendMode,effects}, c => {...})` automatically restores state. All options optional. Scale is a number or [sx,sy], rotation radians, anchor in local pixels, position in parent pixels. Masks are SVG paths in the local space.
 - `ctx.camera({focus:[x,y],zoom,rotation,center}, draw)` puts the focus point at center (default canvas center). Animate focus to follow a subject.
 - `ctx.staticLayer('name', draw)` rasterizes an immutable, isolated, transparent full-canvas layer. Reuses its texture across frames of this render, with LRU eviction (32 entries, 48 MiB mobile / 128 MiB desktop). Keep content within the canvas and use a distinct key for each variant. Animate the enclosing layer. Example: `ctx.staticLayer('paper', c => c.fillRect([0,0,c.width,c.height], '#EFEAE1'))`.
-- `ctx.cached('name', draw)` replays static drawing instructions (32 groups per session). Keep all inputs immutable. Include changing inputs in the key or animate the enclosing layer.
+- `ctx.cached('name', draw)` replays static drawing instructions (32 groups per session). Both cached and staticLayer isolate drawing instructions by logical canvas width and height. Use separate keys for other variations, including different content in two inputs of the same size.
 
 ## Shapes, SVG Paths & Batch GPU Primitives
 - `ctx.drawRect(rect, opts)` / `ctx.fillRect(rect, color, opts)` / `ctx.strokeRect(rect, color, strokeWidth, opts)`
@@ -136,7 +136,7 @@ Use logical canvas pixels from the top left (+x right, +y down). Normalized imag
 - `ctx.draw(src.at(19).crop(46,354,760,424), {center:[540,960], width:938, radius:32})` derives the missing dimension from the crop aspect ratio and returns the destination rectangle. Alternatively supply dstRect; fit is stretch, contain, or cover. For cover, animate focus:[u,v] in normalized crop coordinates to reframe. Supports normal media paint options.
 - `ctx.drawVideo(sourceKey, timeSec, { srcRect, dstRect, radius, opacity, blendMode, blur, colorMatrix, border: { color, width }, effects: [...] })`
 - `ctx.drawImage(sourceKey, { srcRect, dstRect, radius, opacity, blendMode, blur, colorMatrix, border, effects })`
-- `ctx.drawShader(nameOrFragment, { rect?, opacity?, blendMode?, params: {...} })` (see shaders)
+- `ctx.drawShader(nameOrFragment, { rect?, opacity?, blendMode?, params?, inputs? })` (see shaders)
 - `ctx.drawMesh(mesh, { opacity?, blendMode?, params? })` (desktop, see mesh)
 ''',
   'stdlib':
@@ -269,12 +269,12 @@ Built-in globals (no imports needed):
   'shaders': '''# Composable GPU shaders
 
 ## Custom GLSL (desktop only)
-Declare once outside callbacks. `gpu.fragment(glsl)` is shorthand for `gpu.fragment({fragment:glsl})`. Options are name (diagnostic label), fragment (required), uniforms and input (default false). Use the returned handle directly. Built-in shader names remain strings.
+Declare once outside callbacks. `gpu.fragment(glsl)` is shorthand for `gpu.fragment({fragment:glsl})`. Options are name (diagnostic label), fragment (required), uniforms and either input:true for filters or inputs for two scenes. Use the returned handle directly. Built-in shader names remain strings.
 - Write `vec4 mainImage(vec2 uv)`. UV runs from top left (0,0) to bottom right (1,1). Return straight RGBA, 0..1. The engine premultiplies alpha and applies opacity. GLSL globals are vec2 resolution (logical draw size), float time (local seconds), frame (local frame), progress (0..1 in current sequence or composition), PI and TAU.
 - Declare up to 16 `uniforms` by name with type 'float', 'vec2', 'vec3' or 'vec4'. Supply every value in `params` as a finite number or array of exactly that length. Do not declare uniforms in GLSL.
-- Draw procedural textures with `ctx.drawShader(handle,{rect,params,opacity,blendMode})`. All options are optional except declared params. Default rect covers the composition.
+- Draw procedural textures with `ctx.drawShader(handle,{rect,params,opacity,blendMode})`. All options are optional except declared params. Default rect covers the current logical canvas. Raster size follows the canvas transform and output scale, capped proportionally at 3840 pixels per side or the device limit. GLSL resolution stays in logical pixels.
 - For a single source, set `input:true` and call `sampleSource(uv)` for straight RGBA clamped to the crop. Use `effects:[{type:handle,params}]` on images, videos or layers. Effects run in order, including built-ins.
-- Compose uses a subset of GLSL 4.60 core compiled by impellerc. You can use helper functions, structs, local vectors and matrices (`mat2`, `mat3`, `mat4`) and standard math such as `mix`, `smoothstep` and `dot`. Use unqualified helper parameters and return values. Explicit `in`, `out` and `inout` qualifiers are forbidden even in helpers. Use `dFdx`, `dFdy` and `fwidth` only in fragment code. Read textures through `sampleSource`. The engine supplies the version, bindings, stage inputs/outputs and main(). Omit preprocessor directives, includes and sampler declarations. Names starting with gl_ or rv_ are reserved.
+- Compose uses a subset of GLSL 4.60 core compiled by impellerc. You can use helper functions, structs, local vectors and matrices (`mat2`, `mat3`, `mat4`) and standard math such as `mix`, `smoothstep` and `dot`. Use unqualified helper parameters and return values. Explicit `in`, `out` and `inout` qualifiers are forbidden even in helpers. Use `dFdx`, `dFdy` and `fwidth` only in fragment code. Read textures through the supplied sampling functions. The engine supplies the version, bindings, stage inputs/outputs and main(). Omit preprocessor directives, includes and sampler declarations. Names starting with gl_ or rv_ are reserved.
 - Use `for(int i=0;i<8;i++){...}` with braces, a decimal literal bound from 1 to 256 and `i++` or `++i`. The compiler rejects `while`, `do` and dynamic bounds. Use `break` for early exit.
 - The product of bounds along each loop nesting chain must be at most 256. Two successive 20-step loops are valid. Nested 16×16 passes and 16×17 fails. The check treats each function independently, so account for repeated helper calls when estimating per-pixel cost.
 - Desktop Flutter GPU allows up to 8 programs per script, 32 calls per frame and 16 KiB per stage in Compose. `validate` compiles all definitions. For shader_compile_error check details.shader, stage and 1-based line in that GLSL string.
@@ -300,6 +300,35 @@ compose({config:{width:640,height:360,fps:24,durationFrames:72},
   }
 });
 
+```
+
+## Two input scenes (desktop only)
+- Declare exactly two distinct names in `inputs:['from','to']` to get `sampleFrom(uv)` and `sampleTo(uv)`. Each name starts with a lowercase ASCII letter and contains 1..64 ASCII letters or digits. Capitalize the first letter after sample. Avoid uniform names that match a slot or its sampler. Omit `input` entirely.
+- Use `ctx.drawShader(handle,{inputs:{from:c=>...,to:c=>...},params,rect,opacity,blendMode})`. Supply a synchronous drawing callback for each slot. Both run in declaration order. The handle cannot be used as an effect or mesh. Each callback starts with its own transparent canvas at (0,0), with c.width and c.height equal to the destination rect size. Balance saves and restores inside each callback. The outer transform and clip apply to the composite.
+- Within these callbacks, `c.drawImage('photo')` and `c.drawVideo('film',c.t)` stretch to fill the local canvas when dstRect is omitted. Set dstRect explicitly for custom placement.
+- Sample normalized UVs with clamped edges. Samples and return values use straight RGBA. Each call charges two input textures and one output against the shared 32 × 1024 × 1024 pixel budget per rendered frame. Nested draws count too. Use smaller rects when only part of the canvas needs the effect.
+- In timeline transitions GLSL progress follows the exact eased ctx.progress at the root. Sequences use local progress. Draw the two timeline slots with drawInput as below. In a clip, draw media or graphics in both callbacks. For an effect, combine drawInput('input') with a mask or displacement map.
+
+```js
+const warp = gpu.fragment({
+  name:'warp', inputs:['from','to'], uniforms:{amount:'float'},
+  fragment:`vec4 mainImage(vec2 uv) {
+    vec4 a = sampleFrom(uv);
+    vec4 b = sampleTo(uv);
+    vec2 shift = (a.rg-b.rg) * amount;
+    return mix(sampleFrom(uv+shift*progress),
+               sampleTo(uv-shift*(1.0-progress)), progress);
+  }`
+});
+compose({
+  config:{role:'transition',width:640,height:360,fps:24,durationFrames:25},
+  renderFrame(ctx) {
+    ctx.drawShader(warp,{
+      inputs:{from:c=>c.drawInput('from'), to:c=>c.drawInput('to')},
+      params:{amount:0.08}
+    });
+  }
+});
 ```
 
 ## Built-ins (all platforms)

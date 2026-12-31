@@ -188,12 +188,16 @@ class ComposeProgram {
     required this.bundle,
     required this.input,
     required this.uniformCount,
+    this.dualInput = false,
     this.vertices,
     this.indices,
   });
   final String name, key;
   final Uint8List bundle;
   final bool input;
+
+  /// 由 drawShader 后的两段平铺指令供图，区别于 effects 上的单源滤镜。
+  final bool dualInput;
   final int uniformCount;
   final Float32List? vertices;
   final Uint16List? indices;
@@ -275,6 +279,21 @@ class ComposeFramePlan {
     }
 
     final ops = <Map<String, dynamic>>[];
+    // 回调各自拥有独立画布。分段符不能跨越 save 或 saveLayer 的边界。
+    final inputs = <({int start, int depth, bool second})>[];
+    var depth = 0;
+    Never invalidInput(int index, String reason) {
+      throw ComposeException(
+        'invalid_script',
+        'Frame $frame op[$index] drawShader.inputs: $reason.',
+        details: {
+          'frame': frame,
+          'op_index': index,
+          'field': 'drawShader.inputs',
+        },
+      );
+    }
+
     for (var i = 0; i < raw.length; i++) {
       final item = raw[i];
       if (item is! Map) {
@@ -296,6 +315,38 @@ class ComposeFramePlan {
       if (type == 'drawMesh' ||
           (type == 'drawShader' && op.containsKey('program'))) {
         checkProgram(op, i);
+        if (programs[op['program'] as int].dualInput) {
+          // Rect.fromLTWH 以右下角保存尺寸。坐标过大时正宽高也会被舍入成空矩形。
+          if (op['rect'] case [num x, num y, num w, num h]) {
+            final right = x.toDouble() + w, bottom = y.toDouble() + h;
+            if (!right.isFinite ||
+                !bottom.isFinite ||
+                right <= x ||
+                bottom <= y) {
+              invalidInput(i, 'expected a positive drawing rectangle');
+            }
+          } else {
+            invalidInput(i, 'expected four rectangle coordinates');
+          }
+          inputs.add((start: i, depth: depth, second: false));
+        }
+      } else if (type == 'nextShaderInput' || type == 'endShaderInputs') {
+        if (inputs.isEmpty ||
+            inputs.last.depth != depth ||
+            inputs.last.second != (type == 'endShaderInputs')) {
+          invalidInput(i, 'unexpected $type or unbalanced save');
+        }
+        final group = inputs.removeLast();
+        if (type == 'nextShaderInput') {
+          inputs.add((start: group.start, depth: depth, second: true));
+        }
+      } else if (type == 'save' || type == 'saveLayer') {
+        depth++;
+      } else if (type == 'restore') {
+        if (inputs.isNotEmpty && inputs.last.depth == depth) {
+          invalidInput(i, 'restore outside the current input');
+        }
+        depth--;
       }
       final effects = op['effects'];
       if (effects is List) {
@@ -324,6 +375,9 @@ class ComposeFramePlan {
         }
       }
       ops.add(op);
+    }
+    if (inputs.isNotEmpty) {
+      invalidInput(inputs.last.start, 'missing shader input boundary');
     }
     for (final (i, op) in ops.indexed) {
       if (op['op'] != 'saveLayer' || op['textureKey'] == null) {
@@ -426,6 +480,8 @@ const _knownDrawOps = <String>{
   'drawVideo',
   'drawImage',
   'drawShader',
+  'nextShaderInput',
+  'endShaderInputs',
   'drawMesh',
   'drawParticles',
   'drawVertices',

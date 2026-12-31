@@ -46,7 +46,9 @@ effect 与 transition 只处理画面，不添加音频事件。用 `compose wri
 
 ## 密集网格与粒子动效的写法
 
-桌面端需要逐像素图案或单输入滤镜时，查 `shaders` 的 `gpu.fragment`。需要密集规则网格变形或逐顶点光照时，查 `mesh` 的 `gpu.mesh` 和 `ctx.drawMesh`。在帧回调外注册程序和静态属性，逐帧只传动态参数。先用 `validate` 编译，按 `details.shader`、`stage`、`line` 修正 GLSL，再抽帧检查坐标、透明度与拼接处。移动端或跨平台作品使用内置效果和 JS 绘图。
+桌面端需要逐像素图案、单输入滤镜或双输入合成时，查 `shaders` 的 `gpu.fragment`。需要密集规则网格变形或逐顶点光照时，查 `mesh` 的 `gpu.mesh` 和 `ctx.drawMesh`。在帧回调外注册程序和静态属性，逐帧只传动态参数。先用 `validate` 编译，按 `details.shader`、`stage`、`line` 修正 GLSL，再抽帧检查坐标、透明度与拼接处。移动端或跨平台作品使用内置效果和 JS 绘图。
+
+两幅画面需要互相采样时，用 `gpu.fragment({inputs:['from','to'], ...})` 声明两路输入，在 `ctx.drawShader` 中传入同名绘制回调。转场用 `sampleFrom(uv)` 和 `sampleTo(uv)` 读取两侧画面，直接使用已缓动的 `progress`。独立片段可以组合任意两个场景，片段特效可以把原画面与置换贴图组合。每次调用要绘制两张输入纹理和一张输出纹理，局部效果用 `rect` 限定范围。转场绑定后在时间线抽查首尾帧和中间帧，核对画面顺序与透明边缘。
 
 剑光劈字可用两次 `ctx.clipPath` 沿同一条斜线分区绘制标题，两半向反方向平移。用 `ctx.drawShader('beamGlint', ...)` 沿切口扫光，配合线状 `std.motion.emitter` 发射火花。抽查切开前、扫光经过和分离后的画面，核对光束和切口是否重合。
 

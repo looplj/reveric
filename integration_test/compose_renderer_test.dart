@@ -18,6 +18,8 @@ import 'package:reveric/shared/services/compose/frame_decoder.dart';
 import 'package:reveric/shared/services/compose/js_runtime.dart';
 import 'package:reveric/shared/services/compose/video_encoder.dart';
 import 'package:reveric/shared/services/editing/compose_bridge.dart';
+import 'package:reveric/shared/services/editing/compose_sources.dart';
+import 'package:reveric/shared/services/editing/service.dart';
 import 'package:reveric/shared/services/editing/timeline_evaluator.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
@@ -40,6 +42,37 @@ class _TextureDecoder extends ComposeFrameDecoder {
 class _NoScripts extends Fake implements EditingComposeBridge {
   @override
   List<ComposeProgram> get programs => const [];
+}
+
+class _Projects extends Fake implements EditingService {}
+
+class _TransitionScripts extends Fake implements EditingScripts {
+  @override
+  Future<EditingScript> read(EditingComposeRef ref) async => EditingScript(
+    ref.composeId,
+    1,
+    'blend',
+    r"""
+      const blend = gpu.fragment({inputs:['from','to'], fragment:
+        `vec4 mainImage(vec2 uv) {
+          return resolution.x == 640.0 && resolution.y == 360.0
+              ? mix(sampleFrom(uv),sampleTo(uv),progress) : vec4(0.,1.,0.,1.);
+        }`});
+      compose({config:{role:'transition',width:640,height:360,fps:24,durationFrames:25},
+        renderFrame(c){
+          c.drawShader(blend,{inputs:{from:d=>d.drawInput('from'),to:d=>d.drawInput('to')}});
+        }});
+    """,
+    const ComposeConfig(
+      role: 'transition',
+      width: 640,
+      height: 360,
+      fps: 24,
+      durationFrames: 25,
+      sources: {},
+    ),
+    false,
+  );
 }
 
 class _VideoCapture extends Fake implements ComposeVideoEncoder {
@@ -861,6 +894,351 @@ void main() {
         asPng: true,
       );
       expect(png.take(4), [137, 80, 78, 71]);
+    },
+    skip: Platform.isIOS || Platform.isAndroid,
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'a 640x360 transition retains one-pixel timeline detail and the script resolution',
+    () async {
+      await RevericPaths.initialize();
+      const transition = EditingTransition(
+        id: 'join',
+        trackId: 'V1',
+        fromClipId: 'a',
+        toClipId: 'b',
+        type: 'compose',
+        durationFrames: 25,
+        timeMode: 'freeze',
+        compose: EditingComposeRef(
+          composeId: 'cmp_00000000000000000000000000000000',
+          revision: 1,
+        ),
+      );
+      final doc = EditingDocument.empty('16:9', fps: 24).copyWith(
+        transitions: const [transition],
+        clips: [
+          for (final (index, id) in ['a', 'b'].indexed)
+            EditingClip(
+              id: id,
+              trackId: 'V1',
+              startFrame: index * 48,
+              durationFrames: 48,
+              content: EditingVideoContent(
+                source: EditingSource(
+                  assetId: id,
+                  mediaType: 'image',
+                  durationUs: 0,
+                ),
+              ),
+            ),
+        ],
+      )..validate();
+      final runner = FfmpegRunner();
+      final bridge = await EditingComposeBridge.open(
+        doc,
+        _Projects(),
+        runner,
+        Directory.systemTemp,
+        MediaCancellation(),
+        {},
+        scripts: _TransitionScripts(),
+      );
+      addTearDown(bridge.dispose);
+      final decoder = ComposeFrameDecoder(
+        runner: runner,
+        sources: const {},
+        tempDir: Directory.systemTemp,
+      );
+      addTearDown(decoder.dispose);
+      final renderer = ComposeCanvasRenderer();
+      addTearDown(renderer.releaseTextures);
+      for (final (width, scale, expected) in [
+        (1920, .5, (960, 540)),
+        (1920, 1.0, (1920, 1080)),
+        (1920, 2.0, (3840, 2160)),
+        (2520, 2.0, (3840, 1646)),
+      ]) {
+        final ops = await bridge.draw(
+          12,
+          (width, 1080),
+          transition: transition,
+          progress: .5,
+          from: [
+            {
+              'op': 'drawRect',
+              'rect': [90, 0, 1, 1080],
+              'color': '#f00',
+            },
+          ],
+          to: [
+            {'op': 'clear', 'color': '#00f'},
+          ],
+        );
+        final pixels = await renderer.renderFrame(
+          ComposeFramePlan.timeline(
+            frame: 12,
+            ops: ops,
+            programs: bridge.programs,
+          ),
+          width: width,
+          height: 1080,
+          scale: scale,
+          decoder: decoder,
+        );
+        expect(renderer.shaderTargetSizes, [expected]);
+        expect(
+          pixels.length,
+          (width * scale).round() * (1080 * scale).round() * 4,
+        );
+        if (scale == 1) {
+          // 单像素竖线不能向两侧扩散，背景来自另一个输入。
+          int red(int x) => pixels[(100 * width + x) * 4];
+          expect(red(89), 0);
+          expect(red(90), closeTo(128, 2));
+          expect(red(91), 0);
+          expect(pixels[(100 * width + 90) * 4 + 2], closeTo(128, 2));
+        }
+      }
+    },
+    skip: Platform.isIOS || Platform.isAndroid,
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test('nested shaders use the transformed local axes only once', () async {
+    await RevericPaths.initialize();
+    final session = await ComposeJsSession.open(r"""
+      const plain = gpu.fragment('vec4 mainImage(vec2 uv){return vec4(uv,0.,1.);}');
+      const blend = gpu.fragment({inputs:['a','b'],fragment:
+        'vec4 mainImage(vec2 uv){return mix(sampleA(uv),sampleB(uv),0.5);}'});
+      compose({config:{width:320,height:180,fps:24,durationFrames:1},
+        renderFrame(c){
+          c.translate(170,120);
+          c.rotate(Math.PI/2);
+          c.scale(-2,3);
+          c.drawShader(blend,{rect:[0,0,40,20],inputs:{
+            a:d=>{d.scale(2,2); d.drawShader(plain,{rect:[0,0,20,10]});},
+            b:d=>d.clear('#00f')
+          }});
+        }});
+    """);
+    addTearDown(session.close);
+    final decoder = ComposeFrameDecoder(
+      runner: FfmpegRunner(),
+      sources: const {},
+      tempDir: Directory.systemTemp,
+    );
+    addTearDown(decoder.dispose);
+    final renderer = ComposeCanvasRenderer();
+    addTearDown(renderer.releaseTextures);
+    final plan = (await session.evaluateFrames([0])).single;
+    for (final scale in [1.0, .5]) {
+      await renderer.renderFrame(
+        plan,
+        width: 320,
+        height: 180,
+        scale: scale,
+        decoder: decoder,
+      );
+      final size = ((80 * scale).round(), (60 * scale).round());
+      expect(renderer.shaderTargetSizes, [size, size]);
+    }
+  }, skip: Platform.isAndroid || Platform.isIOS);
+
+  test(
+    'dual fragments isolate named scenes and blend straight alpha at preview scale',
+    () async {
+      await RevericPaths.initialize();
+      final session = await ComposeJsSession.open(r"""
+        const blend = gpu.fragment({inputs:['from','to'], uniforms:{gain:'float'},
+          fragment:'vec4 mainImage(vec2 uv){return mix(sampleFrom(uv),sampleTo(uv),progress*gain);}'});
+        const select = gpu.fragment({inputs:['unused','tint'],
+          fragment:'vec4 mainImage(vec2 uv){return sampleTint(uv);}'});
+        const corner = gpu.mesh({grid:[1,1],
+          vertex:'vec2 mainVertex(vec2 uv,vec4 attr){return resolution*(0.75+0.25*uv);}',
+          fragment:'vec4 mainImage(vec2 uv){return vec4(1.,1.,0.,1.);}'});
+        compose({config:{width:320,height:180,fps:24,durationFrames:3,
+          sources:{test:{path:'blue.png'}},
+          params:{large:{type:'boolean',default:false}}},
+          renderFrame(c,f){
+            c.clear('#0f0');
+            c.translate(8,10);
+            const rect = c.params.large ? [0,0,3840,3840] : [32,20,240,120];
+            c.drawShader(blend,{rect,params:{gain:1},inputs:{
+              to:d=>{
+                if (f===1) {
+                  d.drawShader(select,{inputs:{
+                    unused:e=>e.clear('#f00'),
+                    tint:e=>{e.drawVideo('test',0);e.drawMesh(corner);}
+                  }});
+                } else { d.drawImage('test'); }
+              },
+              from:d=>d.fillRect([0,0,d.width/2,d.height],'#80ff0000')
+            }});
+          }});
+      """);
+      addTearDown(session.close);
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(
+        recorder,
+      ).drawColor(const ui.Color(0xff0000ff), ui.BlendMode.src);
+      final picture = recorder.endRecording();
+      final texture = await picture.toImage(24, 24);
+      picture.dispose();
+      addTearDown(texture.dispose);
+      final decoder = _TextureDecoder(texture);
+      addTearDown(decoder.dispose);
+      final plans = await session.evaluateFrames([0, 2, 1]);
+      for (final wrap in [null, false]) {
+        final renderer = ComposeCanvasRenderer(wrapGpuImages: wrap);
+        addTearDown(renderer.releaseTextures);
+        Future<Uint8List> render(ComposeFramePlan plan, double scale) =>
+            renderer.renderFrame(
+              plan,
+              width: 320,
+              height: 180,
+              decoder: decoder,
+              scale: scale,
+            );
+        // 两路输入各 3840² 像素，加上输出就超过 32 Mi 像素预算。
+        final large = await session.timelineFrame(0, {'large': true});
+        await expectLater(
+          render(large, 1),
+          throwsA(
+            isA<ComposeException>().having(
+              (e) => e.code,
+              'code',
+              'resource_limit',
+            ),
+          ),
+        );
+        for (final scale in [1.0, .5]) {
+          List<Object>? previous;
+          for (final plan in plans) {
+            final pixels = await render(plan, scale);
+            void check(int x, int y, List<int> expected) {
+              final offset =
+                  4 *
+                  ((y * scale).round() * (320 * scale).round() +
+                      (x * scale).round());
+              for (var i = 0; i < 3; i++) {
+                expect(
+                  pixels[offset + i],
+                  closeTo(expected[i], 3),
+                  reason:
+                      'frame ${plan.frame}, scale $scale, wrap $wrap, pixel $x,$y channel $i',
+                );
+              }
+            }
+
+            check(36, 90, [0, 255, 0]);
+            check(80, 26, [0, 255, 0]);
+            // 中点的左半幅是 75% 不透明的紫色，叠在绿色背景上。
+            check(
+              80,
+              90,
+              [
+                [128, 127, 0],
+                [96, 64, 96],
+                [0, 0, 255],
+              ][plan.frame],
+            );
+            check(
+              176,
+              90,
+              [
+                [0, 255, 0],
+                // 透明黑与蓝色各占一半，合成前 alpha 为 0.5，预乘蓝色为 0.25。
+                [0, 127, 64],
+                [0, 0, 255],
+              ][plan.frame],
+            );
+            if (plan.frame == 1) {
+              // 嵌套输入右下角的网格使用局部画幅的尺寸。
+              check(250, 130, [64, 191, 0]);
+            }
+            if (wrap == false && plan.frame != 1) {
+              final uploads = renderer.shaderUploadTextures;
+              expect(uploads.toSet(), hasLength(2));
+              expect(renderer.cachedGpuImageCount, 0);
+              if (previous != null) {
+                expect(uploads[0], same(previous[0]));
+                expect(uploads[1], same(previous[1]));
+              }
+              previous = uploads;
+            }
+          }
+        }
+      }
+    },
+    skip: Platform.isIOS || Platform.isAndroid,
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'full local backgrounds and beams draw directly at preview scale',
+    () async {
+      await RevericPaths.initialize();
+      final session = await ComposeJsSession.open(r"""
+        const split = gpu.fragment({inputs:['sky','beam'],fragment:
+          'vec4 mainImage(vec2 uv){return uv.x<0.5 ? sampleSky(uv) : sampleBeam(uv);}'});
+        compose({config:{width:320,height:180,fps:24,durationFrames:2},
+          renderFrame(c,f){
+            c.drawShader(split,{rect:[40,30,240,120],inputs:{
+              sky:d=>{
+                if (f===1) { d.translate(10,0); }
+                std.fx.ambientBg(d,{base:'#000',grain:0,glows:[
+                  {x:.25,y:.5,falloff:160,strength:1,color:'#f00'}
+                ]});
+              },
+              beam:d=>{
+                const params={glintX:.75,centerY:.5,slope:0,haloColor:'#00f',coreColor:'#00f'};
+                d.drawShader('beamGlint',{rect:[0,0,d.width,d.height],params,opacity:f===0?1:.5});
+                if (f===1) { d.drawShader('beamGlint',{rect:[10,10,80,40],params}); }
+              }
+            }});
+          }
+        });
+      """);
+      addTearDown(session.close);
+      final renderer = ComposeCanvasRenderer();
+      addTearDown(renderer.releaseTextures);
+      final decoder = ComposeFrameDecoder(
+        runner: FfmpegRunner(),
+        sources: const {},
+        tempDir: Directory.systemTemp,
+      );
+      addTearDown(decoder.dispose);
+      final plans = await session.evaluateFrames([0, 1]);
+      for (final scale in [1.0, .5]) {
+        final before = renderer.proceduralShaderBakes;
+        final pixels = await renderer.renderFrame(
+          plans.first,
+          width: 320,
+          height: 180,
+          decoder: decoder,
+          scale: scale,
+        );
+        int channel(int x, int y, int component) =>
+            pixels[4 *
+                    ((y * scale).round() * (320 * scale).round() +
+                        (x * scale).round()) +
+                component];
+        expect(renderer.proceduralShaderBakes, before);
+        expect(channel(100, 90, 0), greaterThan(230));
+        expect(channel(220, 90, 2), greaterThan(170));
+        expect(channel(220, 60, 2), lessThan(5));
+        // 平移、半透明和局部矩形仍各需一次烘焙。
+        await renderer.renderFrame(
+          plans.last,
+          width: 320,
+          height: 180,
+          decoder: decoder,
+          scale: scale,
+        );
+        expect(renderer.proceduralShaderBakes - before, 3);
+      }
     },
     skip: Platform.isIOS || Platform.isAndroid,
     timeout: const Timeout(Duration(minutes: 1)),

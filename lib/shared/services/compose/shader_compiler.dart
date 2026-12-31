@@ -34,6 +34,7 @@ const _reserved = {
   'sampleSource',
 };
 final _identifier = RegExp(r'^[a-zA-Z][a-zA-Z0-9_]{0,63}$');
+final _inputName = RegExp(r'^[a-z][a-zA-Z0-9]{0,63}$');
 final _compiler = File(
   p.join(
     p.dirname(Platform.resolvedExecutable),
@@ -96,6 +97,39 @@ Future<List<ComposeProgram>> compileComposeShaders(Object? raw) async {
       final mesh = entry.containsKey('grid');
       final input = entry['input'] == true;
       final uniforms = _fields(entry['uniforms'], name, 16);
+      final inputs = entry['inputs'];
+      final samplers = <String>[];
+      if (entry.containsKey('inputs')) {
+        if (mesh ||
+            entry.containsKey('input') ||
+            inputs is! List ||
+            inputs.length != 2 ||
+            inputs[0] == inputs[1]) {
+          throw ComposeException(
+            'invalid_script',
+            'Expected two distinct inputs on a standalone fragment in $name.',
+            details: {'shader': name, 'field': 'inputs'},
+          );
+        }
+        for (final (i, slot) in inputs.indexed) {
+          if (slot is! String || !_inputName.hasMatch(slot)) {
+            throw ComposeException(
+              'invalid_script',
+              'Input names must start with a lowercase ASCII letter and contain at most 64 letters or digits.',
+              details: {'shader': name, 'field': 'inputs[$i]'},
+            );
+          }
+          final sampler = 'sample${slot[0].toUpperCase()}${slot.substring(1)}';
+          if (uniforms.containsKey(slot) || uniforms.containsKey(sampler)) {
+            throw ComposeException(
+              'invalid_script',
+              'Input $slot or $sampler conflicts with a uniform in $name.',
+              details: {'shader': name, 'field': 'inputs[$i]'},
+            );
+          }
+          samplers.add(sampler);
+        }
+      }
       final varyings = mesh
           ? _fields(entry['varyings'], name, 4)
           : <String, String>{};
@@ -160,6 +194,7 @@ Future<List<ComposeProgram>> compileComposeShaders(Object? raw) async {
           varyings,
           vertex: false,
           input: input,
+          samplers: samplers,
         ),
       };
       final compilerId = await _readCompilerId();
@@ -180,6 +215,7 @@ Future<List<ComposeProgram>> compileComposeShaders(Object? raw) async {
           key: key.toString(),
           bundle: await task,
           input: input,
+          dualInput: samplers.isNotEmpty,
           uniformCount: uniforms.length,
           vertices: data,
           indices: indices,
@@ -279,7 +315,7 @@ String _checkedCode(String name, String stage, Object? code) {
           'Use unqualified helper parameters and return values. Stage inputs and outputs are supplied by Compose.',
         'layout' => 'Compose supplies the shader layout.',
         _ when word.startsWith('sampler') =>
-          'Use input:true and sampleSource(uv) in a fragment filter.',
+          'Use input:true and sampleSource(uv) for a filter or declare two named inputs for a fragment.',
         _ when word.startsWith('gl_') || word.startsWith('rv_') =>
           'Names starting with gl_ or rv_ are reserved.',
         _ => 'This token is outside the supported GLSL subset.',
@@ -310,6 +346,7 @@ String _source(
   Map<String, String> varyings, {
   required bool vertex,
   required bool input,
+  List<String> samplers = const [],
 }) {
   final stage = vertex ? 'vertex' : 'fragment';
   final body = _checkedCode(name, stage, code);
@@ -326,6 +363,21 @@ String _source(
       'layout(location=${i + 1}) ${vertex ? "out" : "in"} ${e.value} ${e.key};',
     );
   }
+  for (final (i, sampler) in samplers.indexed) {
+    fields.writeln('''
+uniform sampler2D rv_image$i;
+vec4 $sampler(vec2 p) {
+  vec2 border=0.5/rv_params.size.zw;
+  vec4 c=texture(rv_image$i,clamp(p,border,1.0-border));
+  return vec4(c.rgb/max(c.a,0.00001),c.a);
+}
+''');
+  }
+  // Retain both bindings when mainImage uses only one. Width is always positive.
+  // Use a single exit in main for the Windows shader translator.
+  final fragmentColor = samplers.isEmpty
+      ? 'mainImage(uv)'
+      : 'rv_params.size.z < 0.0 ? texture(rv_image0,uv)+texture(rv_image1,uv) : mainImage(uv)';
   return '''#version 460 core
 uniform ${vertex ? 'VertexParams' : 'FragmentParams'} {
   vec4 clock;
@@ -372,7 +424,7 @@ void main(){
   p.xy+=rv_attr.xy*rv_params.texel.z;
   gl_Position=vec4((2.0*p.xy/rv_params.size.zw-p.w)*vec2(1.0,-1.0),0.0,p.w);
   """ : """
-  vec4 c=clamp(mainImage(uv),0.0,1.0);
+  vec4 c=clamp($fragmentColor,0.0,1.0);
   rv_color=vec4(c.rgb*c.a,c.a)*rv_params.clock.w;
   """}
 }

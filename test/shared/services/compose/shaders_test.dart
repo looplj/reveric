@@ -92,6 +92,211 @@ void main() {
     renderFrame(ctx,f,t){$draw}
   });
   ''';
+  const dual = r"""
+    const names = ['left','right'];
+    const blend = gpu.fragment({inputs:names,fragment:
+      'vec4 mainImage(vec2 uv){return mix(sampleLeft(uv),sampleRight(uv),progress);}'});
+    names.reverse();
+  """;
+
+  test(
+    'dual inputs preserve declaration order, dimensions and local clocks on retry',
+    () async {
+      final session = await ComposeJsSession.open('''
+      $dual
+      compose({config:{role:'transition',width:320,height:180,fps:24,durationFrames:48},
+        renderFrame(ctx){
+          ctx.drawShader(blend,{rect:[10,20,160,90],inputs:{
+            right:c=>c.drawInput('to'),
+            left:c=>{
+              c.layoutText('retry',{fontSize:24});
+              c.fillRect([0,0,c.width,c.height],'#fff');
+              c.sequence(4,5,s=>s.drawShader(blend,{inputs:{
+                left:a=>a.drawShader('noise'),right:b=>b.drawInput('from')
+              }}));
+            }
+          }});
+          ctx.fillRect([0,0,ctx.width,ctx.height],'#fff');
+        }
+      });
+    ''');
+      addTearDown(session.close);
+      expect(session.programs.single.dualInput, isTrue);
+      final plan = await session.timelineFrame(5, const {}, progress: .1123);
+      final ops = plan.ops;
+      expect(ops.first['rect'], [10, 20, 160, 90]);
+      expect(ops.first['values'][2], .1123);
+      expect(ops[1]['rect'], [0, 0, 160, 90]);
+      final nested = ops.lastWhere((op) => op.containsKey('program'));
+      expect(nested['rect'], [0, 0, 160, 90]);
+      expect(nested['values'], [1 / 24, 1, .25, 1]);
+      expect(ops.singleWhere((op) => op['shader'] == 'noise')['rect'], [
+        0,
+        0,
+        160,
+        90,
+      ]);
+      expect(
+        ops
+            .where((op) => op.containsKey('editingInput'))
+            .map((op) => op['editingInput']),
+        ['from', 'to'],
+      );
+      final scales = ops.where((op) => op['op'] == 'scale');
+      expect(scales.map((op) => [op['sx'], op['sy']]), [
+        [.5, .5],
+        [.5, .5],
+      ]);
+      expect(ops.last['rect'], [0, 0, 320, 180]);
+      expect(
+        plan.hasSameDrawingAs(
+          await session.timelineFrame(5, const {}, progress: .1123),
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'dual inputs cache each drawing kind by logical width and height',
+    () async {
+      final session = await ComposeJsSession.open(
+        script(dual, r"""
+        const rect = [[0,0,80,60],[0,0,160,60],[0,0,80,90],[20,10,80,60]][f];
+        function paint(c, color) {
+          if (f === 3) { throw Error('expected reuse at the original size'); }
+          c.fillRect([0,0,c.width,c.height], color);
+        }
+        ctx.drawShader(blend,{rect,inputs:{
+          left:c=>c.staticLayer('paper',d=>paint(d,'#f00')),
+          right:c=>c.cached('paper',d=>paint(d,'#00f'))
+        }});
+      """),
+      );
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([0, 1, 2, 3]);
+      for (final plan in plans) {
+        final draws = plan.ops.where((op) => op['op'] == 'drawRect');
+        expect(draws.map((op) => op['color']), ['#f00', '#00f']);
+        final rect = plan.ops.first['rect'] as List;
+        expect(
+          draws.map((op) => op['rect']),
+          everyElement([0, 0, rect[2], rect[3]]),
+        );
+      }
+    },
+  );
+
+  test(
+    'dual shader declarations reject ambiguous, malformed and conflicting slots',
+    () async {
+      for (final fields in [
+        "inputs:['a']",
+        "inputs:['a','b','c']",
+        "inputs:['a','a']",
+        "inputs:['a','b'], input:false",
+        "inputs:['a','b'], input:true",
+      ]) {
+        await expectLater(
+          ComposeJsSession.open(
+            script("gpu.fragment({$fields,fragment:'bad'});", ''),
+          ),
+          throwsA(
+            isA<ComposeException>().having(
+              (e) => e.message,
+              'reason',
+              contains('fragment.inputs'),
+            ),
+          ),
+        );
+      }
+      for (final fields in [
+        "inputs:['a','B']",
+        "inputs:['a','name;']",
+        "inputs:['a',42]",
+        "inputs:['a','b'], uniforms:{sampleB:'float'}",
+        "inputs:['a','b'], uniforms:{b:'float'}",
+      ]) {
+        await expectLater(
+          ComposeJsSession.open(
+            script("gpu.fragment({$fields,fragment:'bad'});", ''),
+          ),
+          throwsA(
+            isA<ComposeException>()
+                .having((e) => e.code, 'code', 'invalid_script')
+                .having((e) => e.details?['field'], 'field', 'inputs[1]'),
+          ),
+        );
+      }
+    },
+  );
+
+  test(
+    'dual shader inputs validate both callbacks, restore after errors and share call limits',
+    () async {
+      final session = await ComposeJsSession.open(
+        script(dual, r"""
+      const left=c=>c.clear('#fff'),right=c=>c.clear('#000');
+      const draw=inputs=>ctx.drawShader(blend,{inputs});
+      const cases=[
+        ()=>ctx.drawShader(blend),
+        ()=>draw({left}),
+        ()=>draw({left,right,extra:left}),
+        ()=>draw({left,right:123}),
+        ()=>draw({left,right:async c=>c.clear('#000')}),
+        ()=>ctx.saveLayer({effects:[{type:blend}]}),
+        ()=>ctx.drawShader(blend,{rect:[0,0,0,32],inputs:{left,right}}),
+        ()=>{
+          try {
+            ctx.drawShader(blend,{rect:[0,0,32,32],inputs:{left,right:()=>{throw Error('stop');}}});
+          } catch (_) {}
+          ctx.fillRect([0,0,ctx.width,ctx.height],'#fff');
+        },
+        ()=>{for (let i=0;i<33;i++){draw({left,right});}}
+      ];
+      cases[f]();
+    """),
+      );
+      addTearDown(session.close);
+      for (final (frame, field) in [
+        'drawShader.inputs',
+        'drawShader.inputs.right',
+        'drawShader.inputs.extra',
+        'drawShader.inputs.right',
+        'drawShader.inputs.right',
+        'effect',
+        'drawShader.rect',
+      ].indexed) {
+        await expectLater(
+          session.evaluateFrames([frame]),
+          throwsA(
+            isA<ComposeException>().having(
+              (e) => e.details?['field'],
+              'field',
+              field,
+            ),
+          ),
+        );
+      }
+      expect((await session.evaluateFrames([7])).single.ops.single['rect'], [
+        0,
+        0,
+        320,
+        180,
+      ]);
+      await expectLater(
+        session.evaluateFrames([8]),
+        throwsA(
+          isA<ComposeException>().having(
+            (e) => e.code,
+            'code',
+            'resource_limit',
+          ),
+        ),
+      );
+    },
+  );
+
   test(
     'local clock, typed params, input effects and immutable mesh data',
     () async {
@@ -143,6 +348,12 @@ void main() {
           0,
         ]);
         expect(draw.containsKey('data'), false);
+        expect(plan.ops.singleWhere((o) => o['op'] == 'drawShader')['rect'], [
+          0,
+          0,
+          320,
+          180,
+        ]);
         final effect = plan.ops
             .singleWhere((o) => o['op'] == 'saveLayer')['effects']
             .single;
@@ -414,6 +625,28 @@ void main() {
       expect(
         await root.list(recursive: true).where((e) => e is File).isEmpty,
         true,
+      );
+    },
+  );
+
+  test(
+    'documented dual-input transition compiles and plans both timeline inputs',
+    () async {
+      final spec = composeSpec('shaders')['spec'] as String;
+      final source = spec.split('```js')[2].split('```').first;
+      final session = await ComposeJsSession.open(source);
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([0, 12, 24]);
+      expect(session.programs.single.dualInput, isTrue);
+      expect(
+        plans[1].ops
+            .where((o) => o.containsKey('editingInput'))
+            .map((o) => o['editingInput']),
+        ['from', 'to'],
+      );
+      expect(
+        plans[1].ops.singleWhere((o) => o['op'] == 'drawShader')['values'][2],
+        .5,
       );
     },
   );

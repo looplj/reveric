@@ -8,6 +8,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
@@ -17,6 +18,7 @@ import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/editing/document.dart';
+import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/services/ai/media/audio.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/js_runtime.dart';
@@ -61,9 +63,11 @@ void main() {
     String body, {
     String? id,
     String extra = '',
+    String declarations = '',
   }) async {
     final source =
         """
+    $declarations
     compose({config:{width:320,height:180,fps:48,durationFrames:48,role:'$role',
       params:{amount:{type:'number',min:0,max:1,default:0.4}},$extra},
       renderFrame(c){$body}});
@@ -210,6 +214,131 @@ void main() {
         throwsA(isA<ComposeException>()),
       );
     },
+  );
+
+  test(
+    'dual-input transition expands a clip effect and keeps the exact eased clock',
+    () async {
+      final app = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(app.close);
+      final projects = EditingService(
+        db,
+        MediaLibraryService(app, MediaService(FfmpegRunner()), dir),
+        novelId: 'board',
+      );
+      await app.assetDao.insertAsset(
+        AssetsCompanion.insert(
+          id: 'mask',
+          type: 'image',
+          purpose: 'general',
+          novelId: const Value('board'),
+          path: const Value('file_workspaces/board/mask.png'),
+          content: const Value(ImageAssetContent(mimeType: 'image/png')),
+        ),
+      );
+      final effect = await publish(
+        'effect',
+        "c.drawShader(fx,{inputs:{base:d=>d.drawInput('input'),mask:d=>d.drawImage('matte')}});",
+        extra: "sources:{matte:{asset_id:'mask'}}",
+        declarations: """
+          const fx=gpu.fragment({name:'matte',inputs:['base','mask'],
+            fragment:'vec4 mainImage(vec2 uv){return sampleBase(uv)*sampleMask(uv).r;}'});
+        """,
+      );
+      final transition = await publish(
+        'transition',
+        "c.drawShader(fx,{inputs:{to:d=>d.drawInput('to'),from:d=>d.drawInput('from')}});",
+        declarations: """
+          const fx=gpu.fragment({name:'fade',inputs:['from','to'],
+            fragment:'vec4 mainImage(vec2 uv){return mix(sampleFrom(uv),sampleTo(uv),progress);}'});
+        """,
+      );
+      final doc = EditingDocument.empty('16:9', fps: 24).copyWith(
+        clips: [
+          for (final (i, id) in ['left', 'right'].indexed)
+            EditingClip(
+              id: id,
+              trackId: 'V1',
+              startFrame: 24 * i,
+              durationFrames: 24,
+              content: EditingVideoContent(
+                source: EditingSource(
+                  assetId: id,
+                  mediaType: 'image',
+                  durationUs: 0,
+                ),
+              ),
+              effects: [
+                if (i == 0) EditingComposeRef(composeId: effect, revision: 1),
+              ],
+            ),
+        ],
+        transitions: [
+          EditingTransition(
+            id: 'join',
+            trackId: 'V1',
+            fromClipId: 'left',
+            toClipId: 'right',
+            type: 'compose',
+            timeMode: 'freeze',
+            durationFrames: 6,
+            easing: 'smooth',
+            compose: EditingComposeRef(composeId: transition, revision: 1),
+          ),
+        ],
+      )..validate();
+      final sources = <String, File>{};
+      final bridge = await EditingComposeBridge.open(
+        doc,
+        projects,
+        FfmpegRunner(),
+        dir,
+        MediaCancellation(),
+        sources,
+      );
+      addTearDown(bridge.dispose);
+      final timeline = EditingTimelineEvaluator(
+        doc,
+        bridge,
+        (_) async => (320, 180),
+      );
+      // 第 22 帧位于转场的 1/5 处，缓动后为 .104，舍入到脚本帧会变成 5/47。
+      final plan = await timeline.evaluate(22, (_, _) => true);
+      final shaders = plan.ops.where((op) => op['op'] == 'drawShader');
+      expect(shaders.map((op) => plan.programs[op['program'] as int].name), [
+        'fade',
+        'matte',
+      ]);
+      expect(shaders.first['values'][2], closeTo(.104, 1e-10));
+      expect(plan.ops.any((op) => op.containsKey('editingInput')), isFalse);
+      final mask = '$effect.1/matte';
+      expect(sources.keys, [mask]);
+      expect(collectFrameMediaRequests([plan]).keys, ['left', mask, 'right']);
+      expect(
+        [
+          for (final op in plan.ops)
+            if (const {
+              'drawShader',
+              'drawImage',
+              'nextShaderInput',
+              'endShaderInputs',
+            }.contains(op['op']))
+              op['source'] ?? op['op'],
+        ],
+        [
+          'drawShader',
+          'drawShader',
+          'left',
+          'nextShaderInput',
+          mask,
+          'endShaderInputs',
+          'nextShaderInput',
+          'right',
+          'endShaderInputs',
+        ],
+      );
+    },
+    skip: Platform.isAndroid || Platform.isIOS,
   );
 
   test('missing script_config fails even with executable source', () async {

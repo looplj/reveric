@@ -1,4 +1,4 @@
-// 职责: 按脚本复用 GPU 管线和网格，合成自定义纹理、单输入滤镜和相邻网格。
+// 职责: 按脚本复用 GPU 管线和网格，合成自定义纹理、单输入滤镜、双输入画面和相邻网格。
 // 关联文件:
 //   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/compose/gpu_renderer.dart
@@ -25,10 +25,8 @@ class _GpuPrograms {
   final _targets = <gpu.Texture>[];
   final _uploads = <gpu.Texture>[];
   int _used = 0, _pixels = 0, _uploadsUsed = 0;
-  late int width, height;
-  void begin(int w, int h) {
-    width = w;
-    height = h;
+
+  void begin() {
     _used = 0;
     _uploadsUsed = 0;
     _pixels = 0;
@@ -91,17 +89,30 @@ class _GpuPrograms {
     );
   }
 
-  gpu.Texture _output(int w, int h) {
-    if (w > composeMaxDimension ||
+  void _checkTargets(int w, int h, int count) {
+    if (w <= 0 ||
+        h <= 0 ||
+        w > composeMaxDimension ||
         h > composeMaxDimension ||
         w > context.maxRenderTargetWidth ||
         h > context.maxRenderTargetHeight ||
-        (_pixels += w * h) > 32 * 1024 * 1024) {
+        _pixels + count * w * h > 32 * 1024 * 1024) {
       throw const ComposeException(
         'resource_limit',
         'Custom shader render target limit exceeded.',
       );
     }
+  }
+
+  // 开始离屏绘制前检查两路输入和输出。输出在实际分配时计入，包含嵌套着色器的开销。
+  void reserveInputs(int w, int h) {
+    _checkTargets(w, h, 3);
+    _pixels += 2 * w * h;
+  }
+
+  gpu.Texture _output(int w, int h) {
+    _checkTargets(w, h, 1);
+    _pixels += w * h;
     final slot = _used++;
     if (slot == _targets.length) {
       _targets.add(gpuRenderer._target(null, w, h));
@@ -110,6 +121,11 @@ class _GpuPrograms {
     }
     return _targets[slot];
   }
+
+  static final _linearSampler = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.linear,
+    magFilter: gpu.MinMagFilter.linear,
+  );
 
   Future<ui.Image> _render(
     List<Map<String, dynamic>> calls,
@@ -120,11 +136,18 @@ class _GpuPrograms {
     ui.Size logical, {
     Float64List? transform,
     ui.Image? source,
+    List<ui.Image>? inputs,
     ui.Rect? crop,
     bool cacheSource = false,
   }) async {
     final mesh = transform != null;
     var id = calls[start]['program'] as int;
+    assert(definitions[id].dualInput == (inputs != null));
+    assert(inputs == null || (source == null && inputs.length == 2));
+    assert(
+      inputs == null ||
+          inputs.every((image) => image.width == w && image.height == h),
+    );
     try {
       for (var i = start; i < end; i++) {
         id = calls[i]['program'] as int;
@@ -133,9 +156,12 @@ class _GpuPrograms {
         }
       }
       final output = _output(w, h);
-      final sampled = source == null
-          ? null
-          : await _sourceTexture(source, cacheSource);
+      // 上传槽位在上传完成后推进，按声明顺序逐张取纹理，防止两路复用同一槽位。
+      final sampled = <gpu.Texture>[
+        if (source != null) await _sourceTexture(source, cacheSource),
+        if (inputs != null)
+          for (final image in inputs) await _sourceTexture(image, false),
+      ];
 
       final attachment = mesh && context.doesSupportOffscreenMSAA
           ? gpu.ColorAttachment(
@@ -196,14 +222,12 @@ class _GpuPrograms {
               pipeline.fragmentShader.getUniformSlot('FragmentParams'),
               uniform,
             );
-          if (sampled != null) {
+          for (var index = 0; index < sampled.length; index++) {
+            final name = inputs == null ? 'rv_image' : 'rv_image$index';
             pass.bindTexture(
-              pipeline.fragmentShader.getUniformSlot('rv_image'),
-              sampled,
-              sampler: gpu.SamplerOptions(
-                minFilter: gpu.MinMagFilter.linear,
-                magFilter: gpu.MinMagFilter.linear,
-              ),
+              pipeline.fragmentShader.getUniformSlot(name),
+              sampled[index],
+              sampler: _linearSampler,
             );
           }
           if (mesh) {
@@ -240,6 +264,7 @@ class _GpuPrograms {
     int h,
     ui.Size logical, {
     ui.Image? source,
+    List<ui.Image>? inputs,
     ui.Rect? crop,
     bool cacheSource = false,
   }) {
@@ -251,6 +276,7 @@ class _GpuPrograms {
       h,
       logical,
       source: source,
+      inputs: inputs,
       crop: crop,
       cacheSource: cacheSource,
     );
@@ -261,8 +287,10 @@ class _GpuPrograms {
     List<Map<String, dynamic>> ops,
     int start,
     ui.Size logical,
-    List<ui.Image> images,
-  ) async {
+    List<ui.Image> images, {
+    required int targetWidth,
+    required int targetHeight,
+  }) async {
     final blend = ComposeCanvasRenderer._parseBlendMode(
       ops[start]['blendMode'],
     );
@@ -280,12 +308,13 @@ class _GpuPrograms {
     if (inverse == null) {
       return end;
     }
+    // 顶点使用当前画布的逻辑坐标，矩阵已包含当前离屏目标的缩放。
     final image = await _render(
       ops,
       start,
       end,
-      width,
-      height,
+      targetWidth,
+      targetHeight,
       logical,
       transform: matrix,
     );

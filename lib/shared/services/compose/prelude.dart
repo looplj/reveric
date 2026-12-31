@@ -538,7 +538,7 @@ final String composeJsPrelude =
 
   function withFrame(ctx, frame, draw, duration) {
     const savedDuration=ctx._shaderDuration;
-    if (duration!==undefined) { ctx._shaderDuration=duration; }
+    ctx._shaderDuration=duration ?? savedDuration ?? ctx.durationFrames;
     const previous = ctx.frame;
     ctx.frame = frame;
     ctx.t = frame / ctx.fps;
@@ -795,6 +795,9 @@ final String composeJsPrelude =
           invalid('drawInput', 'expected input for effects or from/to for transitions');
         }
         ctx.saveLayer(opts);
+        if (ctx.width !== cfg.width || ctx.height !== cfg.height) {
+          ctx.scale(ctx.width / cfg.width, ctx.height / cfg.height);
+        }
         ops.push({op:'save',editingInput:slot});
         ctx.restore();
         ctx.restore();
@@ -845,7 +848,7 @@ final String composeJsPrelude =
       },
       cached: function (key, fn, texture) {
         if (typeof key !== 'string' || !key) { invalid('cached.key', 'expected a nonempty string'); }
-        key = (texture ? 'texture:' : 'ops:') + key;
+        key = (texture ? 'texture:' : 'ops:') + ctx.width + 'x' + ctx.height + ':' + key;
         if (!staticGroups.has(key)) {
           var start = ops.length;
           layer(ctx, {}, fn);
@@ -981,12 +984,15 @@ final String composeJsPrelude =
         ops.push(shaderCall(ctx,mesh,opts,'drawMesh'));
       },
       drawShader: function (shaderName, opts = {}) {
+        const local = ctx.width !== cfg.width || ctx.height !== cfg.height;
         if (typeof shaderName !== 'string') {
-          ops.push(shaderCall(ctx,shaderName,opts,'drawShader'));
+          drawFragment(ctx,ops,shaderName,opts);
           return;
         }
+        if (opts?.inputs !== undefined) { invalid('drawShader.inputs', 'expected a dual-input fragment handle'); }
         var o = Object.assign({ op: 'drawShader', shader: shaderName }, opts || {});
         if (o.rect) o.rect = copyRect(o.rect);
+        else if (local) { o.rect = [0,0,ctx.width,ctx.height]; }
         if (shaderName === 'noise' || shaderName === 'fbm' || shaderName === 'voronoi') {
           if (o.params !== undefined) { checkFieldParams('params', o.params, false); }
         }

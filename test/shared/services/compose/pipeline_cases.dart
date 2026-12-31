@@ -76,6 +76,78 @@ class _VideoRunner extends FfmpegRunner {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('dual shader boundaries isolate saves and preserve media discovery', () {
+    final programs = [
+      ComposeProgram(
+        name: 'blend',
+        key: 'test',
+        bundle: Uint8List(0),
+        input: false,
+        dualInput: true,
+        uniformCount: 0,
+      ),
+    ];
+    const start = {
+      'op': 'drawShader',
+      'program': 0,
+      'values': [0, 0, 0, 1],
+      'rect': [0, 0, 320, 180],
+    };
+    const next = {'op': 'nextShaderInput'};
+    const end = {'op': 'endShaderInputs'};
+    const save = {'op': 'saveLayer'};
+    const restore = {'op': 'restore'};
+    ComposeFramePlan plan(List<Object> ops) =>
+        ComposeFramePlan.fromJson(7, ops, programs: programs);
+    for (final ops in [
+      [next],
+      [end],
+      [start],
+      [start, next],
+      [start, end],
+      [start, next, next, end],
+      [start, save, next, restore, end],
+      [save, start, restore, save, next, end, restore],
+      [start, next, save, end, restore],
+      for (final rect in [
+        [0, 0, 0, 20],
+        [1e25, 0, 10, 10],
+        [0, 0, 10],
+      ])
+        [
+          {...start, 'rect': rect},
+          next,
+          end,
+        ],
+    ]) {
+      expect(
+        () => plan(ops),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.code, 'code', 'invalid_script')
+              .having((e) => e.details?['field'], 'field', 'drawShader.inputs'),
+        ),
+      );
+    }
+    final frame = plan([
+      save,
+      start,
+      {'op': 'drawVideo', 'source': 'scene', 'timeSec': 2},
+      next,
+      start,
+      {'op': 'drawImage', 'source': 'mask'},
+      next,
+      {'op': 'drawVideo', 'source': 'scene', 'timeSec': 1},
+      end,
+      end,
+      restore,
+    ]);
+    expect(collectFrameMediaRequests([frame]), {
+      'scene': [1, 2],
+      'mask': [0],
+    });
+  });
+
   test(
     'frame holds compare nested values and every particle, ignoring key order',
     () {

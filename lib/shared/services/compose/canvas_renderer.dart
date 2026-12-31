@@ -66,8 +66,18 @@ class ComposeCanvasRenderer {
   int get cachedGpuImageCount => _gpu?._uploadedImages.length ?? 0;
 
   @visibleForTesting
+  int get proceduralShaderBakes => _proceduralShaderBakes;
+  int _proceduralShaderBakes = 0;
+
+  @visibleForTesting
   List<Object> get shaderUploadTextures =>
       List.unmodifiable(_gpu?.programs?._uploads ?? const []);
+
+  @visibleForTesting
+  List<(int, int)> get shaderTargetSizes => [
+    for (final target in _gpu?.programs?._targets ?? const <gpu.Texture>[])
+      (target.width, target.height),
+  ];
 
   final _layers = <String, ui.Image>{};
   int _layerBytes = 0;
@@ -488,7 +498,7 @@ class ComposeCanvasRenderer {
         if (!identical(renderer.programs?.definitions, plan.programs)) {
           renderer.programs = _GpuPrograms(renderer, plan.programs);
         }
-        renderer.programs!.begin(outW, outH);
+        renderer.programs!.begin();
       }
       return await draw(renderer);
     } on _GpuFailure catch (error, stack) {
@@ -608,9 +618,7 @@ class ComposeCanvasRenderer {
         direct.dispose();
       }
     }
-    final sx = outW / width;
-    final sy = outH / height;
-    final logicalBounds = ui.Rect.fromLTWH(
+    final rootBounds = ui.Rect.fromLTWH(
       0,
       0,
       width.toDouble(),
@@ -627,7 +635,8 @@ class ComposeCanvasRenderer {
     if (drawForeground != null) {
       rootCanvas.save();
     }
-    rootCanvas.scale(sx, sy);
+    final rootScaleX = outW / width, rootScaleY = outH / height;
+    rootCanvas.scale(rootScaleX, rootScaleY);
 
     final targets = <_CanvasTarget>[
       _CanvasTarget(
@@ -644,6 +653,12 @@ class ComposeCanvasRenderer {
         final op = plan.ops[opIndex];
         final target = targets.last;
         final canvas = target.canvas;
+        final inputs = target.shaderInputs;
+        final logicalBounds = inputs?.bounds ?? rootBounds;
+        final pixelW = inputs?.width ?? outW;
+        final pixelH = inputs?.height ?? outH;
+        final sx = inputs?.scaleX ?? rootScaleX;
+        final sy = inputs?.scaleY ?? rootScaleY;
         final kind = op['op'] as String;
         if (gpuRenderer != null &&
             targets.length == 1 &&
@@ -691,8 +706,8 @@ class ComposeCanvasRenderer {
             } else if (targets.length > 1) {
               await _popOffscreenLayer(
                 targets,
-                outW: outW,
-                outH: outH,
+                outW: pixelW,
+                outH: pixelH,
                 tempImages: tempImages,
               );
             }
@@ -761,7 +776,7 @@ class ComposeCanvasRenderer {
             final colorMatrix = _parseColorMatrix(op['colorMatrix']);
             final textureKey = op['textureKey'];
             final cacheKey = textureKey is String
-                ? '${width}x$height/$outW/$outH/$textureKey'
+                ? '${logicalBounds.width}x${logicalBounds.height}/$pixelW/$pixelH/$textureKey'
                 : null;
             if (cacheKey != null) {
               final cached = _layers.remove(cacheKey);
@@ -770,7 +785,7 @@ class ComposeCanvasRenderer {
                 staticLayerHits++;
                 canvas.drawImageRect(
                   cached,
-                  ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
+                  ui.Rect.fromLTWH(0, 0, pixelW.toDouble(), pixelH.toDouble()),
                   logicalBounds,
                   ui.Paint()..filterQuality = ui.FilterQuality.high,
                 );
@@ -782,7 +797,7 @@ class ComposeCanvasRenderer {
               final subRec = ui.PictureRecorder();
               final subCanvas = ui.Canvas(
                 subRec,
-                ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
+                ui.Rect.fromLTWH(0, 0, pixelW.toDouble(), pixelH.toDouble()),
               );
               // 以父画布的局部坐标录制，允许平移后的子图层围绕原点向左或向上延伸。
               // 固定离屏纹理预算，缩放接近零时也不按逆变换后的局部宽高分配像素。
@@ -790,13 +805,14 @@ class ComposeCanvasRenderer {
               final bounds = visible.isFinite && !visible.isEmpty
                   ? visible
                   : logicalBounds;
-              subCanvas.scale(outW / bounds.width, outH / bounds.height);
+              subCanvas.scale(pixelW / bounds.width, pixelH / bounds.height);
               subCanvas.translate(-bounds.left, -bounds.top);
               targets.add(
                 _CanvasTarget(
                   canvas: subCanvas,
                   recorder: subRec,
                   isOffscreenLayer: true,
+                  shaderInputs: inputs,
                   cacheKey: cacheKey,
                   offscreenRect: bounds,
                   offscreenEffects: effects,
@@ -859,32 +875,54 @@ class ComposeCanvasRenderer {
                   opIndex,
                   logicalBounds.size,
                   tempImages,
+                  targetWidth: pixelW,
+                  targetHeight: pixelH,
                 ) -
                 1;
+          case 'nextShaderInput':
+          case 'endShaderInputs':
+            // 输入是两段独立的画布。父级变换、裁剪、混合仅在合成结果上应用一次。
+            final group = inputs!;
+            final input = await targets.removeLast().snapshot(
+              group.width,
+              group.height,
+            );
+            tempImages.add(input);
+            group.images.add(input);
+            if (kind == 'nextShaderInput') {
+              targets.add(group.newTarget());
+            } else {
+              await _drawFragment(
+                targets.last.canvas,
+                gpuRenderer!.programs!,
+                group.op,
+                group.dst,
+                group.width,
+                group.height,
+                tempImages,
+                inputs: group.images,
+              );
+            }
           case 'drawShader':
-            if (op.containsKey('program')) {
+            if (op['program'] case final int program) {
               final dst = _readRect(op['rect']) ?? logicalBounds;
               if (!dst.isEmpty) {
-                final image = await gpuRenderer!.programs!.texture(
-                  op,
-                  math.max(1, (dst.width * sx).round()),
-                  math.max(1, (dst.height * sy).round()),
-                  dst.size,
-                );
-                tempImages.add(image);
-                canvas.drawImageRect(
-                  image,
-                  ui.Rect.fromLTWH(
-                    0,
-                    0,
-                    image.width.toDouble(),
-                    image.height.toDouble(),
-                  ),
-                  dst,
-                  ui.Paint()
-                    ..blendMode = _parseBlendMode(op['blendMode'])
-                    ..filterQuality = ui.FilterQuality.low,
-                );
+                final programs = gpuRenderer!.programs!;
+                final (w, h) = _fragmentSize(canvas, dst, programs.context);
+                if (plan.programs[program].dualInput) {
+                  programs.reserveInputs(w, h);
+                  targets.add(_ShaderInputs(op, dst, w, h).newTarget());
+                } else {
+                  await _drawFragment(
+                    canvas,
+                    programs,
+                    op,
+                    dst,
+                    w,
+                    h,
+                    tempImages,
+                  );
+                }
               }
               continue;
             }
@@ -965,6 +1003,79 @@ class ComposeCanvasRenderer {
     }
   }
 
+  // 当前画布矩阵已包含预览、时间线及父图层缩放。按两条局部轴取样，
+  // 避免旋转后用外接矩形放大纹理，或在嵌套输入上重复乘缩放。
+  static (int, int) _fragmentSize(
+    ui.Canvas canvas,
+    ui.Rect dst,
+    gpu.GpuContext context,
+  ) {
+    final m = canvas.getTransform();
+    final double w, h;
+    if (m[3] == 0 && m[7] == 0) {
+      w = dst.width * math.sqrt(m[0] * m[0] + m[1] * m[1]) / m[15].abs();
+      h = dst.height * math.sqrt(m[4] * m[4] + m[5] * m[5]) / m[15].abs();
+    } else {
+      // 透视投影的对边不等长，取较长一边，保留近处细节。
+      ui.Offset project(double x, double y) =>
+          ui.Offset(m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13]) /
+          (m[3] * x + m[7] * y + m[15]);
+      final a = project(dst.left, dst.top), b = project(dst.right, dst.top);
+      final c = project(dst.left, dst.bottom),
+          d = project(dst.right, dst.bottom);
+      w = math.max((b - a).distance, (d - c).distance);
+      h = math.max((c - a).distance, (d - b).distance);
+    }
+    if (!w.isFinite || !h.isFinite) {
+      throw const ComposeException(
+        'invalid_script',
+        'Invalid projected shader dimensions.',
+      );
+    }
+    // 超宽时间线只限制中间纹理，保持画幅比例和 GLSL 逻辑尺寸。
+    final widthLimit = math.min(
+      composeMaxDimension,
+      context.maxRenderTargetWidth,
+    );
+    final heightLimit = math.min(
+      composeMaxDimension,
+      context.maxRenderTargetHeight,
+    );
+    final factor = math.max(1.0, math.max(w / widthLimit, h / heightLimit));
+    return (
+      math.max(1, (w / factor).round()),
+      math.max(1, (h / factor).round()),
+    );
+  }
+
+  Future<void> _drawFragment(
+    ui.Canvas canvas,
+    _GpuPrograms programs,
+    Map<String, dynamic> op,
+    ui.Rect dst,
+    int width,
+    int height,
+    List<ui.Image> tempImages, {
+    List<ui.Image>? inputs,
+  }) async {
+    final image = await programs.texture(
+      op,
+      width,
+      height,
+      dst.size,
+      inputs: inputs,
+    );
+    tempImages.add(image);
+    canvas.drawImageRect(
+      image,
+      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      dst,
+      ui.Paint()
+        ..blendMode = _parseBlendMode(op['blendMode'])
+        ..filterQuality = ui.FilterQuality.low,
+    );
+  }
+
   Future<void> _popOffscreenLayer(
     List<_CanvasTarget> targets, {
     required int outW,
@@ -972,13 +1083,7 @@ class ComposeCanvasRenderer {
     required List<ui.Image> tempImages,
   }) async {
     final popped = targets.removeLast();
-    final pic = popped.recorder.endRecording();
-    final ui.Image layerImg;
-    try {
-      layerImg = await pic.toImage(outW, outH);
-    } finally {
-      pic.dispose();
-    }
+    final layerImg = await popped.snapshot(outW, outH);
     tempImages.add(layerImg);
     if (popped.cacheKey case final key?) {
       if (!_layers.containsKey(key)) {
@@ -1018,8 +1123,7 @@ class ComposeCanvasRenderer {
     }
     final blendMode = _parseBlendMode(op['blendMode']);
     final params = op['params'] as Map? ?? const {};
-    final explicitRect = _readRect(op['rect']);
-    final dst = explicitRect ?? logicalBounds;
+    final dst = _readRect(op['rect']) ?? logicalBounds;
 
     final mode = switch (shaderName) {
       'noise' => 0.0,
@@ -1055,7 +1159,7 @@ class ComposeCanvasRenderer {
     }
 
     final canDirectDraw =
-        explicitRect == null && !target.hasLocalTransform && opacity >= 0.999;
+        dst == logicalBounds && !target.hasLocalTransform && opacity >= 0.999;
 
     if (canDirectDraw) {
       _paintProceduralShader(
@@ -1070,6 +1174,7 @@ class ComposeCanvasRenderer {
 
     final tw = math.max(2, (dst.width * sx).round());
     final th = math.max(2, (dst.height * sy).round());
+    _proceduralShaderBakes++;
     final baked = await _bakeShaderPass(tw, th, (c, rect) {
       _paintProceduralShader(
         c,
@@ -1258,7 +1363,9 @@ class ComposeCanvasRenderer {
         details: {'field': 'source', 'source': source, 'time_sec': timeSec},
       );
     }
-    final dst = _readRect(op['dstRect']);
+    final dst = op.containsKey('dstRect')
+        ? _readRect(op['dstRect'])
+        : target.shaderInputs?.bounds;
     if (dst == null || dst.width <= 0.5 || dst.height <= 0.5) {
       return;
     }
@@ -2892,12 +2999,38 @@ class ComposeCanvasRenderer {
   }
 }
 
+class _ShaderInputs {
+  _ShaderInputs(this.op, this.dst, this.width, this.height);
+
+  final Map<String, dynamic> op;
+  final ui.Rect dst;
+  final int width, height;
+  final images = <ui.Image>[];
+  late final bounds = ui.Offset.zero & dst.size;
+  late final scaleX = width / dst.width, scaleY = height / dst.height;
+
+  _CanvasTarget newTarget() {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(
+      recorder,
+      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    );
+    canvas.scale(scaleX, scaleY);
+    return _CanvasTarget(
+      canvas: canvas,
+      recorder: recorder,
+      shaderInputs: this,
+    );
+  }
+}
+
 class _CanvasTarget {
   _CanvasTarget({
     required this.canvas,
     required this.recorder,
     this.gpuRenderer,
     this.isOffscreenLayer = false,
+    this.shaderInputs,
     this.cacheKey,
     this.offscreenRect,
     this.offscreenEffects = const [],
@@ -2913,6 +3046,7 @@ class _CanvasTarget {
   final List<bool> saveTransformMarks = [];
   bool hasLocalTransform = false;
   final bool isOffscreenLayer;
+  final _ShaderInputs? shaderInputs;
   final String? cacheKey;
   final ui.Rect? offscreenRect;
   final List<Map<String, dynamic>> offscreenEffects;
@@ -2920,6 +3054,15 @@ class _CanvasTarget {
   final ui.BlendMode offscreenBlendMode;
   final double offscreenBlur;
   final List<double>? offscreenColorMatrix;
+
+  Future<ui.Image> snapshot(int width, int height) async {
+    final picture = recorder.endRecording();
+    try {
+      return await picture.toImage(width, height);
+    } finally {
+      picture.dispose();
+    }
+  }
 }
 
 class _ShadowSpec {
