@@ -112,7 +112,7 @@ class ComposeRenderOrchestrator {
   final ComposeCanvasRenderer _renderer;
   final Map<String, String> assetBindings;
 
-  /// 默认检查首尾帧，支持指定帧和分块全片检查。仅脚本访问素材元数据时才探测。
+  /// 默认检查首尾和三个四分点，短片去重。支持指定帧和分块全片检查。
   Future<ComposeValidationResult> validate(
     String source, {
     List<int>? frames,
@@ -168,7 +168,10 @@ class ComposeRenderOrchestrator {
       final indices = allFrames
           ? List.generate(config.durationFrames, (i) => i)
           : frames ??
-                [0, if (config.durationFrames > 1) config.durationFrames - 1];
+                <int>{
+                  for (var i = 0; i <= 4; i++)
+                    ((config.durationFrames - 1) * i / 4).round(),
+                }.toList(growable: false);
       int? firstOps, lastOps;
       var peak = 0;
       await for (final plans in session.frameBatches(indices, maxFrames: 16)) {

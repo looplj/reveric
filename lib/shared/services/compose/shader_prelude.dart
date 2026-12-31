@@ -55,8 +55,10 @@ const composeShaderPrelude = r'''
     shaderDefs.push(def);
     return handle;
   }
-  std.fragment = source => registerShader(typeof source==='string'?{fragment:source}:source,false);
-  std.mesh = opts => registerShader(opts,true);
+  const gpu = {
+    fragment: source => registerShader(typeof source === 'string' ? {fragment: source} : source, false),
+    mesh: opts => registerShader(opts, true),
+  };
 
   function shaderCall(ctx, handle, opts, kind) {
     const spec=shaderHandles.get(handle);

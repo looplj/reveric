@@ -4,6 +4,7 @@
 //   lib/shared/database/type_converters.dart
 import 'dart:math' as math;
 import 'subject.dart';
+import 'transitions.dart';
 export 'subject.dart';
 import 'auto_mix.dart';
 

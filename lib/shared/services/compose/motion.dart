@@ -1,10 +1,25 @@
-// 职责: 为 Compose JS 标准库提供按绝对时间采样的动画、图形、粒子、透视相机与场景转场。
+// 职责: 为 Compose JS 标准库提供按绝对时间采样的动画、图形、粒子与场景转场。
 // 关联文件:
 //   lib/shared/services/compose/prelude.dart
 //   lib/shared/services/compose/spec.dart
 //   lib/shared/services/compose/draw_list.dart
 
-const composeMotion = r'''
+import 'dart:convert';
+
+import '../../models/editing/transitions.dart';
+
+final _transitionPresets = jsonEncode({
+  for (final entry in transitionPresets.entries)
+    entry.key: {
+      if (entry.value.direction) 'direction': true,
+      if (entry.value.focus) 'focus': true,
+      if (entry.value.params.isNotEmpty) 'params': entry.value.params.toList(),
+      'mode': ?entry.value.shaderMode,
+    },
+});
+
+final composeMotion =
+    r'''
 (function (std) {
   const tau = 2 * Math.PI;
 
@@ -56,7 +71,7 @@ const composeMotion = r'''
       case 'smooth':
         return u => smoothstep(u, 0, 1);
       case 'spring':
-        return u => spring({ frame: u * 48, fps: 48 });
+        return springEase;
       default:
         invalid(field, 'expected linear, hold, smooth, spring, easeInOutExpo, a cubic Bézier or a function');
     }
@@ -108,20 +123,20 @@ const composeMotion = r'''
   }
 
   const motionFields = new Set(['from','durationInFrames','iterations','alternate','easing']);
-  std.motion = function (tracks, opts = {}) {
-    options('motion', opts, motionFields);
-    flag('motion.alternate', opts.alternate);
-    const from = number('motion.from', opts.from ?? 0);
-    const duration = integer('motion.durationInFrames', opts.durationInFrames, 2, Number.MAX_SAFE_INTEGER);
-    const cycles = integer('motion.iterations', opts.iterations ?? 1, 1, Number.MAX_SAFE_INTEGER);
-    const ease = easing(opts.easing ?? 'linear', 'motion.easing');
+  function tracks(tracks, opts = {}) {
+    options('motion.tracks', opts, motionFields);
+    flag('motion.tracks.alternate', opts.alternate);
+    const from = number('motion.tracks.from', opts.from ?? 0);
+    const duration = integer('motion.tracks.durationInFrames', opts.durationInFrames, 2, Number.MAX_SAFE_INTEGER);
+    const cycles = integer('motion.tracks.iterations', opts.iterations ?? 1, 1, Number.MAX_SAFE_INTEGER);
+    const ease = easing(opts.easing ?? 'linear', 'motion.tracks.easing');
     if (!tracks || typeof tracks !== 'object' || Array.isArray(tracks) || !Object.keys(tracks).length) {
       invalid('motion.tracks', 'expected named tracks');
     }
-    const entries = Object.keys(tracks).map(k => [k, track('motion.' + k, tracks[k], ease)]);
+    const entries = Object.keys(tracks).map(k => [k, track('motion.tracks.' + k, tracks[k], ease)]);
     const alternate = opts.alternate === true;
     return frame => {
-      const t = clamp(number('motion.frame', frame) - from, 0, duration * cycles - 1);
+      const t = clamp(number('motion.tracks.frame', frame) - from, 0, duration * cycles - 1);
       const cycle = Math.floor(t / duration);
       let p = clamp((t - cycle * duration) / (duration - 1));
       if (alternate && cycle % 2) {
@@ -133,18 +148,18 @@ const composeMotion = r'''
       }
       return out;
     };
-  };
+  }
 
   const pathFields = new Set(['cubic','closed']);
   // Sample a polyline or connected cubic segments by distance, including tangent.
-  std.motionPath = function (points, opts = {}) {
-    options('motionPath', opts, pathFields);
-    flag('motionPath.cubic', opts.cubic);
-    flag('motionPath.closed', opts.closed);
+  function motionPath(points, opts = {}) {
+    options('motion.path', opts, pathFields);
+    flag('motion.path.cubic', opts.cubic);
+    flag('motion.path.closed', opts.closed);
     if (!Array.isArray(points) || points.length < 2 || points.length > 1024) {
-      invalid('motionPath.points', 'expected 2..1024 points');
+      invalid('motion.path.points', 'expected 2..1024 points');
     }
-    const pts = points.map(p => vector('motionPath.points', p, 2));
+    const pts = points.map(p => vector('motion.path.points', p, 2));
     const table = [pts[0]],
       distances = [0];
     let length = 0;
@@ -159,7 +174,7 @@ const composeMotion = r'''
     }
     if (opts.cubic) {
       if ((pts.length - 1) % 3) {
-        invalid('motionPath.points', 'expected 1 + 3n cubic points');
+        invalid('motion.path.points', 'expected 1 + 3n cubic points');
       }
       for (let i = 0; i + 3 < pts.length; i += 3) {
         for (let j = 1; j <= 48; j++) {
@@ -183,12 +198,12 @@ const composeMotion = r'''
       add(pts[0]);
     }
     if (!(length > 0) || !Number.isFinite(length)) {
-      invalid('motionPath.points', 'invalid path length');
+      invalid('motion.path.points', 'invalid path length');
     }
     return Object.freeze({
       length,
       at(progress) {
-        const distance = clamp(number('motionPath.progress', progress)) * length;
+        const distance = clamp(number('motion.path.progress', progress)) * length;
         let lo = 0,
           hi = table.length - 1;
         while (hi - lo > 1) {
@@ -208,94 +223,94 @@ const composeMotion = r'''
         };
       },
     });
-  };
+  }
 
   const polygonFields = new Set(['center','radius','rotation','sides']);
   const starFields = new Set([...polygonFields,'innerRadius']);
   const ellipseFields = new Set([...polygonFields,'ry']);
   const waveFields = new Set(['center','radius','samples','cycles','phase','width']);
-  std.shape = function (type, o = {}) {
-    options('shape', o, type === 'wave' ? waveFields : type === 'star' ? starFields
+  function createShape(type, o = {}) {
+    options('shape.create', o, type === 'wave' ? waveFields : type === 'star' ? starFields
       : type === 'ellipse' ? ellipseFields : polygonFields);
-    const [cx, cy] = vector('shape.center', o.center ?? [0, 0], 2);
-    const r = number('shape.radius', o.radius ?? 50, 0);
-    const angle = number('shape.rotation', o.rotation ?? -Math.PI / 2);
+    const [cx, cy] = vector('shape.create.center', o.center ?? [0, 0], 2);
+    const r = number('shape.create.radius', o.radius ?? 50, 0);
+    const angle = number('shape.create.rotation', o.rotation ?? -Math.PI / 2);
     const pts = [];
     if (type === 'wave') {
-      const steps = integer('shape.samples', o.samples ?? 64, 2, 1023);
-      const cycles = number('shape.cycles', o.cycles ?? 1);
-      const phase = number('shape.phase', o.phase ?? 0);
-      const width = number('shape.width', o.width ?? 200, 0);
+      const steps = integer('shape.create.samples', o.samples ?? 64, 2, 1023);
+      const cycles = number('shape.create.cycles', o.cycles ?? 1);
+      const phase = number('shape.create.phase', o.phase ?? 0);
+      const width = number('shape.create.width', o.width ?? 200, 0);
       for (let i = 0; i <= steps; i++) {
         pts.push([cx + width * (i / steps - 0.5), cy + r * Math.sin(phase + (tau * cycles * i) / steps)]);
       }
       return pts;
     }
     if (!['polygon', 'star', 'ellipse'].includes(type)) {
-      invalid('shape.type', 'expected polygon, star, ellipse or wave');
+      invalid('shape.create.type', 'expected polygon, star, ellipse or wave');
     }
     const star = type === 'star';
     const n =
-      integer('shape.sides', o.sides ?? (type === 'ellipse' ? 64 : 5), 3, star ? 512 : 1024) * (star ? 2 : 1);
-    const inner = number('shape.innerRadius', o.innerRadius ?? r * 0.45, 0);
-    const ry = type === 'ellipse' ? number('shape.ry', o.ry ?? r, 0) : r;
+      integer('shape.create.sides', o.sides ?? (type === 'ellipse' ? 64 : 5), 3, star ? 512 : 1024) * (star ? 2 : 1);
+    const inner = number('shape.create.innerRadius', o.innerRadius ?? r * 0.45, 0);
+    const ry = type === 'ellipse' ? number('shape.create.ry', o.ry ?? r, 0) : r;
     for (let i = 0; i < n; i++) {
       const a = angle + (tau * i) / n,
         inset = star && i % 2;
       pts.push([cx + (inset ? inner : r) * Math.cos(a), cy + (inset ? inner : ry) * Math.sin(a)]);
     }
     return pts;
-  };
+  }
 
   const morphFields = new Set(['samples','closed']);
-  std.morph = function (from, to, opts = {}) {
-    options('morph', opts, morphFields);
-    flag('morph.closed', opts.closed);
+  function morph(from, to, opts = {}) {
+    options('shape.morph', opts, morphFields);
+    flag('shape.morph.closed', opts.closed);
     const closed = opts.closed !== false;
-    const a = std.motionPath(from, { closed }),
-      b = std.motionPath(to, { closed });
-    const n = integer('morph.samples', opts.samples ?? 96, closed ? 3 : 2, 1024);
+    const a = motionPath(from, { closed }),
+      b = motionPath(to, { closed });
+    const n = integer('shape.morph.samples', opts.samples ?? 96, closed ? 3 : 2, 1024);
     const pairs = Array.from({ length: n }, (_, i) => {
       const t = i / (closed ? n : n - 1);
       return [a.at(t).position, b.at(t).position];
     });
     return progress => {
-      const p = clamp(number('morph.progress', progress));
+      const p = clamp(number('shape.morph.progress', progress));
       return pairs.map(([u, v]) => [mix(u[0], v[0], p), mix(u[1], v[1], p)]);
     };
-  };
+  }
 
-  std.drawShape = function (ctx, points, paint = {}) {
+  function drawShape(ctx, points, paint = {}) {
     if (!Array.isArray(points) || points.length < 2 || points.length > 1024) {
-      invalid('drawShape.points', 'expected 2..1024 points');
+      invalid('shape.draw.points', 'expected 2..1024 points');
     }
     const path = points.map((p, i) => {
-      if (!Array.isArray(p) || p.length !== 2) { invalid('drawShape.points', 'expected 2 coordinates'); }
-      return [i === 0 ? 'M' : 'L', number('drawShape.points', p[0]), number('drawShape.points', p[1])];
+      if (!Array.isArray(p) || p.length !== 2) { invalid('shape.draw.points', 'expected 2 coordinates'); }
+      return [i === 0 ? 'M' : 'L', number('shape.draw.points', p[0]), number('shape.draw.points', p[1])];
     });
-    flag('drawShape.closed', paint.closed);
+    flag('shape.draw.closed', paint.closed);
     const { closed = true, ...style } = paint;
     if (closed) {
       path.push(['Z']);
     }
     ctx.drawPath(path, style);
-  };
+  }
 
   const repeatFields = new Set(['count','origin','step','columns','angle','sweep','radius','stagger','from','orient','frame']);
-  std.repeat = function (ctx, o, draw) {
-    options('repeat', o, repeatFields);
-    flag('repeat.orient', o.orient);
-    const frame = number('repeat.frame', o.frame ?? ctx.frame);
-    const count = integer('repeat.count', o.count, 1, 256);
-    const origin = vector('repeat.origin', o.origin ?? [0, 0], 2);
-    const step = vector('repeat.step', o.step ?? [0, 0], 2);
-    const columns = integer('repeat.columns', o.columns ?? count, 1, 256);
-    const angle = number('repeat.angle', o.angle ?? 0);
-    const sweep = number('repeat.sweep', o.sweep ?? tau);
-    const radius = number('repeat.radius', o.radius ?? 0, 0);
-    const stagger = number('repeat.stagger', o.stagger ?? 0, 0);
-    const from = number('repeat.from', o.from ?? 0);
-    callback('repeat.draw', draw);
+  function repeat(ctx, o, draw) {
+    options('motion.repeat', o, repeatFields);
+    flag('motion.repeat.orient', o.orient);
+    const frame = number('motion.repeat.frame', o.frame ?? ctx.frame);
+    const count = integer('motion.repeat.count', o.count, 1, 256);
+    const origin = vector('motion.repeat.origin', o.origin ?? [0, 0], 2);
+    const step = vector('motion.repeat.step', o.step ?? [0, 0], 2);
+    const columns = integer('motion.repeat.columns', o.columns ?? count, 1, 256);
+    const angle = number('motion.repeat.angle', o.angle ?? 0);
+    const sweep = number('motion.repeat.sweep', o.sweep ?? tau);
+    const radius = number('motion.repeat.radius', o.radius ?? 0, 0);
+    const stagger = number('motion.repeat.stagger', o.stagger ?? 0, 0);
+    const from = number('motion.repeat.from', o.from ?? 0);
+    callback('motion.repeat.draw', draw);
     for (let i = 0; i < count; i++) {
       const f = frame - from - i * stagger;
       if (f < 0) {
@@ -307,7 +322,7 @@ const composeMotion = r'''
       const y = origin[1] + step[1] * row + radius * Math.sin(a);
       ctx.layer({ position: [x, y], rotation: o.orient ? a : 0 }, c => withFrame(c, f, local => draw(local, i, f, local.t)));
     }
-  };
+  }
 
   const rangeFields = new Set(['min','max']);
   function range(field, value, min) {
@@ -328,41 +343,41 @@ const composeMotion = r'''
   const emitterFields = new Set(['kind','seed','burst','rate','startSec','durationSec','lifeSec','origin','area',
     'speed','angle','spread','acceleration','drag','size','alpha','trailSec','strokeWidth','blur','blendMode','color','endColor']);
   // Particle identity depends on birth index. A seek only visits potentially live particles.
-  std.emitter = function (o = {}) {
-    options('emitter', o, emitterFields);
+  function emitter(o = {}) {
+    options('motion.emitter', o, emitterFields);
     const kind = o.kind ?? 'circle';
     if (!['circle', 'rect', 'line'].includes(kind)) {
-      invalid('emitter.kind', 'expected circle, rect or line');
+      invalid('motion.emitter.kind', 'expected circle, rect or line');
     }
-    const seed = integer('emitter.seed', o.seed ?? 1, 0, 4294967295);
-    const burst = integer('emitter.burst', o.burst ?? 0, 0, 4096);
-    const rate = number('emitter.rate', o.rate ?? (burst ? 0 : 60), 0, 1000000);
-    const start = number('emitter.startSec', o.startSec ?? 0);
-    const duration = o.durationSec === undefined ? Infinity : number('emitter.durationSec', o.durationSec, 0);
-    const life = range('emitter.lifeSec', o.lifeSec ?? 1, 0.0001);
+    const seed = integer('motion.emitter.seed', o.seed ?? 1, 0, 4294967295);
+    const burst = integer('motion.emitter.burst', o.burst ?? 0, 0, 4096);
+    const rate = number('motion.emitter.rate', o.rate ?? (burst ? 0 : 60), 0, 1000000);
+    const start = number('motion.emitter.startSec', o.startSec ?? 0);
+    const duration = o.durationSec === undefined ? Infinity : number('motion.emitter.durationSec', o.durationSec, 0);
+    const life = range('motion.emitter.lifeSec', o.lifeSec ?? 1, 0.0001);
     if (burst + Math.ceil(rate * Math.min(duration, life[1])) > 4096) {
-      invalid('emitter.rate', 'at most 4096 potentially live particles');
+      invalid('motion.emitter.rate', 'at most 4096 potentially live particles');
     }
     const origin =
       typeof o.origin === 'function'
         ? o.origin
         : o.origin === undefined
           ? null
-          : vector('emitter.origin', o.origin, 2);
-    const [w, h] = vector('emitter.area', o.area ?? [0, 0], 2);
-    const speed = range('emitter.speed', o.speed ?? {min:60, max:160}, 0);
-    const angle = number('emitter.angle', o.angle ?? -Math.PI / 2);
-    const spread = number('emitter.spread', o.spread ?? tau, 0, tau);
-    const [ax, ay] = vector('emitter.acceleration', o.acceleration ?? [0, 0], 2);
-    const drag = number('emitter.drag', o.drag ?? 0, 0);
-    const size = ramp('emitter.size', o.size ?? [4, 0], Infinity);
-    const alpha = ramp('emitter.alpha', o.alpha ?? [1, 0], 1);
-    const trail = number('emitter.trailSec', o.trailSec ?? 0.05, 0);
-    const strokeWidth = number('emitter.strokeWidth', o.strokeWidth ?? 2, 0);
-    const blur = number('emitter.blur', o.blur ?? 0, 0);
+          : vector('motion.emitter.origin', o.origin, 2);
+    const [w, h] = vector('motion.emitter.area', o.area ?? [0, 0], 2);
+    const speed = range('motion.emitter.speed', o.speed ?? {min:60, max:160}, 0);
+    const angle = number('motion.emitter.angle', o.angle ?? -Math.PI / 2);
+    const spread = number('motion.emitter.spread', o.spread ?? tau, 0, tau);
+    const [ax, ay] = vector('motion.emitter.acceleration', o.acceleration ?? [0, 0], 2);
+    const drag = number('motion.emitter.drag', o.drag ?? 0, 0);
+    const size = ramp('motion.emitter.size', o.size ?? [4, 0], Infinity);
+    const alpha = ramp('motion.emitter.alpha', o.alpha ?? [1, 0], 1);
+    const trail = number('motion.emitter.trailSec', o.trailSec ?? 0.05, 0);
+    const strokeWidth = number('motion.emitter.strokeWidth', o.strokeWidth ?? 2, 0);
+    const blur = number('motion.emitter.blur', o.blur ?? 0, 0);
     const blendMode = o.blendMode ?? 'srcOver';
-    const first = rgba('emitter.color', o.color ?? '#FFF');
-    const last = o.endColor === undefined ? first : rgba('emitter.endColor', o.endColor);
+    const first = rgba('motion.emitter.color', o.color ?? '#FFF');
+    const last = o.endColor === undefined ? first : rgba('motion.emitter.endColor', o.endColor);
     const stride = kind === 'circle' ? 7 : 8;
 
     // Closed form for v' = a - drag*v, with a stable zero-drag limit.
@@ -377,7 +392,7 @@ const composeMotion = r'''
     // Snap arithmetic noise at exact birth/death boundaries (e.g. 0.3 - 0.1).
     const lastBirth = duration === Infinity ? Infinity : Math.ceil(duration * rate - 1e-10);
     return function (ctx, seconds = ctx.t) {
-      const t = number('emitter.time', seconds) - start;
+      const t = number('motion.emitter.time', seconds) - start;
       if (t < -1e-12) {
         return 0;
       }
@@ -402,7 +417,7 @@ const composeMotion = r'''
         const u = age / lifetime;
         const center =
           typeof origin === 'function'
-            ? vector('emitter.origin', origin(start + birth), 2)
+            ? vector('motion.emitter.origin', origin(start + birth), 2)
             : (origin ?? [ctx.width / 2, ctx.height / 2]);
         const x0 = center[0] + (random.next() - 0.5) * w,
           y0 = center[1] + (random.next() - 0.5) * h;
@@ -439,223 +454,36 @@ const composeMotion = r'''
       }
       return cursor / stride;
     };
-  };
-
-  function dot(a, b) {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  }
-  function cross(a, b) {
-    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  }
-  function unit(field, v) {
-    const length = Math.hypot(...v);
-    if (!(length > 1e-9)) {
-      invalid(field, 'degenerate camera axes');
-    }
-    return v.map(x => x / length);
   }
 
-  // Clip in the plane's local space, before the homogeneous divide.
-  function clipDepth(poly, depth, bound, sign) {
-    const result = [];
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[(i + poly.length - 1) % poly.length],
-        b = poly[i];
-      const da = sign * (depth(a) - bound),
-        db = sign * (depth(b) - bound);
-      if (da < 0 !== db < 0) {
-        const t = da / (da - db);
-        result.push([mix(a[0], b[0], t), mix(a[1], b[1], t)]);
-      }
-      if (db >= 0) {
-        result.push(b);
-      }
-    }
-    return result;
-  }
-
-  const cameraFields = new Set(['position','target','up','roll','fovDeg','near','far','orbit']);
-  const planeFields = new Set(['draw','size','anchor','position','rotation','scale','billboard']);
-  std.camera3D = function (ctx, o = {}) {
-    const cx = ctx.width / 2,
-      cy = ctx.height / 2;
-    options('camera3D', o, cameraFields);
-    const fov = number('camera3D.fovDeg', o.fovDeg ?? 50, 1, 175);
-    const focal = cy / Math.tan((fov * Math.PI) / 360);
-    const near = number('camera3D.near', o.near ?? 1, 0.001);
-    const far = number('camera3D.far', o.far ?? 1000000, near);
-    if (far === near) {
-      invalid('camera3D.far', 'expected far > near');
-    }
-    const target = vector('camera3D.target', o.target ?? [cx, cy, 0], 3);
-    let eye = vector('camera3D.position', o.position ?? [cx, cy, focal], 3);
-    if (o.orbit !== undefined) {
-      if (o.position !== undefined) {
-        invalid('camera3D.orbit', 'choose position or orbit');
-      }
-      const [yaw, pitch, r] = vector('camera3D.orbit', o.orbit, 3);
-      number('camera3D.orbit.radius', r, 0.001);
-      eye = [
-        target[0] + r * Math.cos(pitch) * Math.sin(yaw),
-        target[1] - r * Math.sin(pitch),
-        target[2] + r * Math.cos(pitch) * Math.cos(yaw),
-      ];
-    }
-    const back = unit(
-      'camera3D.position',
-      eye.map((x, i) => x - target[i])
-    );
-    const up = vector('camera3D.up', o.up ?? [0, -1, 0], 3);
-    const right = unit('camera3D.up', cross(back, up));
-    const down = cross(back, right);
-    const roll = number('camera3D.roll', o.roll ?? 0);
-    // Each row below is one column of a column-major matrix.
-    const view = mat4.multiply(mat4.rotateZ(-roll), [
-      right[0], down[0], back[0], 0,
-      right[1], down[1], back[1], 0,
-      right[2], down[2], back[2], 0,
-      -dot(right, eye), -dot(down, eye), -dot(back, eye), 1,
-    ]);
-    const projection = mat4.multiply(mat4.translate(cx, cy, 0), [
-      1, 0, 0, 0,
-      0, 1, 0, 0,
-      0, 0, 0, -1 / focal,
-      0, 0, 0, 0,
-    ]);
-    const viewProjection = mat4.multiply(projection, view);
-    const billboard = [
-      view[0], view[4], view[8], 0,
-      view[1], view[5], view[9], 0,
-      view[2], view[6], view[10], 0,
-      0, 0, 0, 1,
-    ];
-    function project(point) {
-      const [x, y, z] = vector('camera3D.point', point, 3);
-      const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
-      if (depth < near || depth > far) {
-        return null;
-      }
-      const scale = focal / depth;
-      const m = viewProjection;
-      return {
-        x: scale * (m[0] * x + m[4] * y + m[8] * z + m[12]),
-        y: scale * (m[1] * x + m[5] * y + m[9] * z + m[13]),
-        depth,
-        scale,
-      };
-    }
-    function draw(planes) {
-      if (!Array.isArray(planes) || planes.length > 256) {
-        invalid('camera3D.planes', 'expected up to 256 planes');
-      }
-      const visible = [];
-      planes.forEach((plane, index) => {
-        const field = 'camera3D.planes[' + index + ']';
-        options(field, plane, planeFields);
-        callback(field+'.draw', plane.draw);
-        flag(field+'.billboard', plane.billboard);
-        const size = vector(field+'.size', plane.size ?? [ctx.width, ctx.height], 2);
-        const [w, h] = size;
-        if (!(w > 0 && h > 0)) {
-          invalid(field+'.size', 'expected positive dimensions');
-        }
-        const anchor = vector(field+'.anchor', plane.anchor ?? [w / 2, h / 2], 2);
-        const pos = vector(field+'.position', plane.position ?? [cx, cy, 0], 3);
-        const [rx, ry, rz] = vector(field+'.rotation', plane.rotation ?? [0, 0, 0], 3);
-        const scale = number(field+'.scale', plane.scale ?? 1, 0);
-        if (scale === 0) {
-          return;
-        }
-        const local = mat4.compose(
-          view,
-          mat4.translate(...pos),
-          plane.billboard ? billboard : mat4.identity(),
-          mat4.rotateZ(rz),
-          mat4.rotateY(ry),
-          mat4.rotateX(rx),
-          mat4.scale(scale, scale, scale),
-          mat4.translate(-anchor[0], -anchor[1], 0)
-        );
-        const depth = p => -(local[2] * p[0] + local[6] * p[1] + local[14]);
-        let polygon = clipDepth(
-          [
-            [0, 0],
-            [w, 0],
-            [w, h],
-            [0, h],
-          ],
-          depth,
-          near,
-          1
-        );
-        polygon = clipDepth(polygon, depth, far, -1);
-        if (polygon.length < 3) {
-          return;
-        }
-        const matrix = mat4.multiply(projection, local);
-        // Preserve a non-singular z axis for Canvas inverse-matrix operations.
-        matrix[2] = matrix[6] = matrix[14] = 0;
-        matrix[10] = 1;
-        visible.push({ index, depth: depth([w / 2, h / 2]), polygon, matrix, draw: plane.draw });
-      });
-      visible.sort((a, b) => b.depth - a.depth || a.index - b.index);
-      for (const item of visible) {
-        ctx.save();
-        try {
-          ctx.transform(item.matrix);
-          const clip = item.polygon.map(([x, y], i) => [i === 0 ? 'M' : 'L', x, y]);
-          clip.push(['Z']);
-          ctx.clipPath(clip);
-          item.draw(ctx, item.index);
-        } finally {
-          ctx.restore();
-        }
-      }
-    }
-    return Object.freeze({ project, draw, focal });
-  };
-
-  // Mode order matches uMode in shaders/compose/transition.frag.
-  const shaderTransitions = [
-    'spin', 'tunnel', 'swirl', 'ripple', 'stretch', 'cube', 'flip', 'split',
-    'shutter', 'lumaDissolve', 'iris', 'filmBurn', 'inkSpread', 'paperTear',
-    'brushReveal', 'particleDissolve'
-  ];
-  const transitions = new Set([
-    ...shaderTransitions, 'fade', 'wipe', 'mask', 'whipPan', 'push', 'zoom',
-    'matchZoom', 'glitch', 'lightLeak', 'defocus', 'flashWhite', 'flashBlack',
-    'dipColor', 'zoomIn', 'zoomOut', 'radialBlur', 'impact', 'rgbSplit'
-  ]);
+  std.motion = { tracks, path: motionPath, repeat, emitter };
+  std.shape = { create: createShape, morph, draw: drawShape };
 
   const transitionFields = new Set(['type','from','to','progress','easing','direction','focus','params','effects']);
-  const effectFields = new Set(['motionBlur','radialBlur','rgbSplit','flash','shake']);
-  const noFields = new Set();
-  const colorFields = new Set(['color']);
-  const zoomFields = new Set(['zoom','toFocus']);
-  const presetFields = {
-    mask: new Set(['mask']), lightLeak: colorFields, dipColor: colorFields, defocus: new Set(['blur']),
-    zoom: zoomFields, matchZoom: zoomFields, zoomIn: new Set(['zoom']), zoomOut: zoomFields
-  };
-  const directional = new Set(['push','whipPan','wipe','spin','tunnel','swirl','stretch',
-    'cube','flip','split','shutter','filmBurn','paperTear','brushReveal','particleDissolve']);
-  const focused = new Set(['zoom','matchZoom','zoomIn','zoomOut','radialBlur','spin','tunnel',
-    'swirl','ripple','stretch','shutter','iris','inkSpread']);
+'''
+    '  const transitions = new Map(Object.entries($_transitionPresets));\n'
+    '  const effectFields = new Set(${jsonEncode(transitionEffects.toList())});\n'
+    r'''
+  for (const preset of transitions.values()) {
+    preset.params = new Set(preset.params);
+  }
 
   std.transition = function (ctx, o) {
     options('transition', o, transitionFields);
     callback('transition.from', o.from);
     callback('transition.to', o.to);
     const kind = o.type ?? 'fade', d = o.direction ?? 'left';
-    if (!transitions.has(kind)) { invalid('transition.type', 'unknown transition'); }
-    const params = options('transition.params', o.params ?? {}, presetFields[kind] ?? noFields);
+    const preset = transitions.get(kind);
+    if (!preset) { invalid('transition.type', 'unknown transition'); }
+    const params = options('transition.params', o.params ?? {}, preset.params);
     const fx = options('transition.effects', o.effects === undefined ? {} : o.effects, effectFields);
     for (const key in fx) {
       if (Object.hasOwn(fx, key)) { number('transition.effects.' + key, fx[key], 0, 1); }
     }
-    if (o.direction !== undefined && !directional.has(kind) && fx.motionBlur === undefined) {
+    if (o.direction !== undefined && !preset.direction && fx.motionBlur === undefined) {
       invalid('transition.direction', 'expected a directional preset or motionBlur');
     }
-    if (o.focus !== undefined && !focused.has(kind) && fx.radialBlur === undefined) {
+    if (o.focus !== undefined && !preset.focus && fx.radialBlur === undefined) {
       invalid('transition.focus', 'expected a focused preset or radialBlur');
     }
     const w = ctx.width, h = ctx.height, rect = [0, 0, w, h];
@@ -723,8 +551,8 @@ const composeMotion = r'''
     } finally { ctx.restore(); }
 
     function drawTransition() {
-      const mode = shaderTransitions.indexOf(kind);
-      if (mode >= 0) {
+      const mode = preset.mode;
+      if (mode !== undefined) {
         const pass = (incoming, opacity = 1) => scene(incoming ? o.to : o.from, {
           opacity, effects:[{type:'sceneTransition', mode, progress:p, incoming, center, direction:[dx,dy]}]
         });

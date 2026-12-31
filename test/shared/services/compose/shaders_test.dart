@@ -97,10 +97,10 @@ void main() {
     () async {
       final source = script(
         r"""
-      const bg=std.fragment('vec4 mainImage(vec2 uv){return vec4(uv,progress,1.);}');
-      const fx=std.fragment({input:true,fragment:'vec4 mainImage(vec2 uv){return sampleSource(uv);}'});
+      const bg=gpu.fragment('vec4 mainImage(vec2 uv){return vec4(uv,progress,1.);}');
+      const fx=gpu.fragment({input:true,fragment:'vec4 mainImage(vec2 uv){return sampleSource(uv);}'});
       let count=0;
-      const surface=std.mesh({name:'kite',grid:[2,1],attributes:(u,v)=>{count++;return [u,v,0,1];},
+      const surface=gpu.mesh({name:'kite',grid:[2,1],attributes:(u,v)=>{count++;return [u,v,0,1];},
         uniforms:{size:'vec2',gain:'float',tint:'vec3',bias:'vec4'},varyings:{color:'vec4'},
         vertex:'vec2 mainVertex(vec2 uv,vec4 attr){color=vec4(attr.xy,0.,1.)+bias;return uv*size;}',
         fragment:'vec4 mainImage(vec2 uv){return color*vec4(tint*gain,1.);}'});
@@ -169,7 +169,7 @@ void main() {
 
   test('cache hits reuse bytes and damaged entries are recompiled', () async {
     final source = script(r"""
-      const s=std.fragment(`vec4 mainImage(vec2 uv){
+      const s=gpu.fragment(`vec4 mainImage(vec2 uv){
         float a=0.0; for(int i=0; i<6; i++){a+=sin(float(i)+uv.x);}
         return vec4(uv,a,1.);
       }`);
@@ -230,7 +230,7 @@ void main() {
       Future<void> compile(int n) async {
         await render.validate(
           script(
-            "std.fragment('vec4 mainImage(vec2 uv){return vec4($n.0);}');",
+            "gpu.fragment('vec4 mainImage(vec2 uv){return vec4($n.0);}');",
             '',
           ),
         );
@@ -266,7 +266,7 @@ void main() {
       ('sampler2D tex;', 'sampleSource'),
     ]) {
       await expectLater(
-        ComposeJsSession.open(script("std.fragment('$code');", '')),
+        ComposeJsSession.open(script("gpu.fragment('$code');", '')),
         throwsA(
           isA<ComposeException>()
               .having((e) => e.details?['line'], 'line', 1)
@@ -285,8 +285,8 @@ void main() {
     final session = await ComposeJsSession.open(
       script(
         r"""
-      const bg=std.fragment({uniforms:{tint:'vec3'},fragment:'vec4 mainImage(vec2 uv){return vec4(tint,1.);}'});
-      const fx=std.fragment({input:true,fragment:'vec4 mainImage(vec2 uv){return sampleSource(uv);}'});
+      const bg=gpu.fragment({uniforms:{tint:'vec3'},fragment:'vec4 mainImage(vec2 uv){return vec4(tint,1.);}'});
+      const fx=gpu.fragment({input:true,fragment:'vec4 mainImage(vec2 uv){return sampleSource(uv);}'});
     """,
         r"""
       const p={params:{tint:[0,1,0]}};
@@ -297,7 +297,7 @@ void main() {
         ()=>ctx.drawShader(bg,{params:{other:1}}),
         ()=>ctx.drawShader(bg,{params:{tint:[1,0]}}),
         ()=>ctx.drawVideo('x',0,{effects:[{type:bg}]}),
-        ()=>std.fragment('bad'),
+        ()=>gpu.fragment('bad'),
         ()=>{for(let i=0;i<33;i++){ctx.drawShader(bg,p);}},
         ()=>ctx._ops.push({op:'drawMesh',program:99,values:[]})
       ];
@@ -330,7 +330,7 @@ void main() {
 
   test('only lexically nested loop bounds multiply, up to 256', () async {
     final source = script(r"""
-      const s=std.fragment(`
+      const s=gpu.fragment(`
         float ripple(float x) {
           for(int k=0;k<20;k++){ x+=0.01*sin(x); }
           return x;
@@ -357,7 +357,7 @@ void main() {
     'nested bound violations point to the offending loop across blocks',
     () async {
       final source = script(r"""
-      std.fragment(`vec4 mainImage(vec2 uv){
+      gpu.fragment(`vec4 mainImage(vec2 uv){
         for(int i=0;i<2;i++){
           if(uv.x>0.0){ uv.x*=0.5; } // }
           for(int j=0;j<8;j++){
@@ -391,7 +391,7 @@ void main() {
         'uniform sampler2D unknown;',
       ]) {
         await expectLater(
-          ComposeJsSession.open(script("std.fragment('$code');", '')),
+          ComposeJsSession.open(script("gpu.fragment('$code');", '')),
           throwsA(
             isA<ComposeException>().having(
               (e) => e.code,
@@ -402,7 +402,7 @@ void main() {
         );
       }
       await expectLater(
-        ComposeJsSession.open(script("std.mesh({grid:[256,256]});", '')),
+        ComposeJsSession.open(script("gpu.mesh({grid:[256,256]});", '')),
         throwsA(
           isA<ComposeException>().having(
             (e) => e.message,
@@ -434,8 +434,8 @@ void main() {
   test('validate reports user lines and stage for failed builds', () async {
     for (final stage in ['fragment', 'vertex']) {
       final init = stage == 'fragment'
-          ? r"""const s=std.fragment({name:'test',fragment:'vec4 mainImage(vec2 p){\nreturn vec4(p,missing,1.);}' });"""
-          : r"""const s=std.mesh({name:'test',grid:[1,1],vertex:'vec2 mainVertex(vec2 p,vec4 a){\nreturn p+missing;}',fragment:'vec4 mainImage(vec2 uv){return vec4(1.);}' });""";
+          ? r"""const s=gpu.fragment({name:'test',fragment:'vec4 mainImage(vec2 p){\nreturn vec4(p,missing,1.);}' });"""
+          : r"""const s=gpu.mesh({name:'test',grid:[1,1],vertex:'vec2 mainVertex(vec2 p,vec4 a){\nreturn p+missing;}',fragment:'vec4 mainImage(vec2 uv){return vec4(1.);}' });""";
       await expectLater(
         ComposeRenderOrchestrator().validate(script(init, '')),
         throwsA(

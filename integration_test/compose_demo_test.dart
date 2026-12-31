@@ -67,6 +67,12 @@ const battleFrameMap = hermiteSpline(speedPts.map(function (p) { return [p[0], p
 const shortRun = [0,1,2,3,4,5,6,7,8,10,12,14,17,19,21,22,69,71,73,74,76,77,78];
 const flightQ = { 12: 0.11, 13: 0.24, 14: 0.58, 15: 1.0, 16: 0.85, 17: 0.43, 18: 0.18, 19: 0.06 };
 
+function drawTap(ctx, x, y, u) {
+  const r = mix(17, 91, 1 - (1-u)*(1-u));
+  ctx.fillOval(x, y, r, r, '#A9CDFF', {opacity:70/255*(1-u)});
+  ctx.strokeOval(x, y, r, r, '#D8EAFF', 4, {opacity:1-u});
+}
+
 function renderOpening(ctx, f) {
   const amt = smoothstep(f, 9, 35);
   const iso = smoothstep(f, 49, 81);
@@ -124,7 +130,7 @@ function renderOpening(ctx, f) {
     const w = (c.x2 - c.x) * z;
     const h = (c.y2 - c.y) * z;
     if (a > 0.02) {
-      std.glow(ctx, cx, cy, c.x2 - c.x, c.y2 - c.y, {
+      std.fx.glow(ctx, cx, cy, c.x2 - c.x, c.y2 - c.y, {
         radius: 28, blur: 24, color: '#66bcff', opacity: 0.65 * a,
       });
     }
@@ -138,7 +144,7 @@ function renderOpening(ctx, f) {
     if (c.hasTap) {
       const u = clamp((f - 29 + 3) / 19);
       if (u > 0 && u < 1) {
-        std.tapRipple(ctx, cx, cy, u);
+        drawTap(ctx, cx, cy, u);
       }
     }
   }
@@ -191,7 +197,7 @@ function renderTyping(ctx, f) {
   }
 
   // 卡片底部环境投影
-  std.glow(ctx, cx, cy + 33, 840 * z, 530 * z, {
+  std.fx.glow(ctx, cx, cy + 33, 840 * z, 530 * z, {
     radius: 56 * z, blur: 60 * z, color: '#010104', opacity: a * 0.72,
   });
 
@@ -278,10 +284,10 @@ function renderTyping(ctx, f) {
 
   ctx.restore(); // end clipRRect
 
-  // 卡片边框与滑动扫光（std.rimLight）
+  // 卡片边框与滑动扫光（std.fx.rimLight）
   ctx.strokeRRect([x0, y0, cardW, cardH], rad, '#686e7b', 2 * z);
   if (f > 82) {
-    std.rimLight(ctx, [x0, y0, cardW, cardH], rad, {
+    std.fx.rimLight(ctx, [x0, y0, cardW, cardH], rad, {
       centerX: (f - 86) * 9 * z,
       spread: 170 * z,
       color: '#b3ddff',
@@ -294,7 +300,7 @@ function renderTyping(ctx, f) {
   if (f < 236) {
     const uTap = clamp((f - 227 + 3) / 19);
     if (uTap > 0 && uTap < 1) {
-      std.tapRipple(ctx, cx + 371 * z, cy + (cardH / 2 - 79 * z), uTap);
+      drawTap(ctx, cx + 371 * z, cy + (cardH / 2 - 79 * z), uTap);
     }
   }
 }
@@ -401,37 +407,46 @@ function renderChat(ctx, f) {
   }
 }
 
+const slope = 0.244, titleY = 945;
+const slashSparks = std.motion.emitter({
+  kind:'line', seed:197, rate:560, durationSec:0.25, lifeSec:20/FPS,
+  origin:sec=>{
+    const x = W * (sec / 0.25);
+    return [x, titleY - (x-W/2)*slope];
+  },
+  angle:0, spread:Math.PI, speed:{min:80,max:600}, trailSec:1.4/FPS,
+  strokeWidth:3.2, color:'#A8D1FF', blendMode:'plus',
+});
+
 function renderTitleSlash(ctx, t) {
   const cut = Math.pow(clamp((t - 306) / 11), 2);
   const scaleGrow = 1 + (51 / 692) * easeOutCubic(t, 284, 311) + (520 / 692) * cut;
   const v = clamp((t - 284) / 7);
-  std.splitTitle(ctx, '姿势要帅', {
-    cx: 540,
-    cy: 945,
-    fontSize: 164 * scaleGrow,
-    weight: 800,
-    color: '#f3f9ff',
-    strokeWidth: 3.5 * scaleGrow,
-    slope: 0.244,
-    splitOffset: cut * 240,
-    sheenProgress: (t - 287) / 19,
-    sheenStrength: 0.55 * v,
-    shadeStrength: v,
-  });
-
-  if (t >= 294) {
-    const glintX = (-35 + 610 * smoothstep(t, 295, 309)) / 540.0;
-    const strength = clamp((t - 295) / 8);
-    std.energySlash(ctx, {
-      glintX: glintX,
-      slope: 0.244,
-      centerY: 472.5 / 960.0,
-      strength: strength,
-      cut: cut,
-      seed: 197,
-      sparkFrame: t - 295,
-      sparkCount: 140,
-    });
+  const edge = (t - 287) / 19;
+  const offset = cut * 240;
+  for (const side of [-1,1]) {
+    const far = titleY + side*H;
+    ctx.save();
+    ctx.translate(-side*offset, side*offset);
+    ctx.clipPath([['M',-W,titleY+1.5*W*slope],['L',2*W,titleY-1.5*W*slope],
+      ['L',2*W,far],['L',-W,far],['Z']]);
+    const style = {x:W/2, y:titleY, anchorX:0.5, anchorY:0.5, fontSize:164*scaleGrow, weight:800};
+    ctx.drawText('姿势要帅', {...style, strokeWidth:3.5*scaleGrow,
+      gradient:{type:'linear',units:'bounds',from:[0,0],to:[0,1],
+        colors:['#F3F9FF', 'rgb('+Math.round(243-53*v)+','+Math.round(249-48*v)+',255)']}});
+    if (edge > -0.6 && edge < 1.8) {
+      ctx.drawText('姿势要帅', {...style, blendMode:'plus', opacity:0.55*v,
+        gradient:{type:'linear',units:'bounds',from:[edge-0.22,-0.3],to:[edge+0.22,1.3],
+          colors:['#00DCF0FF','#DCF0FF','#00DCF0FF']}});
+    }
+    ctx.restore();
+  }
+  if (t > 295) {
+    const glintX = (-35 + 610 * smoothstep(t, 295, 309)) / 540;
+    ctx.drawShader('beamGlint',{blendMode:'plus',params:{
+      glintX, slope, centerY:titleY/H, strength:clamp((t-295)/8), cut,
+    }});
+    slashSparks(ctx, (t-295)/FPS);
   }
 }
 
@@ -516,7 +531,7 @@ compose({
 
   renderFrame(ctx, frame, t) {
     if (frame < T0) {
-      std.ambientBg(ctx, { grain: 0.0038, seed: 3 });
+      std.fx.ambientBg(ctx, { grain: 0.0038, seed: 3 });
       const f = Math.round(timing(Math.min(frame, 284)));
       if (f < 82) renderOpening(ctx, f);
       if (f >= 71 && f <= 249) renderTyping(ctx, f);
@@ -634,7 +649,7 @@ void main() {
         config: { width: 540, height: 960, fps: 24, durationFrames: 48 },
         renderFrame(ctx, frame, t) {
           const p = frame / 47;
-          std.ambientBg(ctx, { grain: 0.003, seed: frame });
+          std.fx.ambientBg(ctx, { grain: 0.003, seed: frame });
 
           // 1. Rich multi-span text + shadow
           ctx.drawText([
@@ -647,7 +662,7 @@ void main() {
           });
 
           // 2. Progress ring (SVG path + trimEnd) & animated barChart
-          std.progressRing(ctx, 135, 220, 68, easeOutCubic(p), {
+          std.chart.progressRing(ctx, 135, 220, 68, easeOutCubic(p), {
             strokeWidth: 14,
             label: Math.round(easeOutCubic(p) * 100) + "%",
             gradient: {
@@ -655,14 +670,14 @@ void main() {
               colors: ["#56B4FF", "#A78BFA"],
             },
           });
-          std.barChart(ctx, [250, 150, 240, 145], [
+          std.chart.bar(ctx, [250, 150, 240, 145], [
             { label: "Q1", value: 45, color: "#60A5FA" },
             { label: "Q2", value: 78, color: "#818CF8" },
             { label: "Q3", value: 100, color: "#34D399" },
           ], p, { stagger: 0.12, labelFontSize: 20 });
 
           // 3. 3D perspective card flip (mat4 + transform)
-          std.cardFlip3D(ctx, 270, 445, easeInOutCubic(p),
+          std.fx.cardFlip3D(ctx, 270, 445, easeInOutCubic(p),
             function () {
               ctx.drawRRect([110, 365, 320, 160], 24, {
                 gradient: { type: "linear", units: "bounds", from: [0, 0], to: [1, 1], colors: ["#1E3A8A", "#3B82F6"] },
@@ -703,7 +718,7 @@ void main() {
           ctx.restore();
 
           // 6. Karaoke highlight text
-          std.karaokeText(ctx, "正交原语 + JS 标准库", p, {
+          std.text.karaoke(ctx, "正交原语 + JS 标准库", p, {
             x: 270, y: 880, fontSize: 36, weight: 700,
           });
         },
@@ -746,17 +761,14 @@ void main() {
           compose({
             config: { width: 360, height: 640, fps: 24, durationFrames: 24 },
             renderFrame(ctx, frame, t) {
-              std.ambientBg(ctx, { grain: 0.004, seed: frame });
-              std.progressRing(ctx, 180, 120, 44, t, { label: Math.round(t * 100) + "%" });
-              std.splitTitle(ctx, "姿势要帅", {
-                cx: 180, cy: 320, fontSize: 56, weight: 800,
-                splitOffset: frame > 12 ? (frame - 12) * 8 : 0,
-                sheenProgress: t, sheenStrength: 0.5,
+              std.fx.ambientBg(ctx, { grain: 0.004, seed: frame });
+              std.chart.progressRing(ctx, 180, 120, 44, t, { label: Math.round(t * 100) + "%" });
+              ctx.drawText("姿势要帅", {
+                x:180, y:320, anchorX:0.5, anchorY:0.5, fontSize:56, weight:800,
               });
-              std.energySlash(ctx, {
-                glintX: t, slope: 0.244, centerY: 0.5,
-                strength: 1.0, cut: clamp((frame - 12) / 12), sparkFrame: frame,
-              });
+              ctx.drawShader('beamGlint', {blendMode:'plus',params:{
+                glintX:t, slope:0.244, centerY:0.5, strength:1, cut:clamp((frame-12)/12),
+              }});
             },
             renderAudio(audio) {
               audio.addSubImpact(0.5, { gain: 0.4 });

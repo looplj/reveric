@@ -39,7 +39,24 @@ vec4 orientedSample(vec2 q) {
   return sampleSrc(abs(uDirection.x) > 0.5 ? q : q.yx);
 }
 
-// Mode order matches shaderTransitions in the JS standard library.
+// IDs match transitionPresets in models/editing/transitions.dart.
+const float mode_spin = 0.0;
+const float mode_tunnel = 1.0;
+const float mode_swirl = 2.0;
+const float mode_ripple = 3.0;
+const float mode_stretch = 4.0;
+const float mode_cube = 5.0;
+const float mode_flip = 6.0;
+const float mode_split = 7.0;
+const float mode_shutter = 8.0;
+const float mode_lumaDissolve = 9.0;
+const float mode_iris = 10.0;
+const float mode_filmBurn = 11.0;
+const float mode_inkSpread = 12.0;
+const float mode_paperTear = 13.0;
+const float mode_brushReveal = 14.0;
+const float mode_particleDissolve = 15.0;
+
 vec4 transitionPixel(vec2 uv) {
   float p = uProgress, peak = sin(PI*p);
   vec2 size = uDstRect.zw;
@@ -50,11 +67,11 @@ vec4 transitionPixel(vec2 uv) {
   float dist = r / radius;
   float signDir = uDirection.x + uDirection.y;
   vec2 q = orient(uv);
-  if (uMode < 0.5) { // spin
+  if (uMode == mode_spin) {
     float angle = signDir * (p-uIncoming) * PI;
     return reflected(uCenter + rotateBy(delta, angle) / (aspect * (1.0+0.45*peak)));
   }
-  if (uMode < 1.5) { // tunnel
+  if (uMode == mode_tunnel) {
     float rim = p*1.16 - 0.08;
     float magnify = 1.0 + peak * (0.6 + 1.2 / (0.15+dist));
     vec4 col = reflected(uCenter + rotateBy(delta, peak*signDir*0.48) / (aspect*magnify));
@@ -62,19 +79,19 @@ vec4 transitionPixel(vec2 uv) {
     col.rgb *= 1.0 - 0.48*peak*(1.0-reveal);
     return col * mix(1.0, reveal, uIncoming);
   }
-  if (uMode < 2.5) { // swirl
+  if (uMode == mode_swirl) {
     float angle = 5.0 * signDir * peak * pow(max(0.0, 1.0-dist), 2.0);
     return reflected(uCenter + rotateBy(delta, angle) / aspect);
   }
-  if (uMode < 3.5) { // ripple
+  if (uMode == mode_ripple) {
     float wave = sin(48.0*r - 18.0*p) * exp(-6.0*abs(dist-p));
     return reflected(uv + (uv-uCenter) * 0.065*peak*wave / max(r, 0.001));
   }
-  if (uMode < 4.5) { // stretch
+  if (uMode == mode_stretch) {
     vec2 axis = abs(uDirection);
     return sampleSrc(uCenter + (uv-uCenter) / (1.0 + axis * (3.0*peak*peak)));
   }
-  if (uMode < 5.5) { // cube, perspective-correct each face around the shared edge
+  if (uMode == mode_cube) { // perspective-correct each face around the shared edge
     float s = sin(p*PI*0.5), c = cos(p*PI*0.5);
     float seam = s/(s+c);
     if ((q.x < seam) != (uIncoming > 0.5)) { return vec4(0); }
@@ -89,7 +106,7 @@ vec4 transitionPixel(vec2 uv) {
     col.rgb *= 1.0 - (1.0-span)*(0.28+0.22*side);
     return col;
   }
-  if (uMode < 6.5) { // flip
+  if (uMode == mode_flip) {
     float width = abs(cos(PI*p));
     float x = (q.x-0.5) / max(width, 0.0001);
     float depth = 1.0 + 0.44*peak*x*(1.0-2.0*uIncoming);
@@ -99,11 +116,11 @@ vec4 transitionPixel(vec2 uv) {
     col.rgb *= 0.4+0.6*width;
     return col;
   }
-  if (uMode < 7.5) { // split, slide two halves apart
+  if (uMode == mode_split) { // slide two halves apart
     if (abs(q.x-0.5) < 0.5*p) { return vec4(0); }
     return orientedSample(vec2(q.x-sign(q.x-0.5)*0.5*p, q.y));
   }
-  if (uMode < 8.5) { // six shutter blades
+  if (uMode == mode_shutter) { // six blades
     float a = atan(delta.y, delta.x+0.000001) + p*PI*signDir;
     float blade = mod(a+PI/6.0, PI/3.0)-PI/6.0;
     float opening = abs(1.0-2.0*p);
@@ -115,37 +132,37 @@ vec4 transitionPixel(vec2 uv) {
   vec4 col = sampleSrc(uv);
   float edge = 0.0;
   float softness = 0.01;
-  if (uMode < 9.5) { // lumaDissolve, bright areas arrive first
+  if (uMode == mode_lumaDissolve) { // bright areas arrive first
     float luma = dot(col.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(col.a, 0.0001);
     edge = 1.16*p - 0.08 - (1.0-luma);
     softness = 0.08;
-  } else if (uMode < 10.5) { // iris
+  } else if (uMode == mode_iris) {
     edge = p*1.02 - 0.01 - dist;
-  } else if (uMode < 11.5) { // filmBurn
+  } else if (uMode == mode_filmBurn) {
     edge = p*1.6 - 0.3 - q.x + 0.36*(grain(uv*aspect*4.0)-0.5);
     softness = 0.055;
     float heat = exp(-14.0*abs(edge))*peak;
     vec3 fire = vec3(1.0, 0.28+0.70*heat, 0.07+0.70*heat*heat);
     return mix(col*smoothstep(-softness, softness, edge), vec4(fire,1), min(1.0,1.6*heat));
-  } else if (uMode < 12.5) { // inkSpread
+  } else if (uMode == mode_inkSpread) {
     vec2 paper = uv*aspect;
     float ink = grain(paper*5.0 + noise2d(paper*9.0));
     edge = p*1.08 - 0.04 - dist + peak*0.52*(ink-0.5);
     softness = 0.03;
     col.rgb *= 0.58 + 0.42*smoothstep(0.0, 0.06, edge);
-  } else if (uMode < 13.5) { // paperTear
+  } else if (uMode == mode_paperTear) {
     float tear = grain(vec2(3.17,q.y*12.0)) - 0.5;
     edge = p*1.26 - 0.13 - q.x + 0.17*tear;
     softness = 0.002;
     float fibers = 0.01 + 0.018*noise2d(uv*aspect*140.0);
     col.rgb = mix(vec3(1.0,0.96,0.88)*col.a, col.rgb, smoothstep(fibers, fibers+0.003, edge));
-  } else if (uMode < 14.5) { // brushReveal
+  } else if (uMode == mode_brushReveal) {
     float stroke = floor(q.y*7.0);
     float bristle = noise2d(vec2(q.y*380.0, q.x*3.0));
     edge = p*1.52 - 0.26 - q.x + 0.09*sin(q.y*22.0) +
            0.12*(bristle-0.5) + 0.16*(hashCell(vec2(stroke,2))-0.5);
     softness = 0.013;
-  } else { // particleDissolve, disperse and reassemble small image fragments
+  } else if (uMode == mode_particleDissolve) { // disperse and reassemble small image fragments
     vec2 grid = aspect*72.0;
     vec2 cell = floor(uv*grid);
     float t = hashCell(cell);

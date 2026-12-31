@@ -681,16 +681,16 @@ void main() {
     'motion graphics, particles and tilted planes retain placement at preview scale',
     () async {
       final session = await ComposeJsSession.open(r"""
-        const anim = std.motion({p:[[0,0],[1,1]]},{durationInFrames:25});
-        const path = std.motionPath([[30,30],[70,30]]);
-        const shape = std.morph(std.shape('polygon',{radius:13}),
-          std.shape('star',{radius:14}));
-        const emit = std.emitter({burst:1,lifeSec:2,origin:[270,30],speed:20,
+        const anim = std.motion.tracks({p:[[0,0],[1,1]]},{durationInFrames:25});
+        const path = std.motion.path([[30,30],[70,30]]);
+        const shape = std.shape.morph(std.shape.create('polygon',{radius:13}),
+          std.shape.create('star',{radius:14}));
+        const emit = std.motion.emitter({burst:1,lifeSec:2,origin:[270,30],speed:20,
           spread:0,angle:0,size:[10,10],color:'#0f0',alpha:[1,1]});
         compose({config:{width:320,height:240,fps:24,durationFrames:25},
           renderFrame(ctx,f){
             const {p}=anim(f);
-            const cam=std.camera3D(ctx,{fovDeg:90,position:[160,120,120]});
+            const cam=std.camera.perspective(ctx,{fovDeg:90,position:[160,120,120]});
             cam.draw([
               {position:[170,120,60],size:[30,30],rotation:[0,Math.PI/6,0],
                 draw:c=>c.fillRect([0,0,30,30],'#f00')},
@@ -698,7 +698,7 @@ void main() {
               {position:[160,120,150],draw:c=>c.clear('#fff')}
             ]);
             ctx.layer(path.at(p),c=>{
-              std.repeat(c,{count:2,step:[0,32]},a=>std.drawShape(a,shape(p),{color:'#ff0'}));
+              std.motion.repeat(c,{count:2,step:[0,32]},a=>std.shape.draw(a,shape(p),{color:'#ff0'}));
             });
             emit(ctx);
           }});
@@ -769,10 +769,10 @@ void main() {
       addTearDown(renderer.releaseTextures);
       await RevericPaths.initialize();
       final session = await ComposeJsSession.open(r"""
-      const field=std.fragment('vec4 mainImage(vec2 uv){return vec4(uv,progress,1.0);}');
-      const flip=std.fragment({input:true,fragment:
+      const field=gpu.fragment('vec4 mainImage(vec2 uv){return vec4(uv,progress,1.0);}');
+      const flip=gpu.fragment({input:true,fragment:
         'vec4 mainImage(vec2 uv){return sampleSource(vec2(1.-uv.x,uv.y));}'});
-      const tile=std.mesh({grid:[2,2], uniforms:{x:'float',color:'vec3'},varyings:{tint:'vec3'},
+      const tile=gpu.mesh({grid:[2,2], uniforms:{x:'float',color:'vec3'},varyings:{tint:'vec3'},
         vertex:'vec2 mainVertex(vec2 uv,vec4 attr){tint=color;return uv*40.0+vec2(x,0.0);}',
         fragment:'vec4 mainImage(vec2 uv){return vec4(tint,1.0);}'});
       compose({config:{width:320,height:180,fps:24,durationFrames:2,sources:{test:{path:'image.png'}}},
@@ -881,7 +881,7 @@ void main() {
         final session = await ComposeJsSession.open("""
         compose({config:{width:$w,height:$h,fps:24,durationFrames:2},
           renderFrame(c,f){
-            std.ambientBg(c,{base:'#000000',grain:0,glows:f===0 ?
+            std.fx.ambientBg(c,{base:'#000000',grain:0,glows:f===0 ?
               [{x:.5,y:.5,falloff:160,strength:1,color:'#ff0000'}]:[]});
           }});
       """);

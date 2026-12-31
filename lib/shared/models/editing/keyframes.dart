@@ -107,6 +107,12 @@ class EditingKeyframe {
     }
   }
 
+  // 与 Compose spring() 的默认欠阻尼响应一致，整个插值区间映射到一秒。
+  static const _decay = springDamping / (2 * springMass);
+  static final _frequency = math.sqrt(
+    springStiffness / springMass - _decay * _decay,
+  );
+
   static double ease(Object easing, double t) {
     if (t <= 0 || t >= 1) {
       return t.clamp(0, 1);
@@ -130,7 +136,11 @@ class EditingKeyframe {
       'linear' => t,
       'smooth' || 'pchip' => t * t * (3 - 2 * t),
       'hold' => 0,
-      'spring' => 1 - math.exp(-7 * t) * math.cos(12 * t),
+      'spring' =>
+        1 -
+            math.exp(-_decay * t) *
+                (math.cos(_frequency * t) +
+                    _decay / _frequency * math.sin(_frequency * t)),
       'easeOutCubic' => 1 - (1 - t) * (1 - t) * (1 - t),
       'easeInOutExpo' =>
         t < .5

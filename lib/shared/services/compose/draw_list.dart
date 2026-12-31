@@ -7,9 +7,11 @@
 
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'parameters.dart';
 
 import 'package:meta/meta.dart' show visibleForTesting;
+
+import '../../models/editing/transitions.dart';
+import 'parameters.dart';
 
 const composeMaxSourceBytes = 256 * 1024;
 const composeMaxDurationFrames = 3600;
@@ -199,6 +201,10 @@ class ComposeProgram {
 }
 
 class ComposeFramePlan {
+  static final _sceneTransitionModes = <int>{
+    for (final preset in transitionPresets.values) ?preset.shaderMode,
+  };
+
   /// 仅供测试构造可信指令。脚本输入必须经 [ComposeFramePlan.fromJson] 校验。
   @visibleForTesting
   const ComposeFramePlan({
@@ -293,9 +299,27 @@ class ComposeFramePlan {
       }
       final effects = op['effects'];
       if (effects is List) {
-        for (final effect in effects) {
-          if (effect is Map && effect['type'] == 'custom') {
+        for (var j = 0; j < effects.length; j++) {
+          final effect = effects[j];
+          if (effect is! Map) {
+            continue;
+          }
+          if (effect['type'] == 'custom') {
             checkProgram(effect, i, input: true);
+          } else if (effect['type'] == 'sceneTransition') {
+            final mode = effect['mode'];
+            if (mode is! int || !_sceneTransitionModes.contains(mode)) {
+              throw ComposeException(
+                'invalid_script',
+                'Frame $frame op[$i] effects[$j].mode must be a registered sceneTransition integer.',
+                details: {
+                  'frame': frame,
+                  'op_index': i,
+                  'op': type,
+                  'field': 'effects[$j].mode',
+                },
+              );
+            }
           }
         }
       }

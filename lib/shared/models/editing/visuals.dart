@@ -182,43 +182,10 @@ class EditingTransition {
   int get overlapFrames => timeMode == 'overlap' ? durationFrames : 0;
   int startAt(EditingClip to) =>
       to.startFrame - (timeMode == 'overlap' ? 0 : durationFrames ~/ 2);
-  static const types = {
-    'spin',
-    'tunnel',
-    'swirl',
-    'ripple',
-    'stretch',
-    'cube',
-    'flip',
-    'split',
-    'shutter',
-    'lumaDissolve',
-    'iris',
-    'filmBurn',
-    'inkSpread',
-    'paperTear',
-    'brushReveal',
-    'particleDissolve',
-    'fade',
-    'wipe',
-    'mask',
-    'whipPan',
-    'push',
-    'zoom',
-    'matchZoom',
-    'glitch',
-    'lightLeak',
-    'defocus',
-    'flashWhite',
-    'flashBlack',
-    'dipColor',
-    'zoomIn',
-    'zoomOut',
-    'radialBlur',
-    'impact',
-    'rgbSplit',
+  static final types = Set<String>.unmodifiable({
+    ...transitionPresets.keys,
     'compose',
-  };
+  });
   static const options = {
     'type',
     'duration_frames',
@@ -311,27 +278,11 @@ class EditingTransition {
       );
     }
     _validateEase(easing, transition: true);
+    final preset = transitionPresets[type];
     if (direction != null) {
       _require(
         const {'up', 'down', 'left', 'right'}.contains(direction) &&
-            (effects.containsKey('motionBlur') ||
-                const {
-                  'push',
-                  'whipPan',
-                  'wipe',
-                  'spin',
-                  'tunnel',
-                  'swirl',
-                  'stretch',
-                  'cube',
-                  'flip',
-                  'split',
-                  'shutter',
-                  'filmBurn',
-                  'paperTear',
-                  'brushReveal',
-                  'particleDissolve',
-                }.contains(type)),
+            (effects.containsKey('motionBlur') || preset?.direction == true),
         'Invalid direction for $type',
       );
     }
@@ -339,44 +290,16 @@ class EditingTransition {
       _require(
         focus!.length == 2 &&
             focus!.every((v) => v.isFinite) &&
-            (effects.containsKey('radialBlur') ||
-                const {
-                  'zoom',
-                  'matchZoom',
-                  'zoomIn',
-                  'zoomOut',
-                  'radialBlur',
-                  'spin',
-                  'tunnel',
-                  'swirl',
-                  'ripple',
-                  'stretch',
-                  'shutter',
-                  'iris',
-                  'inkSpread',
-                }.contains(type)),
+            (effects.containsKey('radialBlur') || preset?.focus == true),
         'Invalid focus for $type',
       );
     }
-    _fields(effects, {
-      'motionBlur',
-      'radialBlur',
-      'rgbSplit',
-      'flash',
-      'shake',
-    });
+    _fields(effects, transitionEffects);
     _require(
       effects.values.every((v) => v >= 0 && v <= 1),
       'Invalid transition intensity',
     );
-    _fields(params, switch (type) {
-      'mask' => {'mask'},
-      'lightLeak' || 'dipColor' => {'color'},
-      'defocus' => {'blur'},
-      'zoom' || 'matchZoom' || 'zoomOut' => {'zoom', 'toFocus'},
-      'zoomIn' => {'zoom'},
-      _ => {},
-    });
+    _fields(params, preset?.params ?? const {});
     if (type == 'mask') {
       _require(
         params['mask'] is String &&

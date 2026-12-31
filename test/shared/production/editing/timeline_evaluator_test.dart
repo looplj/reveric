@@ -7,7 +7,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/editing/document.dart';
+import 'package:reveric/shared/models/editing/transitions.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
+import 'package:reveric/shared/services/compose/js_runtime.dart';
 import 'package:reveric/shared/services/editing/compose_bridge.dart';
 import 'package:reveric/shared/services/editing/compose_sources.dart';
 import 'package:reveric/shared/services/editing/render_service.dart';
@@ -208,6 +210,59 @@ void main() {
     },
   );
 
+  test('spring tracks, text and transitions match editing keyframes', () async {
+    final session = await ComposeJsSession.open(r"""
+      const sample = std.motion.tracks({x:[[0,0],[1,1]]},
+        {durationInFrames:101, easing:'spring'});
+      const curve = keyframes([[0,0],[100,1]], {easing:'spring'});
+      compose({config:{width:320,height:180,fps:24,durationFrames:101},
+        renderFrame(ctx,f){
+          const draw = (c,p) => c.fillRect([sample(f).x,p,1+curve(f),1],'#fff');
+          std.transition(ctx,{progress:f/100,easing:'spring',from:draw,to:draw});
+          std.text.animated(ctx,'A',{durationInFrames:101,enter:{easing:'spring',blur:[0,1]}});
+        }});
+    """);
+    addTearDown(session.close);
+    final plans = await session.evaluateFrames([0, 5, 10, 20, 30, 60, 99, 100]);
+    for (final plan in plans) {
+      final expected = EditingKeyframe.ease('spring', plan.frame / 100);
+      final rect = plan.ops.firstWhere((o) => o['op'] == 'drawRect')['rect'];
+      final text = plan.ops.singleWhere((o) => o['op'] == 'drawText');
+      expect(rect[2], closeTo(1 + expected, 1e-10));
+      expect(text['opacity'], closeTo(expected.clamp(0, 1), 1e-10));
+      expect(text['blur'], closeTo(expected, 1e-10));
+      expect(
+        rect[0],
+        closeTo(expected, 1e-10),
+        reason: 'track at ${plan.frame}',
+      );
+      expect(
+        rect[1],
+        closeTo(expected.clamp(0, 1), 1e-10),
+        reason: 'transition at ${plan.frame}',
+      );
+    }
+  });
+
+  test('every transition shader mode has a unique matching GLSL branch', () {
+    final glsl = File('shaders/compose/transition.frag').readAsStringSync();
+    final modes = {
+      for (final e in transitionPresets.entries)
+        if (e.value.shaderMode case final int mode) e.key: mode,
+    };
+    expect(modes.values.toSet(), hasLength(modes.length));
+    final constants = RegExp(r'const float mode_(\w+)\s*=\s*(\d+)\.0;');
+    expect({
+      for (final match in constants.allMatches(glsl))
+        match[1]!: int.parse(match[2]!),
+    }, modes);
+    final branches = RegExp(r'uMode\s*==\s*mode_(\w+)');
+    expect(
+      branches.allMatches(glsl).map((m) => m[1]),
+      unorderedEquals(modes.keys),
+    );
+  });
+
   test(
     'all built-in presets reuse the same scene endpoints and balance layers',
     () async {
@@ -218,6 +273,16 @@ void main() {
           final sources = collectFrameMediaRequests([plan]);
           if (f == 116 || f == 123) {
             expect(sources.keys, [f == 116 ? 'left' : 'right'], reason: type);
+          } else {
+            final modes = {
+              for (final op in plan.ops)
+                if (op['effects'] case final List effects)
+                  for (final effect in effects)
+                    if (effect['type'] == 'sceneTransition') effect['mode'],
+            };
+            expect(modes, <int>{
+              ?transitionPresets[type]!.shaderMode,
+            }, reason: type);
           }
           var depth = 0;
           for (final op in plan.ops) {

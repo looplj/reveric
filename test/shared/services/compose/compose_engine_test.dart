@@ -11,6 +11,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
 import 'package:reveric/shared/database/novel_content_database.dart'
@@ -52,6 +53,7 @@ void main() {
           'stdlib',
           'motion',
           'shaders',
+          'mesh',
           'audio',
           'examples',
         ]) {
@@ -91,6 +93,32 @@ void main() {
   });
 
   group('ComposeJsSession — Layer 1 primitives & Layer 2 stdlib', () {
+    test('spec lists every callable exposed under std and gpu', () async {
+      final topics = composeSpec(null)['available_topics'] as List<String>;
+      final docs = topics.map((topic) => composeSpec(topic)['spec']).join('\n');
+      final documented = RegExp(
+        r'\b(?:std|gpu)(?:\.\w+)+(?=\()',
+      ).allMatches(docs).map((match) => match[0]!).toSet();
+      final session = await ComposeJsSession.open(r"""
+        compose({config:{width:320,height:320,fps:24,durationFrames:1},
+          renderFrame(ctx) {
+            function list(prefix, group) {
+              for (const [key, value] of Object.entries(group)) {
+                const name = prefix + '.' + key;
+                if (typeof value === 'function') { ctx.drawText(name, {x:0,y:0}); }
+                else { list(name, value); }
+              }
+            }
+            list('std', std);
+            list('gpu', gpu);
+          }
+        });
+      """);
+      addTearDown(session.close);
+      final frame = (await session.evaluateFrames([0])).single;
+      expect(frame.ops.map((op) => op['text']), unorderedEquals(documented));
+    });
+
     test(
       'evaluates splines, Layer 1 ops, std.* components, Sequence, spring and audio',
       () async {
@@ -98,6 +126,7 @@ void main() {
         const cam = pchip([[0, 100], [10, 200], [20, 200], [30, 50]]);
         const speed = hermiteSpline([[0, 0, 1], [10, 15, 2]]);
         const smooth = cubicSpline([[0, 10], [5, 20], [10, 15]]);
+        const sparks = std.motion.emitter({kind:'line',burst:24,lifeSec:1,seed:7});
         compose({
           config: {
             width: 1080,
@@ -109,7 +138,7 @@ void main() {
             },
           },
           renderFrame(ctx, frame, t) {
-            std.ambientBg(ctx, { grain: 0.004 });
+            std.fx.ambientBg(ctx, { grain: 0.004 });
             ctx.drawVideo("film", speed(frame) / 24, {
               srcRect: [cam(frame), 0, 600, 1080],
               dstRect: [0, 0, 1080, 1920],
@@ -121,25 +150,23 @@ void main() {
             ctx.sequence(5, 20, function (ctx, lf, _lt, progress) {
               const s = spring({ frame: lf, fps: 48, from: 0.5, to: 1.0 });
               ctx.scale(s, s, 540, 960);
-              std.splitTitle(ctx, "姿势要帅", {
-                cx: 540,
-                cy: 945,
-                fontSize: 164,
-                splitOffset: smooth(Math.min(frame, 10)),
-                sheenProgress: progress,
-                sheenStrength: 0.5,
-              });
-              std.energySlash(ctx, { glintX: t, strength: 1.0, cut: 0.5, sparkFrame: lf + 1 });
-              std.progressRing(ctx, 200, 200, 80, progress, { label: "50%" });
-              std.cardFlip3D(ctx, 540, 500, progress,
+              ctx.save();
+              ctx.translate(smooth(Math.min(frame, 10)), 0);
+              ctx.clipPath('M0 0 L1080 0 L1080 820 L0 1080 Z');
+              ctx.drawText("姿势要帅", {x:540, y:945, fontSize:164, anchorX:0.5, anchorY:0.5});
+              ctx.restore();
+              ctx.drawShader('beamGlint', {blendMode:'plus',params:{glintX:t,strength:1,cut:0.5}});
+              sparks(ctx);
+              std.chart.progressRing(ctx, 200, 200, 80, progress, { label: "50%" });
+              std.fx.cardFlip3D(ctx, 540, 500, progress,
                 function () { ctx.fillRRect([400, 400, 280, 200], 16, "#2244FF"); },
                 function () { ctx.fillRRect([400, 400, 280, 200], 16, "#FF4488"); }
               );
-              std.barChart(ctx, [100, 1400, 880, 300], [
+              std.chart.bar(ctx, [100, 1400, 880, 300], [
                 { label: "A", value: 40 },
                 { label: "B", value: 90 },
               ], progress, { stagger: 0.15 });
-              std.karaokeText(ctx, "代码驱动视频合成", progress, { x: 540, y: 1200 });
+              std.text.karaoke(ctx, "代码驱动视频合成", progress, { x: 540, y: 1200 });
             });
             ctx.drawText([
               { text: "Reveric ", color: "#FFFFFF", weight: 800 },
@@ -406,10 +433,10 @@ void main() {
         compose({
           config:{width:320,height:320,fps:24,durationFrames:1},
           renderFrame(c){
-            std.typewriter(c,['Wi中'],2,{
+            std.text.typewriter(c,['Wi中'],2,{
               x:10,y:40,fontSize:24,weight:600,showCursor:true,cursorGap:5
             });
-            std.karaokeText(c,'Wi中',.75,{
+            std.text.karaoke(c,'Wi中',.75,{
               x:160,y:120,fontSize:24,weight:600,anchorX:.25,anchorY:1
             });
           }
@@ -429,6 +456,197 @@ void main() {
       final clip = ops.singleWhere((o) => o['op'] == 'clipRect')['rect'];
       expect(clip, [160 - width * .25, 120 - height, width * .75, height]);
     });
+
+    test('typewriter counts graphemes and spaces across lines', () async {
+      final session = await ComposeJsSession.open(r"""
+        compose({
+          config:{width:320,height:320,fps:24,durationFrames:5},
+          renderFrame(c,f){
+            std.text.typewriter(c,['👩‍💻 e\u0301','中A'],f,{
+              x:10,y:40,lineStep:40,fontSize:24,showCursor:true,cursorGap:5
+            });
+          }
+        });
+      """);
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([0, 1, 2, 3, 4]);
+      expect(plans.first.ops, isEmpty);
+      expect(
+        plans.map(
+          (p) =>
+              p.ops.where((o) => o['op'] == 'drawText').map((o) => o['text']),
+        ),
+        [
+          [],
+          ['👩‍💻'],
+          ['👩‍💻 '],
+          ['👩‍💻 e\u0301'],
+          ['👩‍💻 e\u0301', '中'],
+        ],
+      );
+      final cursor = plans.last.ops.singleWhere(
+        (o) => o['op'] == 'drawRRect',
+      )['rect'];
+      final box = measureComposeText('中', {'fontSize': 24, 'weight': 600});
+      final caret = box['carets'].last;
+      expect(cursor[0], closeTo(15 + caret[0], 1e-5));
+      final midY = 80 - box['height'] / 2 + caret[1] + caret[2] / 2;
+      expect(cursor[1] + cursor[3] / 2, closeTo(midY, 1e-5));
+    });
+
+    test(
+      'typewriter keeps a single caret on the last visible line during a hold',
+      () async {
+        final session = await ComposeJsSession.open(r"""
+        compose({config:{width:320,height:320,fps:24,durationFrames:4},
+          renderFrame(c,f){
+            const lines = f === 3 ? ['',''] : ['A','','👩‍💻B',''];
+            std.text.typewriter(c,lines,f === 0 ? 3 : 50,{showCursor:f !== 2});
+          }
+        });
+      """);
+        addTearDown(session.close);
+        final plans = await session.evaluateFrames([0, 1, 2, 3]);
+        expect(plans[0].ops.map((op) => op['op']), [
+          'drawText',
+          'drawText',
+          'drawRRect',
+        ]);
+        expect(plans[1].hasSameDrawingAs(plans[0]), isTrue);
+        expect(plans[2].ops.map((op) => op['op']), ['drawText', 'drawText']);
+        expect(plans[3].ops, isEmpty);
+      },
+    );
+
+    test('karaoke sweeps aligned lines in reading order', () async {
+      final session = await ComposeJsSession.open(r"""
+        compose({
+          config:{width:320,height:320,fps:24,durationFrames:2},
+          renderFrame(c,f){
+            std.text.karaoke(c,'ABAB\nAB',f ? .8 : .25,{
+              x:10,y:20,fontSize:24,maxWidth:240,align:'right',anchorX:0,anchorY:0
+            });
+          }
+        });
+      """);
+      addTearDown(session.close);
+      final plans = await session.evaluateFrames([0, 1]);
+      final box = measureComposeText('ABAB\nAB', {
+        'fontSize': 24,
+        'align': 'right',
+        'maxWidth': 240,
+      });
+      final lines = box['lines'] as List;
+      final first = lines.first;
+      final clip = plans.first.ops.singleWhere(
+        (o) => o['op'] == 'clipRect',
+      )['rect'];
+      expect(clip[0], closeTo(10 + first['left'], 1e-5));
+      expect(
+        clip[2],
+        closeTo((first['width'] + lines.last['width']) / 4, 1e-5),
+      );
+      expect(clip[3], closeTo(first['height'], 1e-5));
+      final path = parseComposePath(
+        plans.last.ops.singleWhere((o) => o['op'] == 'clipPath')['path'],
+      );
+      ui.Offset point(int row, double fraction) {
+        final line = lines[row];
+        return ui.Offset(
+          10.0 + line['left'] + line['width'] * fraction,
+          20.0 + line['top'] + line['height'] / 2,
+        );
+      }
+
+      expect(path.contains(point(0, .9)), isTrue);
+      expect(path.contains(point(1, .25)), isTrue);
+      expect(path.contains(point(1, .75)), isFalse);
+    });
+
+    test(
+      'karaoke keeps the last highlighted line just below full progress',
+      () async {
+        final session = await ComposeJsSession.open(r"""
+        compose({config:{width:320,height:320,fps:24,durationFrames:1},
+          renderFrame(c){
+            // These widths leave a positive residue when subtracted from the target in turn.
+            const lines = [0,12.8,0,25.6,9.6,0].map((width,i) =>
+              ({left:0,top:i*10,width,height:10}));
+            const layoutText = () => ({lines,width:25.6,height:60});
+            std.text.karaoke({...c,layoutText},'\nA\n\nBB\nC\n',1-Number.EPSILON/2,
+              {x:0,y:0,anchorX:0,anchorY:0,activeColor:'#abc'});
+          }
+        });
+      """);
+        addTearDown(session.close);
+        final ops = (await session.evaluateFrames([0])).single.ops;
+        final path = parseComposePath(
+          ops.singleWhere((op) => op['op'] == 'clipPath')['path'],
+        );
+        expect(path.contains(const ui.Offset(9, 45)), isTrue);
+        expect(ops.lastWhere((op) => op['op'] == 'drawText')['color'], '#abc');
+      },
+    );
+
+    test(
+      'karaoke ignores an inactive highlight color when reusing frames',
+      () async {
+        final session = await ComposeJsSession.open(r"""
+        compose({config:{width:320,height:320,fps:24,durationFrames:3},
+          renderFrame(c,f){
+            std.text.karaoke(c,'ABC',f === 2 ? 1 : 0,
+              {baseColor:'#123',activeColor:f ? '#456' : '#789'});
+          }
+        });
+      """);
+        addTearDown(session.close);
+        final plans = await session.evaluateFrames([0, 1, 2]);
+        expect(plans[0].hasSameDrawingAs(plans[1]), isTrue);
+        expect(plans[2].ops.map((op) => op['color']), ['#123', '#456']);
+        for (final op in plans[2].ops) {
+          expect(op, isNot(contains('baseColor')));
+          expect(op, isNot(contains('activeColor')));
+        }
+      },
+    );
+
+    test(
+      'rimLight only defaults an omitted color and rejects partial hex parses',
+      () async {
+        final session = await ComposeJsSession.open(r"""
+        compose({config:{width:320,height:320,fps:24,durationFrames:9},
+          renderFrame(c,f){
+            const opts = [{},{color:'#B3DDFF'},{color:'#abc'},{color:'#80aabbcc'},
+              {color:'bad'},{color:''},{color:null},{color:'#1z2233'},{color:'bad',opacity:0}];
+            std.fx.rimLight(c,[0,0,80,40],5,opts[f]);
+          }
+        });
+      """);
+        addTearDown(session.close);
+        final plans = await session.evaluateFrames([0, 1, 2, 3]);
+        expect(plans[0].hasSameDrawingAs(plans[1]), isTrue);
+        expect(plans[2].hasSameDrawingAs(plans[3]), isTrue);
+        expect(
+          plans[2].ops.single['gradient']['colors'][2],
+          startsWith('rgba(170,187,204,'),
+        );
+        for (var frame = 4; frame < 9; frame++) {
+          await expectLater(
+            session.evaluateFrames([frame]),
+            throwsA(
+              isA<ComposeException>()
+                  .having((e) => e.code, 'code', 'invalid_script')
+                  .having((e) => e.details?['frame'], 'frame', frame)
+                  .having(
+                    (e) => e.details?['field'],
+                    'field',
+                    'fx.rimLight.color',
+                  ),
+            ),
+          );
+        }
+      },
+    );
 
     test(
       'packed sprites, particles and vertices survive the FJS binary boundary',
@@ -582,7 +800,7 @@ void main() {
         final session = await ComposeJsSession.open(r"""
         compose({config:{width:320,height:320,fps:48,durationFrames:900},
           renderFrame(c,f){
-            if(f===880){std.splitTitle(c,'Title',{shadeStrength:'#04060b'});}
+            if(f===880){std.fx.ambientBg(c,{base:'#04060bx'});}
             if(f===881){c.drawParticles({items:new Float32Array([NaN,0,1]),stride:3});}
             if(f===882){c.drawText('Title',{gradient:{colors:['#fff','rgba(NaN,2,3,1)']}});}
             if(f===884){c.fillRRect([0,0,1/0,10],4,'#fff');}
@@ -591,12 +809,12 @@ void main() {
             if(f===886){c.drawParticles({items:new Float32Array(3),stride:0});}
             if(f===887){c.drawParticles({items:new Float32Array(4097*3),stride:3});}
             if(f===888){c.drawVertices({positions:[0,0,2,0,0,2],colors:new Uint32Array(2)});}
-            std.splitTitle(c,'Title',{shadeStrength:.75,shadeColor:'#04060b'});
+            c.drawText('Title',{color:'#04060b'});
           }});
       """);
         addTearDown(session.close);
         for (final (frame, field) in [
-          (880, 'splitTitle.shadeStrength'),
+          (880, 'fx.ambientBg.base'),
           (881, 'items[0]'),
           (882, 'gradient.colors[1]'),
           (883, 'transforms'),
@@ -724,13 +942,13 @@ void main() {
     () async {
       final session = await ComposeJsSession.open(r"""
       compose({config:{width:640,height:320,fps:24,durationFrames:60},renderFrame(c,f) {
-        const result=std.animatedText(c,[{text:'中'},{text:'👩‍💻',color:'#FF0000'}],{
+        const result=std.text.animated(c,[{text:'中'},{text:'👩‍💻',color:'#FF0000'}],{
           fontSize:40,keywords:['中'],timestampsSec:[0,0.5],enter:{rotation:[1,0],scale:[0.8,1]}});
         if(result.count!==2) throw Error('grapheme split '+result.count);
         if(f===24) {
-          std.animatedText(c,'one two',{split:'word',stagger:0});
-          std.animatedText(c,'hi\nthere',{split:'line',stagger:0});
-          const fit=std.animatedText(c,'fit',{fontSize:100,maxHeight:50,autoFit:true,stagger:0});
+          std.text.animated(c,'one two',{split:'word',stagger:0});
+          std.text.animated(c,'hi\nthere',{split:'line',stagger:0});
+          const fit=std.text.animated(c,'fit',{fontSize:100,maxHeight:50,autoFit:true,stagger:0});
           if(fit.fontSize>=100 || fit.truncated) throw Error('auto fit');
         }
       }});

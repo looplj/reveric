@@ -1499,7 +1499,9 @@ class ComposeCanvasRenderer {
           final direction = _parseVec2(effect['direction'], const [-1, 0]);
           shader.getUniformVec2('uCenter').set(center[0], center[1]);
           shader.getUniformVec2('uDirection').set(direction[0], direction[1]);
-          shader.getUniformFloat('uMode').set(_num(effect['mode'], 0));
+          shader
+              .getUniformFloat('uMode')
+              .set((effect['mode'] as int).toDouble());
           shader.getUniformFloat('uProgress').set(_num(effect['progress'], 0));
           shader
               .getUniformFloat('uIncoming')

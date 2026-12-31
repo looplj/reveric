@@ -151,6 +151,7 @@ void main() {
       final result = await run('patch', patch, nested: true);
       expect(result['revision'], 2);
       expect(result['name'], '片头');
+      expect(result['diagnostics']['validated_frames'], [0, 6, 12, 17, 23]);
       final expected = _script
           .replaceFirst('#000', '#FFF')
           .replaceFirst('中间', '#000');
@@ -172,7 +173,7 @@ void main() {
       final result = await run(action, {
         if (action == 'write') 'name': 'test shader',
         'source':
-            r"""std.fragment({name:'glass', fragment:'vec4 mainImage(vec2 uv){\nreturn vec4(missing);}' });""" +
+            r"""gpu.fragment({name:'glass', fragment:'vec4 mainImage(vec2 uv){\nreturn vec4(missing);}' });""" +
             _script,
       });
       expect(
@@ -287,28 +288,60 @@ void main() {
   });
 
   test(
-    'inline diagnostics identify a middle frame without publishing',
+    'validation samples distinct quarter points and respects explicit frames',
     () async {
-      final source = _script.replaceFirst(
-        "ctx.drawText('中间', {x: 0, y: 0})",
-        "ctx.drawVideo('missing', 0, {dstRect:[0,0,100,100]})",
-      );
-      final quick = await run('validate', {'source': source});
-      expect(quick['diagnostics']['validated_frames'], [0, 23]);
-      for (final selection in [
-        {
-          'frames': [12],
-        },
-        {'all_frames': true},
+      for (final (duration, expected) in [
+        (1, [0]),
+        (2, [0, 1]),
+        (3, [0, 1, 2]),
+        (4, [0, 1, 2, 3]),
+        (5, [0, 1, 2, 3, 4]),
+        (24, [0, 6, 12, 17, 23]),
+        (101, [0, 25, 50, 75, 100]),
       ]) {
-        final failed = await run('validate', {'source': source, ...selection});
-        expect(failed['ok'], isFalse);
-        expect(failed['details']['frame'], 12);
-        expect(failed['details']['field'], 'source');
+        final result = await run('validate', {
+          'source': _script.replaceFirst(
+            'durationFrames: 24',
+            'durationFrames: $duration',
+          ),
+        });
+        expect(result['diagnostics']['validated_frames'], expected);
+        expect(result['diagnostics']['validated_frame_count'], expected.length);
       }
-      expect((await run('list', {}))['total'], 0);
+      final report = await run('validate', {
+        'source': _script,
+        'frames': [18, 3, 18],
+      });
+      expect(report['diagnostics']['validated_frames'], [18, 3, 18]);
     },
   );
+
+  test('default sampling catches a middle frame before publishing', () async {
+    final source = _script.replaceFirst(
+      "ctx.drawText('中间', {x: 0, y: 0})",
+      "ctx.drawVideo('missing', 0, {dstRect:[0,0,100,100]})",
+    );
+    final endpoints = await run('validate', {
+      'source': source,
+      'frames': [0, 23],
+    });
+    expect(endpoints['ok'], isTrue);
+    final failedWrite = await run('write', {'name': '中间帧', 'source': source});
+    expect(failedWrite['details']['frame'], 12);
+    for (final selection in [
+      <String, dynamic>{},
+      {
+        'frames': [12],
+      },
+      {'all_frames': true},
+    ]) {
+      final failed = await run('validate', {'source': source, ...selection});
+      expect(failed['ok'], isFalse);
+      expect(failed['details']['frame'], 12);
+      expect(failed['details']['field'], 'source');
+    }
+    expect((await run('list', {}))['total'], 0);
+  });
 
   test(
     'metadata honors the desktop file gate and mobile workspace boundary',

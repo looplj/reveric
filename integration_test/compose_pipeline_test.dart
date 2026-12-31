@@ -214,7 +214,7 @@ void main() {
                 std.transition(c,{type:'whipPan',progress:f/23,
                   from:x=>x.fillRect([0,0,40,40],'#fff'),
                   to:x=>x.fillRect([80,80,40,40],'#0f0')});
-                std.animatedText(c,'节拍',{x:30,y:80,stagger:0,
+                std.text.animated(c,'节拍',{x:30,y:80,stagger:0,
                   fontSize:32+beat.pulse*8});
               }});
           """,

@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/services/compose/canvas_renderer.dart
 //   lib/shared/services/compose/js_runtime.dart
+//   lib/shared/services/compose/text_prelude.dart
 //   lib/shared/services/compose/draw_list.dart
 
 import 'dart:io' show Platform;
@@ -307,6 +308,11 @@ Map<String, dynamic> measureComposeText(
       for (final cluster in text.characters) {
         final i = offset;
         offset += cluster.length;
+        // 打字机按原文计数，空格和没有可见字形的字素也要占一拍。
+        if (split == 'typewriter') {
+          ranges.add([i, offset]);
+          continue;
+        }
         final line = paragraph.getLineNumberAt(i);
         if (line == null || cluster.trim().isEmpty || glyphs[i][2] == 0) {
           continue;

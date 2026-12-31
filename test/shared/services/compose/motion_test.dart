@@ -41,12 +41,12 @@ void main() {
     () async {
       final session = await open(
         r"""
-      const row=std.flex([80,1200,920,160],{gap:24,align:'center',
+      const row=std.layout.flex([80,1200,920,160],{gap:24,align:'center',
         items:[{width:120,height:120},{flex:1},{width:160,height:56}]});
-      const column=std.flex(row[1],{direction:'column',gap:10,align:'end',
+      const column=std.layout.flex(row[1],{direction:'column',gap:10,align:'end',
         items:[{flex:1,width:200},{flex:2}]});
-      const badge=std.align(column[1],{alignment:'topRight',inset:12,width:160,height:56});
-      const overflow=std.flex([0,0,10,20],{items:[{width:15},{flex:1}]});
+      const badge=std.layout.align(column[1],{alignment:'topRight',inset:12,width:160,height:56});
+      const overflow=std.layout.flex([0,0,10,20],{items:[{width:15},{flex:1}]});
     """,
         r"""
       for (const r of [...row,...column,badge,...overflow]) { ctx.fillRect(r,'#fff'); }
@@ -71,11 +71,11 @@ void main() {
     () async {
       final session = await open('const r=[0,0,100,60];', r"""
       const cases=[
-        ()=>std.flex(r,{items:[{width:10,flex:2}]}),
-        ()=>std.flex(r,{direction:'column',items:[{width:10}]}),
-        ()=>std.flex(r,{items:[{flex:0}]}),
-        ()=>std.align(r,{inset:31}),
-        ()=>std.align(r,{alignment:'up'}),
+        ()=>std.layout.flex(r,{items:[{width:10,flex:2}]}),
+        ()=>std.layout.flex(r,{direction:'column',items:[{width:10}]}),
+        ()=>std.layout.flex(r,{items:[{flex:0}]}),
+        ()=>std.layout.align(r,{inset:31}),
+        ()=>std.layout.align(r,{alignment:'up'}),
         ()=>ctx.drawShader('fbm',{params:{scale:0}}),
         ()=>ctx.drawShader('noise',{params:{colors:['#000','red']}}),
         ()=>ctx.drawShader('voronoi',{params:{seed:2.5}}),
@@ -86,11 +86,11 @@ void main() {
       cases[f]();
     """);
       for (final (i, field) in [
-        'flex.items[0].flex',
-        'flex.items[0].height',
-        'flex.items[0].flex',
-        'align.inset',
-        'align.alignment',
+        'layout.flex.items[0].flex',
+        'layout.flex.items[0].height',
+        'layout.flex.items[0].flex',
+        'layout.align.inset',
+        'layout.align.alignment',
         'params.scale',
         'params.colors[1]',
         'params.seed',
@@ -240,7 +240,7 @@ void main() {
     () async {
       final session = await open(
         r"""
-      const sample=std.motion({
+      const sample=std.motion.tracks({
         position:[[0,[10,30]],[1,[30,10]]],
         color:[[0,'#000'],[1,'#80FFFFFF']],
         width:[[0,2,'hold'],[.5,8],[1,10]],
@@ -270,8 +270,8 @@ void main() {
     () async {
       final session = await open(
         r"""
-      const line=std.motionPath([[0,0],[0,0],[90,0],[90,10]]);
-      const curve=std.motionPath([[0,0],[0,100],[100,100],[100,0]],{cubic:true});
+      const line=std.motion.path([[0,0],[0,0],[90,0],[90,10]]);
+      const curve=std.motion.path([[0,0],[0,100],[100,100],[100,0]],{cubic:true});
     """,
         r"""
       for(const path of [line,curve]){
@@ -296,14 +296,14 @@ void main() {
     () async {
       final session = await open(
         r"""
-      const path=std.morph(std.shape('polygon',{sides:3,radius:20}),
-        std.shape('star',{sides:5,radius:60}),{samples:60});
+      const path=std.shape.morph(std.shape.create('polygon',{sides:3,radius:20}),
+        std.shape.create('star',{sides:5,radius:60}),{samples:60});
     """,
         r"""
-      std.repeat(ctx,{count:4,columns:2,origin:[10,20],step:[30,50],stagger:3},(c,i,frame)=>{
-        std.drawShape(c,path(frame/12),{color:'#FFF'});
+      std.motion.repeat(ctx,{count:4,columns:2,origin:[10,20],step:[30,50],stagger:3},(c,i,frame)=>{
+        std.shape.draw(c,path(frame/12),{color:'#FFF'});
       });
-      std.drawShape(ctx,std.shape('wave',{samples:8}),{closed:false,style:'stroke'});
+      std.shape.draw(ctx,std.shape.create('wave',{samples:8}),{closed:false,style:'stroke'});
     """,
       );
       final plans = await session.evaluateFrames([0, 6, 12]);
@@ -325,7 +325,7 @@ void main() {
     'particle birth, ballistic displacement, color and death are seekable',
     () async {
       final session = await open(r"""
-      const emit=std.emitter({burst:2,startSec:1,lifeSec:2,origin:[1,2],speed:10,angle:0,spread:0,
+      const emit=std.motion.emitter({burst:2,startSec:1,lifeSec:2,origin:[1,2],speed:10,angle:0,spread:0,
         acceleration:[0,20],size:[6,2],color:'#f00',endColor:'#00f'});
     """, 'emit(ctx);');
       final plans = await session.evaluateFrames([48, 23, 24, 72, 48]);
@@ -343,7 +343,7 @@ void main() {
     'continuous emitter uses birth origin and exact drag on both ends of trails',
     () async {
       final session = await open(r"""
-      const emit=std.emitter({kind:'line',rate:2,durationSec:1,lifeSec:2,origin:t=>[100*t,0],
+      const emit=std.motion.emitter({kind:'line',rate:2,durationSec:1,lifeSec:2,origin:t=>[100*t,0],
         angle:0,spread:0,speed:10,drag:2,trailSec:.25});
     """, 'emit(ctx);');
       final plans = await session.evaluateFrames([24, 60]);
@@ -360,7 +360,7 @@ void main() {
     'dense emitter preserves seeded identities across arbitrary seeks',
     () async {
       final session = await open(r"""
-      const emit=std.emitter({kind:'rect',seed:117,rate:2048,lifeSec:{min:.3,max:1},area:[320,50]});
+      const emit=std.motion.emitter({kind:'rect',seed:117,rate:2048,lifeSec:{min:.3,max:1},area:[320,50]});
     """, 'emit(ctx);');
       final late = (await session.evaluateFrames([192])).single;
       final plans = await session.evaluateFrames([0, 12, 192, 191]);
@@ -374,14 +374,14 @@ void main() {
     'projection, clipping, stable depth order and billboard orientation',
     () async {
       final session = await open('', r"""
-      const cam=std.camera3D(ctx,{fovDeg:90,position:[160,120,120],near:5,far:300});
+      const cam=std.camera.perspective(ctx,{fovDeg:90,position:[160,120,120],near:5,far:300});
       const q=cam.project([170,130,60]);
       ctx.fillRect([q.x,q.y,q.scale,q.depth],'#fff');
       if(cam.project([160,120,117])!==null || cam.project([160,120,-200])!==null){throw Error('clip');}
       cam.draw([60,0,0,130,-200].map((z,i)=>({
         position:[160,120,z],size:[20,20],draw:c=>c.drawText('plane'+i)
       })));
-      const orbit=std.camera3D(ctx,{orbit:[Math.PI/2,0,120],fovDeg:90});
+      const orbit=std.camera.perspective(ctx,{orbit:[Math.PI/2,0,120],fovDeg:90});
       const center=orbit.project([160,120,0]);
       ctx.fillRect([center.x,center.y,1,1],'#fff');
       orbit.draw([{size:[20,20],billboard:true,draw:c=>c.fillRect([0,0,20,20],'#fff')}]);
@@ -412,7 +412,7 @@ void main() {
     'orbit projection agrees with the projected plane anchor including roll',
     () async {
       final session = await open('', r"""
-      const cam=std.camera3D(ctx,{orbit:[.4,.12,400],roll:-.25});
+      const cam=std.camera.perspective(ctx,{orbit:[.4,.12,400],roll:-.25});
       const at=[185,68,-43], q=cam.project(at);
       ctx.fillRect([q.x,q.y,1,1],'#fff');
       cam.draw([{position:at,size:[32,16],anchor:[4,7],rotation:[.2,.7,-.3],draw:c=>c.clear('#fff')}]);
@@ -433,7 +433,7 @@ void main() {
     () async {
       final session = await open(
         r"""
-      const emit=std.emitter({startSec:.1,rate:10,lifeSec:.2,durationSec:.3});
+      const emit=std.motion.emitter({startSec:.1,rate:10,lifeSec:.2,durationSec:.3});
     """,
         r"""
       const count=emit(ctx,[.3,.4,.5][f]);
@@ -552,16 +552,16 @@ void main() {
     () async {
       final session = await open(
         r"""
-      const emit=std.emitter({burst:1,lifeSec:1,size:4,alpha:.5,speed:0});
+      const emit=std.motion.emitter({burst:1,lifeSec:1,size:4,alpha:.5,speed:0});
     """,
         r"""
       ctx.sequence(96,48,(scene,lf,lt,p)=>{
         if(scene.frame!==lf || scene.t!==lt || scene.absoluteFrame!==f ||
             scene.absoluteT!==t || p!==lf/47){throw Error('scene clock');}
-        std.animatedText(scene,'AB',{stagger:2,durationInFrames:1,keywords:['A'],highlightColor:'#fff'});
+        std.text.animated(scene,'AB',{stagger:2,durationInFrames:1,keywords:['A'],highlightColor:'#fff'});
         scene.sequence(2,3,(c,n,seconds,progress)=>{
           c.fillRect([c.frame,c.t,progress,c.absoluteFrame],'#fed');
-          std.repeat(c,{count:2,stagger:1},(copy,i,age,time)=>{
+          std.motion.repeat(c,{count:2,stagger:1},(copy,i,age,time)=>{
             copy.fillRect([i,copy.keyframes(x=>x,{unit:'frames'}),age,time],'#abc');
             emit(copy);
           });
@@ -598,8 +598,8 @@ void main() {
     () async {
       final session = await open('', r"""
       ctx.timeline([{from:10,durationInFrames:3,draw:(c,frame,t,p)=>{
-        std.cameraShake(c,{strength:0},s=>s.fillRect([s.frame,0,1,1],'#fff'));
-        std.cardFlip3D(c,100,100,p,a=>a.clear('#abc'),b=>b.clear('#def'));
+        std.camera.shake(c,{strength:0},s=>s.fillRect([s.frame,0,1,1],'#fff'));
+        std.fx.cardFlip3D(c,100,100,p,a=>a.clear('#abc'),b=>b.clear('#def'));
         std.transition(c,{type:'mask',progress:p,from:a=>a.clear('#111'),to:b=>b.clear('#222'),
           params:{mask:(m,u)=>'M0 0L'+m.width*u+' 0L0 80Z'}});
       }}]);
@@ -659,43 +659,43 @@ void main() {
       const draw=()=>{};
       const transition=opts=>std.transition(ctx,{progress:0,from:draw,to:draw,...opts});
       const cases=[
-        ()=>std.animatedText(ctx,'Hi',{enter:{y:36}}),
-        ()=>std.animatedText(ctx,'Hi',{durationInFrames:0}),
-        ()=>std.animatedText(ctx,'Hi',{timestampsSec:[0,NaN]}),
+        ()=>std.text.animated(ctx,'Hi',{enter:{y:36}}),
+        ()=>std.text.animated(ctx,'Hi',{durationInFrames:0}),
+        ()=>std.text.animated(ctx,'Hi',{timestampsSec:[0,NaN]}),
         ()=>transition({type:'push',motionBlur:.5}),
         ()=>transition({type:'push',params:{zoom:2}}),
         ()=>transition({type:'lightLeak',params:{color:'bad'}}),
         ()=>transition({type:'matchZoom',params:{toFocus:[0,NaN]}}),
-        ()=>std.camera3D(ctx).draw([{draw},{draw,size:[0,2]}]),
-        ()=>std.emitter({speed:{min:5,max:1}}),
-        ()=>std.emitter({alpha:[1,2]}),
-        ()=>std.ambientBg(ctx,{glows:[{x:.2,y:.3,falloff:-1}]}),
-        ()=>std.ambientBg(ctx,{glows:[{x:.2,y:.3,falloff:1,strength:1,color:'#1234'}]}),
-        ()=>std.energySlash(ctx,{strength:0,coreColor:'#11223344x'}),
-        ()=>std.shape('ellipse',{radius:95,ry:95,samples:96}),
-        ()=>std.drawShape(ctx,[[0,0],[10,NaN]]),
-        ()=>std.cameraShake(ctx,{decay:.5},draw),
+        ()=>std.camera.perspective(ctx).draw([{draw},{draw,size:[0,2]}]),
+        ()=>std.motion.emitter({speed:{min:5,max:1}}),
+        ()=>std.motion.emitter({alpha:[1,2]}),
+        ()=>std.fx.ambientBg(ctx,{glows:[{x:.2,y:.3,falloff:-1}]}),
+        ()=>std.fx.ambientBg(ctx,{glows:[{x:.2,y:.3,falloff:1,strength:1,color:'#1234'}]}),
+        ()=>std.fx.ambientBg(ctx,{base:'#11223344x'}),
+        ()=>std.shape.create('ellipse',{radius:95,ry:95,samples:96}),
+        ()=>std.shape.draw(ctx,[[0,0],[10,NaN]]),
+        ()=>std.camera.shake(ctx,{decay:.5},draw),
         ()=>ctx.drawRect([0,0,1,1],{gradient:{colors:['#fff','#000','#111'],stops:[0,1]}}),
         ()=>ctx.drawText('x',{strokeGradient:{colors:['#fff','#000'],stops:[1,.5]}}),
       ];cases[f]();
     """);
     for (final (i, field) in [
-      'animatedText.enter.y',
-      'animatedText.durationInFrames',
-      'animatedText.timestampsSec[1]',
+      'text.animated.enter.y',
+      'text.animated.durationInFrames',
+      'text.animated.timestampsSec[1]',
       'transition.motionBlur',
       'transition.params.zoom',
       'transition.params.color',
       'transition.params.toFocus',
-      'camera3D.planes[1].size',
-      'emitter.speed.max',
-      'emitter.alpha[1]',
-      'ambientBg.glows[0].falloff',
-      'ambientBg.glows[0].color',
-      'energySlash.coreColor',
-      'shape.samples',
-      'drawShape.points',
-      'cameraShake.decay',
+      'camera.perspective.planes[1].size',
+      'motion.emitter.speed.max',
+      'motion.emitter.alpha[1]',
+      'fx.ambientBg.glows[0].falloff',
+      'fx.ambientBg.glows[0].color',
+      'fx.ambientBg.base',
+      'shape.create.samples',
+      'shape.draw.points',
+      'camera.shake.decay',
       'gradient.stops',
       'strokeGradient.stops[1]',
     ].indexed) {
@@ -708,6 +708,33 @@ void main() {
         ),
       );
     }
+  });
+
+  test('raw scene transitions require a registered integer mode', () async {
+    final session = await open('', r"""
+      const modes = [undefined, null, '0', 0.5, -1, 99, 0, 15];
+      ctx.clear('#000');
+      ctx.saveLayer({effects:[
+        {type:'colorGrade'},
+        {type:'sceneTransition', mode:modes[f], progress:0.5}
+      ]});
+      ctx.fillRect([0,0,20,20], '#fff');
+      ctx.restore();
+    """);
+    for (var frame = 0; frame < 6; frame++) {
+      await expectLater(
+        session.evaluateFrames([frame]),
+        throwsA(
+          isA<ComposeException>()
+              .having((e) => e.code, 'code', 'invalid_script')
+              .having((e) => e.details?['frame'], 'frame', frame)
+              .having((e) => e.details?['op_index'], 'op_index', 1)
+              .having((e) => e.details?['field'], 'field', 'effects[1].mode'),
+        ),
+      );
+    }
+    final valid = await session.evaluateFrames([6, 7]);
+    expect(valid.map((p) => p.ops[1]['effects'][1]['mode']), [0, 15]);
   });
 
   test(
@@ -746,16 +773,16 @@ void main() {
 
   test('invalid animation input reports frame and offending field', () async {
     final session = await open('', r"""
-      if(f===0){std.motion({x:[[0,0],[0,1]]},{durationInFrames:2});}
-      if(f===1){std.emitter({rate:5000,lifeSec:1});}
-      if(f===2){std.camera3D(ctx,{position:[160,120,0]});}
-      if(f===3){std.motionPath([[1,1],[1,1]]);}
+      if(f===0){std.motion.tracks({x:[[0,0],[0,1]]},{durationInFrames:2});}
+      if(f===1){std.motion.emitter({rate:5000,lifeSec:1});}
+      if(f===2){std.camera.perspective(ctx,{position:[160,120,0]});}
+      if(f===3){std.motion.path([[1,1],[1,1]]);}
     """);
     for (final (i, field) in [
-      'motion.x[1]',
-      'emitter.rate',
-      'camera3D.position',
-      'motionPath.points',
+      'motion.tracks.x[1]',
+      'motion.emitter.rate',
+      'camera.perspective.position',
+      'motion.path.points',
     ].indexed) {
       await expectLater(
         session.evaluateFrames([i]),
