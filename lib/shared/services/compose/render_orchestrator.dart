@@ -20,6 +20,7 @@ import '../../logger/app_logger.dart';
 import '../../models/production/media.dart';
 import '../production/contact_sheet.dart';
 import '../production/ffmpeg_runner.dart';
+import '../production/export_validation.dart';
 import '../production/runtime.dart';
 import 'audio_mixer.dart';
 import 'beat.dart';
@@ -327,7 +328,7 @@ class ComposeRenderOrchestrator {
     }
   }
 
-  /// 分批规划和渲染，使用单个编码会话连续编码，混音后执行全片校验。
+  /// 分批规划和渲染，使用单个编码会话连续编码，混音后校验成片。
   Future<ComposeVideoResult> renderVideo({
     required String source,
     required ComposeSourceResolver resolveSources,
@@ -424,37 +425,30 @@ class ComposeRenderOrchestrator {
           for (var i = 0; i < plans.length; i++)
             if (i == 0 || !plans[i - 1].hasSameDrawingAs(plans[i])) plans[i],
         ];
-        // 相同画面只传一次。用下一幅画面的绝对帧号或批次末尾计算持续帧数。
-        var index = 0;
-        await for (final batch in activeDecoder.preparedBatches(
+        await activeDecoder.encodeBatches(
           distinct,
           token,
           scale: scale,
-        )) {
-          for (final plan in batch) {
-            if (token.cancelled) {
-              throw const MediaException(MediaFailure.cancelled);
-            }
-            index++;
-            final next = index < distinct.length ? distinct[index].frame : end;
+          end: end,
+          encode: (plan, repeat) async {
             await _renderer.encodeFrame(
               plan,
               width: config.width,
               height: config.height,
               decoder: activeDecoder,
               scale: scale,
-              encoder: encoder,
-              repeat: next - plan.frame,
+              encoder: encoder!,
+              repeat: repeat,
             );
-            final rendered = next - range.start;
+            final rendered = plan.frame + repeat - range.start;
             onProgress?.call(
               'render',
               0.85 * rendered / totalFrames,
               rendered,
               totalFrames,
             );
-          }
-        }
+          },
+        );
       }
 
       if (token.cancelled) {
@@ -509,9 +503,10 @@ class ComposeRenderOrchestrator {
               '1:a:0',
               '-c:a',
               'aac',
+              // 混音器已经按导出区间生成 PCM。舍入少一个采样点时，
+              // -shortest 会丢掉最后一整帧视频。
               '-b:a',
               '192k',
-              '-shortest',
             ] else ...[
               '-an',
             ],
@@ -526,12 +521,6 @@ class ComposeRenderOrchestrator {
         );
 
         onProgress?.call('verify', 0.97, totalFrames, totalFrames);
-        // 全片解码校验，确保无损坏帧或容器错误。
-        await _runner.execute(
-          ['-v', 'error', '-xerror', '-i', stagedOut.path, '-f', 'null', '-'],
-          probe: false,
-          cancellation: token,
-        );
         final probeJson = await _runner.execute(
           [
             '-v',
@@ -548,14 +537,17 @@ class ComposeRenderOrchestrator {
         final info = MediaInfo.fromProbe(
           jsonDecode(probeJson) as Map<String, dynamic>,
         );
-        if (!info.hasVideo ||
-            info.videoCodec != videoCodec ||
-            info.width != outW ||
-            info.height != outH ||
-            (info.frameCount != null && info.frameCount != totalFrames) ||
-            (audioFile != null && !info.hasAudio)) {
-          throw const MediaException(MediaFailure.encoding_failed);
-        }
+        await validateVideoExport(
+          info,
+          runner: _runner,
+          cancellation: token,
+          path: stagedOut.path,
+          size: (outW, outH),
+          frames: totalFrames,
+          fps: config.fps,
+          videoCodec: videoCodec,
+          audio: audioFile != null,
+        );
         if (await outputFile.exists()) {
           await outputFile.delete();
         }

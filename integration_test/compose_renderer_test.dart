@@ -10,10 +10,14 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/services/compose/canvas_renderer.dart';
 import 'package:reveric/shared/services/compose/draw_list.dart';
 import 'package:reveric/shared/services/compose/frame_decoder.dart';
 import 'package:reveric/shared/services/compose/js_runtime.dart';
+import 'package:reveric/shared/services/compose/video_encoder.dart';
+import 'package:reveric/shared/services/editing/compose_bridge.dart';
+import 'package:reveric/shared/services/editing/timeline_evaluator.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 
@@ -32,10 +36,205 @@ class _TextureDecoder extends ComposeFrameDecoder {
       sourceKey == 'test' ? texture : null;
 }
 
+class _NoScripts extends Fake implements EditingComposeBridge {
+  @override
+  List<ComposeProgram> get programs => const [];
+}
+
+class _VideoCapture extends Fake implements ComposeVideoEncoder {
+  @override
+  bool get prefersNV12 => false;
+
+  late Uint8List bytes;
+  @override
+  Future<void> addI420Frame(Uint8List pixels, int repeat) async {
+    expect(repeat, 3);
+    bytes = pixels;
+  }
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
   tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
+
+  test(
+    'full-frame video reuses original and downsampled pixels without cropping',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_direct_');
+      addTearDown(() => dir.delete(recursive: true));
+      final runner = FfmpegRunner();
+      final token = MediaCancellation();
+      final file = File('${dir.path}/bars.mp4');
+      await runner.execute(
+        [
+          '-f',
+          'lavfi',
+          '-i',
+          'smptebars=size=160x160:rate=24',
+          '-frames:v',
+          '4',
+          '-c:v',
+          'libx264',
+          '-pix_fmt',
+          'yuv420p',
+          file.path,
+        ],
+        probe: false,
+        cancellation: token,
+      );
+      final decoder = ComposeFrameDecoder(
+        runner: runner,
+        sources: {'test': file},
+        tempDir: dir,
+      );
+      addTearDown(decoder.dispose);
+      await decoder.preload({
+        'test': [0],
+      }, token);
+      final cached = decoder.getCached('test', 0)!;
+      final renderer = ComposeCanvasRenderer();
+      // 空前景强制执行完整绘制路径，包含黑底、画布缩放与最终的编码回读。
+      final reference = ComposeCanvasRenderer(drawForeground: (_, _, _) {});
+      addTearDown(renderer.releaseTextures);
+      addTearDown(reference.releaseTextures);
+      final timeline = EditingTimelineEvaluator(
+        EditingDocument.empty('1:1').copyWith(
+          clips: const [
+            EditingClip(
+              id: 'a',
+              trackId: 'V1',
+              startFrame: 0,
+              durationFrames: 4,
+              content: EditingVideoContent(
+                source: EditingSource(
+                  assetId: 'test',
+                  mediaType: 'video',
+                  durationUs: 166667,
+                ),
+              ),
+            ),
+          ],
+        ),
+        _NoScripts(),
+        (_) async => (cached.width, cached.height),
+      );
+      final plan = await timeline.evaluate(0, (_, _) => true);
+      Future<Uint8List> encode(
+        ComposeCanvasRenderer canvas,
+        ComposeFramePlan frame,
+        double scale,
+      ) async {
+        final capture = _VideoCapture();
+        await canvas.encodeFrame(
+          frame,
+          width: timeline.size.$1,
+          height: timeline.size.$2,
+          scale: scale,
+          decoder: decoder,
+          encoder: capture,
+          repeat: 3,
+        );
+        return capture.bytes;
+      }
+
+      final expected = await encode(reference, plan, 160 / 1080);
+      expect(reference.directFrames, 0);
+      final pixels = await encode(renderer, plan, 160 / 1080);
+      expect(renderer.directFrames, 1);
+      expect(pixels, expected);
+
+      const video = <String, dynamic>{
+        'op': 'drawVideo',
+        'source': 'test',
+        'dstRect': [0, 0, 160, 160],
+      };
+      Future<ui.Image> preview(
+        List<Map<String, dynamic>> ops, {
+        double scale = 1,
+      }) => renderer.renderImage(
+        ComposeFramePlan.fromJson(0, ops),
+        width: 160,
+        height: 160,
+        decoder: decoder,
+        scale: scale,
+      );
+      for (final ops in [
+        [video],
+        [
+          {'op': 'clear', 'color': '#fff'},
+          video,
+        ],
+      ]) {
+        final image = await preview(ops);
+        expect(image.isCloneOf(cached), isTrue);
+        image.dispose();
+      }
+      expect(renderer.directFrames, 3);
+      for (final modifier in <Map<String, dynamic>>[
+        {
+          'srcRect': [1, 0, 159, 160],
+        },
+        {
+          'dstRect': [0, 0, 160, 159],
+        },
+        {'opacity': .5},
+        {'radius': 10},
+        {
+          'border': {'width': 2},
+        },
+        {'blur': 2},
+        {'blendMode': 'screen'},
+        {
+          'effects': [
+            {'type': 'colorGrade', 'contrast': 1.2},
+          ],
+        },
+      ]) {
+        final image = await preview([
+          {...video, ...modifier},
+        ]);
+        expect(image.isCloneOf(cached), isFalse, reason: modifier.toString());
+        image.dispose();
+      }
+      (await preview([video], scale: .5)).dispose();
+      (await preview([video, video])).dispose();
+      (await preview([
+        {'op': 'clear', 'color': '#000000'},
+        {'op': 'save'},
+        {'op': 'translate', 'dx': 79, 'dy': 80},
+        {'op': 'translate', 'dx': -80, 'dy': -80},
+        video,
+        {'op': 'restore'},
+      ])).dispose();
+      expect(renderer.directFrames, 3);
+
+      // 换一帧，避免沿用首帧的原尺寸缓存。时间线仍传入 160×160 的完整源矩形。
+      final next = await timeline.evaluate(1, (_, _) => true);
+      const scale = 80 / 1080;
+      await decoder.preparedBatches([next], token, scale: scale).drain<void>();
+      final smaller = decoder.getCached('test', 1 / 24)!;
+      expect((smaller.width, smaller.height), (80, 80));
+      final expectedSmall = await encode(reference, next, scale);
+      expect(await encode(renderer, next, scale), expectedSmall);
+      expect(renderer.directFrames, 4);
+
+      const scaled = {...video, 'timeSec': 1 / 24};
+      final whole = await preview([scaled], scale: .5);
+      expect(whole.isCloneOf(smaller), isTrue);
+      whole.dispose();
+      // 左上角四分之一的裁剪尺寸恰好等于输出尺寸，仍须重新采样。
+      final crop = await preview([
+        {
+          ...scaled,
+          'srcRect': [0, 0, 80, 80],
+        },
+      ], scale: .5);
+      expect(crop.isCloneOf(smaller), isFalse);
+      crop.dispose();
+      expect(renderer.directFrames, 5);
+    },
+  );
 
   test('frame planning validates vertex indices before rendering', () {
     ComposeFramePlan plan(List<num> indices) => ComposeFramePlan.fromJson(42, [

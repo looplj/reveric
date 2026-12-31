@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/export_validation.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 
 const probeJson = {
@@ -28,6 +29,169 @@ const probeJson = {
 };
 
 void main() {
+  group('MP4 timeline validation', () {
+    final calls = <List<String>>[];
+    late _Runner runner;
+    late MediaCancellation token;
+
+    setUp(() {
+      calls.clear();
+      token = MediaCancellation();
+      runner = _Runner()
+        ..encode = (args, _) async {
+          calls.add(args);
+          return '';
+        };
+    });
+
+    Future<void> check({
+      bool preview = false,
+      bool audio = true,
+      int frames = 36,
+      Map<String, dynamic> overrides = const {},
+    }) => validateVideoExport(
+      MediaInfo.fromProbe({
+        'format': {'duration': '${frames / 24}'},
+        'streams': [
+          {
+            'codec_type': 'video',
+            'codec_name': 'h264',
+            'width': 720,
+            'height': 1280,
+            'avg_frame_rate': '24/1',
+            'pix_fmt': 'yuv420p',
+            'nb_frames': '$frames',
+            'time_base': '1/24000',
+            ...overrides,
+          },
+          if (audio) {'codec_type': 'audio', 'codec_name': 'aac'},
+        ],
+      }),
+      runner: runner,
+      cancellation: token,
+      path: '中文 sample.mp4',
+      size: (720, 1280),
+      frames: frames,
+      fps: 24,
+      audio: audio,
+      videoCodec: 'h264',
+      preview: preview,
+    );
+
+    test(
+      'preview checks metadata and rejects malformed exports before decoding',
+      () async {
+        await check(preview: true);
+        for (final bad in [
+          {'width': 1280},
+          {'codec_name': 'hevc'},
+          {'avg_frame_rate': '30/1'},
+          {'pix_fmt': 'yuv444p'},
+          {'time_base': '1/90000'},
+          {'nb_frames': null},
+          {'nb_frames': '35'},
+        ]) {
+          await expectLater(
+            check(overrides: bad),
+            throwsA(
+              isA<MediaException>().having(
+                (e) => e.reason,
+                'reason',
+                MediaFailure.encoding_failed,
+              ),
+            ),
+          );
+        }
+        expect(calls, isEmpty);
+      },
+    );
+
+    test(
+      'samples the first, middle and final frame with bounded input seeks',
+      () async {
+        await check();
+        expect(calls, hasLength(3));
+        for (final (i, frame) in [0, 18, 34].indexed) {
+          final command = calls[i];
+          expect(
+            command,
+            containsAllInOrder([
+              '-xerror',
+              '-abort_on',
+              'empty_output_stream',
+              '-i',
+              '中文 sample.mp4',
+              '-map',
+              '0:v:0',
+              '-map',
+              '0:a:0',
+              '-t',
+              '0.083333',
+              '-f',
+              'null',
+              '-',
+            ]),
+          );
+          if (frame == 0) {
+            expect(command, isNot(contains('-ss')));
+          } else {
+            final seek = command.indexOf('-ss');
+            expect(seek, lessThan(command.indexOf('-i')));
+            expect(
+              double.parse(command[seek + 1]) * 24,
+              closeTo(frame - .25, .001),
+            );
+          }
+        }
+      },
+    );
+
+    test(
+      'very short outputs merge the sampled windows, including silent clips',
+      () async {
+        await check(frames: 6);
+        await check(frames: 13, audio: false);
+        await check(frames: 1, audio: false);
+        expect(calls, hasLength(3));
+        for (final args in calls) {
+          expect(args, isNot(contains('-ss')));
+          expect(args, contains('-t'));
+        }
+        expect(calls.first, containsAllInOrder(['0:a:0', '-t', '0.250000']));
+        expect(calls[1], containsAllInOrder(['-t', '0.541667']));
+        expect(calls[1], isNot(contains('0:a:0')));
+        expect(calls.last, containsAllInOrder(['-t', '0.041667']));
+        expect(calls.last, isNot(contains('0:a:0')));
+      },
+    );
+
+    test('stops at cancellation and keeps decoder failures intact', () async {
+      runner.encode = (args, cancellation) async {
+        calls.add(args);
+        await cancellation.cancel();
+        return '';
+      };
+      await expectLater(
+        check(),
+        throwsA(
+          isA<MediaException>().having(
+            (e) => e.reason,
+            'reason',
+            MediaFailure.cancelled,
+          ),
+        ),
+      );
+      expect(calls, hasLength(1));
+      token = MediaCancellation();
+      const failure = MediaException(
+        MediaFailure.encoding_failed,
+        nativeExitCode: 1,
+      );
+      runner.encode = (_, _) async => throw failure;
+      await expectLater(check(), throwsA(same(failure)));
+    });
+  });
+
   test('probe preserves video/audio metadata and audio-only files', () {
     final info = MediaInfo.fromProbe(probeJson);
     expect(info.duration, const Duration(milliseconds: 1500));

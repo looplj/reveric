@@ -28,6 +28,7 @@ import 'package:reveric/shared/services/ai/files/session_files.dart';
 import '../../helpers/host_editing_renderer.dart';
 import 'package:reveric/shared/services/editing/service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/export_validation.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 
@@ -94,6 +95,81 @@ void main() {
   if (_binary.isNotEmpty) {
     setUpAll(initFjsForTest);
   }
+  test(
+    'sampled validation rejects corrupted first, middle and last frames',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('export-validation-');
+      addTearDown(() => dir.delete(recursive: true));
+      final runner = _NativeRunner();
+      final token = MediaCancellation();
+      final file = File('${dir.path}/剪辑 sample.mp4');
+      // 全 I 帧使中间损坏不会传到下一抽检点。
+      await runner.execute(
+        [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=s=160x120:r=24:d=8',
+          '-c:v',
+          'libx264',
+          '-g',
+          '1',
+          '-video_track_timescale',
+          '24000',
+          '-movflags',
+          '+faststart',
+          file.path,
+        ],
+        probe: false,
+        cancellation: token,
+      );
+      final info = await MediaService(runner).probe(file.path);
+      final probe = await runner.execute(
+        [
+          '-v',
+          'error',
+          '-of',
+          'json',
+          '-show_entries',
+          'packet=pos,size',
+          file.path,
+        ],
+        probe: true,
+        cancellation: token,
+      );
+      final packets = (jsonDecode(probe) as Map)['packets'] as List;
+      final clean = await file.readAsBytes();
+      Future<void> breakPacket(int index) async {
+        final start = int.parse(packets[index]['pos'] as String);
+        final size = int.parse(packets[index]['size'] as String);
+        await file.writeAsBytes(
+          Uint8List.fromList(clean)..fillRange(start, start + size, 0),
+        );
+      }
+
+      Future<void> verify() => validateVideoExport(
+        info,
+        runner: runner,
+        cancellation: token,
+        path: file.path,
+        size: (160, 120),
+        frames: 192,
+        fps: 24,
+        audio: false,
+        videoCodec: 'h264',
+      );
+      await verify();
+      for (final index in [0, 96, 191]) {
+        await breakPacket(index);
+        await expectLater(verify(), throwsStateError, reason: 'frame $index');
+      }
+    },
+    skip: _binary.isEmpty
+        ? 'Set FFMPEG_TEST_BIN for native editing checks.'
+        : false,
+  );
   test(
     'editing exports 2K and 4K MP4s in the timeline orientation',
     () async {

@@ -49,6 +49,8 @@ class ComposeCanvasRenderer {
   int _canvasPacked = 0;
   int _draws = 0;
   int _previewFrames = 0;
+  int _directFrames = 0;
+  int get directFrames => _directFrames;
   int _previewUs = 0;
   int _composeUs = 0;
   int _conversionUs = 0;
@@ -69,15 +71,18 @@ class ComposeCanvasRenderer {
 
   void releaseTextures() {
     if (_previewFrames > 0) {
-      _gpuLog.info('previewFrames=$_previewFrames composeUs=$_previewUs');
+      _gpuLog.info(
+        'previewFrames=$_previewFrames directFrames=$_directFrames composeUs=$_previewUs',
+      );
       _previewFrames = _previewUs = 0;
     }
     if (_draws > 0) {
       _gpuLog.info(
-        'frames=$_draws composeUs=$_composeUs yuvSubmitUs=$_conversionUs readbackWaitUs=$_readUs',
+        'frames=$_draws directFrames=$_directFrames composeUs=$_composeUs yuvSubmitUs=$_conversionUs readbackWaitUs=$_readUs',
       );
       _draws = _composeUs = _conversionUs = _readUs = 0;
     }
+    _directFrames = 0;
     for (final image in _layers.values) {
       image.dispose();
     }
@@ -202,7 +207,11 @@ class ComposeCanvasRenderer {
 
   // 在 GLES / Vulkan 可直接采样 Canvas 图像。每像素存四个独立字节，
   // 必须覆盖目标，禁止把第 4 字节当作透明度与背景混合。
-  Future<ByteData?> _packCanvas(ui.Image image, Stopwatch conversion) async {
+  Future<ByteData?> _packCanvas(
+    ui.Image image,
+    Stopwatch conversion, {
+    required bool nv12,
+  }) async {
     conversion.start();
     final program = _i420 ??= await ui.FragmentProgram.fromAsset(
       'shaders/compose/i420.frag',
@@ -212,6 +221,7 @@ class ComposeCanvasRenderer {
     final packedWidth = aligned ? w ~/ 4 : w ~/ 2;
     final packedHeight = aligned ? h * 3 ~/ 2 : (h * 3 + 3) ~/ 4;
     final shader = program.fragmentShader()..setImageSampler(0, image);
+    shader.getUniformFloat('uNv12').set(nv12 ? 1.0 : 0.0);
     shader
         .getUniformVec4('uSize')
         .set(w.toDouble(), h.toDouble(), 1 / w, 1 / h);
@@ -239,7 +249,7 @@ class ComposeCanvasRenderer {
     }
   }
 
-  /// 优先在 GPU 转换成 BT.709 有限范围 I420，编码时仅回读一次。
+  /// 优先在 GPU 转换成 BT.709 有限范围 I420 或 NV12，编码时仅回读一次。
   Future<void> encodeFrame(
     ComposeFramePlan plan, {
     required int width,
@@ -273,9 +283,10 @@ class ComposeCanvasRenderer {
             ui.PlatformDispatcher.instance.engineId != null &&
             packedHeight <= (gpu?._context.maxRenderTargetHeight ?? 4096);
         final planar = canvasPack || metalPack;
+        final nv12 = canvasPack && encoder.prefersNV12;
         final ByteData? data;
         if (canvasPack) {
-          data = await _packCanvas(image, conversion);
+          data = await _packCanvas(image, conversion, nv12: nv12);
           if (gpu != null &&
               (await Future.wait(gpu._commands)).contains(false)) {
             throw const ComposeException(
@@ -310,7 +321,9 @@ class ComposeCanvasRenderer {
           data.offsetInBytes,
           data.lengthInBytes,
         );
-        if (planar) {
+        if (nv12) {
+          await encoder.addNV12Frame(bytes, repeat);
+        } else if (planar) {
           await encoder.addI420Frame(bytes, repeat);
         } else {
           await encoder.addFrame(bytes, repeat);
@@ -412,6 +425,72 @@ class ComposeCanvasRenderer {
     }
   }
 
+  // 只识别脚本的整帧视频和剪辑求值器的默认变换。后者先移到片段中心，
+  // 再减去锚点；两次平移必须严格抵消。任何其他图层或新指令仍交给 Canvas。
+  ui.Image? _directVideo(
+    ComposeFramePlan plan,
+    ComposeFrameDecoder decoder,
+    int width,
+    int height,
+    int outW,
+    int outH,
+  ) {
+    if (drawForeground != null || plan.programs.isNotEmpty) {
+      return null;
+    }
+    final op = switch (plan.ops) {
+      [final video] || [{'op': 'clear'}, final video] => video,
+      [
+        {'op': 'clear'},
+        {'op': 'save'},
+        {'op': 'translate', 'dx': final num x, 'dy': final num y},
+        {'op': 'translate', 'dx': final num ax, 'dy': final num ay},
+        final video,
+        {'op': 'restore'},
+      ]
+          when x == -ax && y == -ay =>
+        video,
+      _ => null,
+    };
+    if (op == null || op['op'] != 'drawVideo') {
+      return null;
+    }
+    final source = op['source'], effects = op['effects'];
+    bool full(Object? rect, int w, int h) =>
+        rect is List &&
+        rect.length == 4 &&
+        rect[0] == 0 &&
+        rect[1] == 0 &&
+        rect[2] == w &&
+        rect[3] == h;
+    if (source is! String ||
+        source.isEmpty ||
+        (op['opacity'] ?? 1) != 1 ||
+        (op['blendMode'] ?? 'srcOver') != 'srcOver' ||
+        (op['radius'] ?? 0) != 0 ||
+        (op['blur'] ?? 0) != 0 ||
+        op['border'] != null ||
+        op['colorMatrix'] != null ||
+        (effects != null && (effects is! List || effects.isNotEmpty)) ||
+        !full(op['dstRect'], width, height)) {
+      return null;
+    }
+    final image = decoder.getOpaqueVideo(source, _num(op['timeSec'], 0));
+    if (image == null || image.width != outW || image.height != outH) {
+      return null;
+    }
+    // srcRect 使用原素材坐标，先按绘制路径换算，避免把与输出等大的局部裁剪当成整帧。
+    if (op['srcRect'] != null) {
+      final crop = _readRect(op['srcRect']);
+      if (crop == null ||
+          decoder.sourceRect(source, crop, image) !=
+              ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble())) {
+        return null;
+      }
+    }
+    return image.clone();
+  }
+
   Future<T> _renderFrame<T>(
     ComposeFramePlan plan, {
     required int width,
@@ -422,6 +501,16 @@ class ComposeCanvasRenderer {
     required int outH,
     required _GpuRenderer? gpuRenderer,
   }) async {
+    final direct = _directVideo(plan, decoder, width, height, outW, outH);
+    if (direct != null) {
+      try {
+        final result = await output(direct, gpuRenderer);
+        _directFrames++;
+        return result;
+      } finally {
+        direct.dispose();
+      }
+    }
     final sx = outW / width;
     final sy = outH / height;
     final logicalBounds = ui.Rect.fromLTWH(

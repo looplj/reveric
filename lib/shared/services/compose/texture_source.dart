@@ -24,18 +24,39 @@ Future<T> withVideoExportActivity<T>(Future<T> Function() run) async {
   }
 }
 
+// 按素材尺寸累计调用方等待的墙钟时间。原生 read 各阶段已包含在 channelUs 中，
+// 不可重复相加。快照与缩放计到 Future 完成，不为计时额外等待 GPU。
+class _TextureTimings {
+  final values = <String, int>{};
+
+  void add(String key, int value) {
+    values[key] = (values[key] ?? 0) + value;
+  }
+
+  void record(String stage, Stopwatch watch) {
+    add('${stage}Us', watch.elapsedMicroseconds);
+    add('${stage}Count', 1);
+  }
+}
+
 abstract class _TextureSource {
-  _TextureSource(this.id, this.meta);
+  _TextureSource(this.id, this.meta, this.timings);
+
+  final _TextureTimings timings;
 
   final int id;
+  int get textureId => id;
   final _SourceMeta meta;
   late (int, int) target = (meta.width, meta.height);
 
-  static Future<_TextureSource> open(_SourceMeta meta) async {
+  static Future<_TextureSource> open(
+    _SourceMeta meta,
+    _TextureTimings timings,
+  ) async {
     // 剪辑取帧由平台原生解码器按时间线调度。Windows 使用 MF + D3D11，
     // Linux 保留 FVP 的设备适配和 PTS 校验，普通播放器仍由原播放链路管理。
     if (Platform.isLinux) {
-      return _LinuxTexture.create(meta);
+      return _LinuxTexture.create(meta, timings);
     }
     final id = await _texturesChannel.invokeMethod<int>('open', {
       'path': meta.file.absolute.path,
@@ -51,7 +72,9 @@ abstract class _TextureSource {
     if (id == null || id < 0) {
       throw StateError('Invalid Compose texture id');
     }
-    return _ChannelTexture(id, meta);
+    return Platform.isWindows
+        ? _WindowsTexture(id, meta, timings)
+        : _ChannelTexture(id, meta, timings);
   }
 
   int? _primed;
@@ -71,8 +94,11 @@ abstract class _TextureSource {
       await publish(frame);
     }
     _primed = null;
-    // 预热时还没有绘制指令，候播纹理为原图。正常读取时 Apple 在颜色转换时缩放。
-    return snapshot(scaled: !primed && (Platform.isIOS || Platform.isMacOS));
+    // 预热时还没有绘制指令，候播纹理为原图。正常读取时 Apple 和 Windows 在转色时缩放。
+    return snapshot(
+      scaled:
+          !primed && (Platform.isIOS || Platform.isMacOS || Platform.isWindows),
+    );
   }
 
   Future<ui.Image> snapshot({bool scaled = false}) async {
@@ -80,6 +106,7 @@ abstract class _TextureSource {
     final (w, h) = target;
     var width = scaled ? w : math.max(w, (meta.width + 1) ~/ 2);
     var height = scaled ? h : math.max(h, (meta.height + 1) ~/ 2);
+    final watch = Stopwatch()..start();
     final sceneBuilder = ui.SceneBuilder();
     ui.TransformEngineLayer? rotationLayer;
     if (meta.rotation != 0) {
@@ -92,7 +119,7 @@ abstract class _TextureSource {
       rotationLayer = sceneBuilder.pushTransform(transform.storage);
     }
     sceneBuilder.addTexture(
-      id,
+      textureId,
       width: (meta.swapAxes ? height : width).toDouble(),
       height: (meta.swapAxes ? width : height).toDouble(),
       filterQuality: ui.FilterQuality.medium,
@@ -103,13 +130,15 @@ abstract class _TextureSource {
     final scene = sceneBuilder.build();
     late ui.Image image;
     try {
-      // 必须等当前纹理在 raster 线程完成快照，才能推进同一解码器。
+      // 快照提交后保留独立的图像，Windows 在共享槽回绕前另行确认采样完成。
       image = await scene.toImage(width, height);
     } finally {
       scene.dispose();
       rotationLayer?.dispose();
+      timings.record('snapshot', watch);
     }
     while (width > w || height > h) {
+      watch.reset();
       final source = image;
       width = math.max(w, (width + 1) ~/ 2);
       height = math.max(h, (height + 1) ~/ 2);
@@ -131,27 +160,7 @@ abstract class _TextureSource {
       } finally {
         picture.dispose();
         source.dispose();
-      }
-    }
-    // Windows 的 ANGLE 和解码器使用不同的 D3D11 设备。scene.toImage 返回时，
-    // 前一张图可能仍未采样共享纹理。用依赖这张图的 1×1 读取等到采样完成，
-    // 防止一批缓存帧全变成最后一帧。整张图仍留在 GPU 上。
-    if (Platform.isWindows) {
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
-      final picture = recorder.endRecording();
-      ui.Image? fence;
-      try {
-        fence = await picture.toImage(1, 1);
-        if (await fence.toByteData() == null) {
-          throw StateError('Cannot synchronize the shared video texture');
-        }
-      } catch (_) {
-        image.dispose();
-        rethrow;
-      } finally {
-        fence?.dispose();
-        picture.dispose();
+        timings.record('resize', watch);
       }
     }
     return image;
@@ -159,27 +168,128 @@ abstract class _TextureSource {
 }
 
 class _ChannelTexture extends _TextureSource {
-  _ChannelTexture(super.id, super.meta);
+  _ChannelTexture(super.id, super.meta, super.timings);
+
+  Map<String, Object> _readRequest(int position) => {
+    'id': id,
+    'frame': meta.vfr ? (position * meta.fps / 1000000).floor() : position,
+    'timeUs': meta.vfr ? position : (position * 1000000 / meta.fps).round(),
+    'targetWidth': meta.swapAxes ? target.$2 : target.$1,
+    'targetHeight': meta.swapAxes ? target.$1 : target.$2,
+  };
+
+  Future<int?> _read(Map<String, Object> request) async {
+    final watch = Stopwatch()..start();
+    try {
+      return await _texturesChannel.invokeMethod<int>('read', request);
+    } finally {
+      timings.record('channel', watch);
+    }
+  }
 
   @override
-  Future<void> publish(int position) =>
-      _texturesChannel.invokeMethod<void>('read', {
-        'id': id,
-        'frame': meta.vfr ? (position * meta.fps / 1000000).floor() : position,
-        'timeUs': meta.vfr ? position : (position * 1000000 / meta.fps).round(),
-        'targetWidth': meta.swapAxes ? target.$2 : target.$1,
-        'targetHeight': meta.swapAxes ? target.$1 : target.$2,
-      });
+  Future<void> publish(int position) async {
+    await _read(_readRequest(position));
+  }
 
   @override
-  Future<void> close() =>
-      _texturesChannel.invokeMethod<void>('close', {'id': id});
+  Future<void> close() async {
+    final native = await _texturesChannel.invokeMapMethod<String, int>(
+      'close',
+      {'id': id, 'timings': true},
+    );
+    native?.forEach(timings.add);
+  }
+}
+
+// Windows 的 ANGLE 与解码器使用不同的 D3D11 设备。scene.toImage 返回时
+// 还不能覆盖共享纹理，Flutter 的 release_callback 只表示 EGL 已绑定句柄。
+// 每个槽有独立的纹理 ID，回绕时一次读回整组快照各一个像素，确认采样完成。
+class _WindowsTexture extends _ChannelTexture {
+  _WindowsTexture(super.id, super.meta, super.timings);
+
+  // 按 D3D11 实际输出尺寸控制每路 96 MiB 预算，至少一个槽。
+  // 预热首帧仍为原图，首次按绘制计划缩小时需先等这帧采样完成。
+  (int, int)? _publishedSize;
+  int _capacity = 0;
+  int _used = 0;
+  @override
+  late int textureId;
+  late ui.PictureRecorder _recorder;
+  late ui.Canvas _canvas;
+
+  @override
+  Future<void> publish(int position) async {
+    if (_publishedSize != target || _used == _capacity) {
+      await _finishReads();
+      _capacity = ((96 << 20) ~/ (target.$1 * target.$2 * 4)).clamp(1, 3);
+    }
+    final published = await _read(_readRequest(position)..['slot'] = _used);
+    if (published == null || published < 0) {
+      throw StateError('Invalid Windows video texture id');
+    }
+    textureId = published;
+    _publishedSize = target;
+  }
+
+  @override
+  Future<ui.Image> snapshot({bool scaled = false}) async {
+    final image = await super.snapshot(scaled: scaled);
+    try {
+      if (_used == 0) {
+        _recorder = ui.PictureRecorder();
+        _canvas = ui.Canvas(_recorder);
+      }
+      // 每帧使用不同目标像素，避免后一次绘制覆盖前一次依赖。
+      _canvas.drawImageRect(
+        image,
+        const ui.Rect.fromLTWH(0, 0, 1, 1),
+        ui.Rect.fromLTWH(_used.toDouble(), 0, 1, 1),
+        ui.Paint()..blendMode = ui.BlendMode.src,
+      );
+      _used++;
+      return image;
+    } catch (_) {
+      image.dispose();
+      rethrow;
+    }
+  }
+
+  Future<void> _finishReads() async {
+    final count = _used;
+    if (count == 0) {
+      return;
+    }
+    final watch = Stopwatch()..start();
+    _used = 0;
+    final picture = _recorder.endRecording();
+    ui.Image? fence;
+    try {
+      fence = await picture.toImage(count, 1);
+      if (await fence.toByteData() == null) {
+        throw StateError('Cannot synchronize shared video textures');
+      }
+    } finally {
+      fence?.dispose();
+      picture.dispose();
+      timings.record('fence', watch);
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    try {
+      await _finishReads();
+    } finally {
+      await super.close();
+    }
+  }
 }
 
 // FVP 在 Linux 注册 GL 纹理。播放器始终暂停，
 // 不接管音频设备和预览时钟。只有定位到目标时间戳后才能消费纹理。
 class _LinuxTexture extends _TextureSource {
-  _LinuxTexture(super.id, super.meta, this.player);
+  _LinuxTexture(super.id, super.meta, super.timings, this.player);
 
   final mdk.Player player;
   static const _timeout = Duration(seconds: 10);
@@ -188,7 +298,10 @@ class _LinuxTexture extends _TextureSource {
   );
   int _current = -1;
 
-  static Future<_LinuxTexture> create(_SourceMeta meta) async {
+  static Future<_LinuxTexture> create(
+    _SourceMeta meta,
+    _TextureTimings timings,
+  ) async {
     await initializeMediaRuntime();
     final player = mdk.Player();
     // prepare 失败也可能是读取或定位错误。仅在硬解器明确报告打开失败时走 FFmpeg。
@@ -234,7 +347,7 @@ class _LinuxTexture extends _TextureSource {
           message: 'Linux texture creation failed',
         );
       }
-      return _LinuxTexture(id, meta, player);
+      return _LinuxTexture(id, meta, timings, player);
     } catch (_) {
       await player.dispose();
       rethrow;
@@ -249,6 +362,7 @@ class _LinuxTexture extends _TextureSource {
       return;
     }
     final step = _current >= 0 && frame == _current + 1;
+    final watch = Stopwatch()..start();
     final at = await player
         .seek(
           position: step ? 1 : ((frame + 0.25) * 1000 / meta.fps).floor(),
@@ -257,6 +371,7 @@ class _LinuxTexture extends _TextureSource {
               : _absolute,
         )
         .timeout(_timeout);
+    timings.record('seek', watch);
     if (at < 0 || (at * meta.fps / 1000 - frame).abs() > 0.45) {
       throw PlatformException(
         code: 'video_texture',

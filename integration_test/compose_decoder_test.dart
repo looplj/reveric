@@ -217,8 +217,126 @@ Future<void> _checkVariableRate(
     await decoder.preload({
       'ramp': [7 / 24],
     }, token);
-    expect(decoder.getCached('ramp', 7 / 24)!.width, 192);
+    final enlarged = decoder.getCached('ramp', 7 / 24)!;
+    expect((enlarged.width, enlarged.height), (192, 128));
+    final pixels = (await enlarged.toByteData())!;
+    expect(pixels.getUint8(0), closeTo(30, 4));
+    expect(pixels.getUint8((32 * 192 + 48) * 4), greaterThan(240));
     expect(decoder.textureFrames, 7);
+  } finally {
+    await decoder.dispose();
+  }
+  if (Platform.isMacOS || Platform.isWindows || Platform.isIOS) {
+    final timings = decoder.textureTimings(192, 128);
+    expect(timings['channelCount'], 7);
+    expect(timings['nativeFrames'], 7);
+    expect(timings['nativeSampleCount'], greaterThan(0));
+    expect(timings['nativeSampleUs'], greaterThanOrEqualTo(0));
+    expect(timings['snapshotCount'], 7);
+    // 候播首帧为原图，只有它需要在快照后再缩小一级。
+    expect(timings['nativeScaledFrames'], 5);
+    expect(timings['resizeCount'], 1);
+    if (Platform.isWindows) {
+      expect(timings['nativeSubmitUs'], greaterThanOrEqualTo(0));
+      expect(timings['nativeWaitUs'], greaterThanOrEqualTo(0));
+    } else {
+      expect(timings['nativeScaleRenderUs'], greaterThanOrEqualTo(0));
+      expect(timings['nativeRenderUs'], greaterThanOrEqualTo(0));
+    }
+  }
+}
+
+Future<void> _checkExportPipeline(_Runner runner, File source) async {
+  final decoder = ComposeFrameDecoder(
+    runner: runner,
+    sources: {'ramp': source},
+    tempDir: source.parent,
+    maxCachedImages: 4,
+  );
+  ComposeFramePlan sample(int frame, double time) => ComposeFramePlan(
+    frame: frame,
+    ops: [
+      {'op': 'drawVideo', 'source': 'ramp', 'timeSec': time},
+    ],
+  );
+  try {
+    if (!await _prime(decoder)) {
+      return;
+    }
+    final emitted = <(int, int)>[];
+    final token = MediaCancellation();
+    await decoder.encodeBatches(
+      [
+        sample(0, 0),
+        sample(1, 1 / 48),
+        sample(3, 1 / 24),
+        sample(4, 2 / 24),
+        sample(6, 3 / 24),
+        sample(7, 4 / 24),
+      ],
+      token,
+      end: 9,
+      scale: 1,
+      encode: (plan, repeat) async {
+        final image = decoder.getCached(
+          'ramp',
+          plan.ops.single['timeSec'] as double,
+        )!;
+        if (plan.frame == 0) {
+          // 暂不交回当前帧，下一张应能就绪，但不能读到再下一张。
+          final wait = Stopwatch()..start();
+          while (decoder.getCached('ramp', 1 / 24) == null &&
+              wait.elapsed.inSeconds < 5) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          expect(decoder.getCached('ramp', 1 / 24), isNotNull);
+          expect(decoder.getCached('ramp', 2 / 24), isNull);
+        }
+        final pixels = (await image.toByteData())!;
+        expect(
+          pixels.getUint8(0),
+          closeTo([0, 0, 0, 10, 20, 0, 30, 40][plan.frame], 3),
+        );
+        emitted.add((plan.frame, repeat));
+      },
+    );
+    expect(emitted, [(0, 1), (1, 2), (3, 1), (4, 2), (6, 1), (7, 2)]);
+    expect(decoder.textureFrames, 5);
+
+    // 编码端异常时，必须等已发起的读取结束才交回控制权。
+    final failure = StateError('encode failed');
+    await expectLater(
+      decoder.encodeBatches(
+        [for (var i = 5; i < 8; i++) sample(i, i / 24)],
+        token,
+        end: 8,
+        scale: 1,
+        encode: (_, _) async => throw failure,
+      ),
+      throwsA(same(failure)),
+    );
+    expect(decoder.getCached('ramp', 6 / 24), isNotNull);
+    expect(decoder.getCached('ramp', 7 / 24), isNull);
+    await expectLater(
+      decoder.encodeBatches(
+        [for (var i = 7; i < 10; i++) sample(i, i / 24)],
+        token,
+        end: 10,
+        scale: 1,
+        encode: (plan, _) async {
+          expect(plan.frame, 7);
+          await token.cancel();
+        },
+      ),
+      throwsA(
+        isA<MediaException>().having(
+          (e) => e.reason,
+          'reason',
+          MediaFailure.cancelled,
+        ),
+      ),
+    );
+    expect(decoder.getCached('ramp', 9 / 24), isNull);
   } finally {
     await decoder.dispose();
   }
@@ -409,6 +527,9 @@ void main() {
 
       await encode(source.path);
       await _checkSoftwareScaling(runner, source);
+      if (Platform.isMacOS || Platform.isWindows) {
+        await _checkExportPipeline(runner, source);
+      }
       if (!Platform.isLinux) {
         await _checkFailures(source, runner);
       }
@@ -425,10 +546,38 @@ void main() {
           MediaCancellation(),
         );
         expect([info['width'], info['height']], [128, 192]);
+        // 预取八张源帧，覆盖 Windows 三槽回绕。先关闭会话，再逐张读取缓存，
+        // 不能靠断言中的逐帧回读替渲染器完成同步。
         await rotatedDecoder.preload({
-          'v': [1 / 48, 2 / 48, 3 / 48, 4 / 48],
+          'v': [for (var i = 1; i <= 15; i++) i / 48],
         }, MediaCancellation());
-        for (var i = 1; i <= 4; i++) {
+        if (Platform.isWindows) {
+          // 前一组槽尚未回绕，切换为缩小后的旋转画面。新纹理仍按编码方向输出。
+          final plan = ComposeFramePlan(
+            frame: 8,
+            ops: [
+              {
+                'op': 'drawVideo',
+                'source': 'v',
+                'timeSec': 8 / 24,
+                'dstRect': [0, 0, 32, 48],
+              },
+            ],
+          );
+          await rotatedDecoder.preparedBatches([
+            plan,
+          ], MediaCancellation()).drain<void>();
+        }
+        await rotatedDecoder.preload({}, MediaCancellation());
+        expect(rotatedDecoder.activeTextures, 0);
+        if (Platform.isWindows) {
+          final image = rotatedDecoder.getCached('v', 8 / 24)!;
+          expect((image.width, image.height), (32, 48));
+          final pixels = (await image.toByteData())!;
+          expect(pixels.getUint8(0), closeTo(80, 4));
+          expect(pixels.getUint8((12 * 32 + 24) * 4), greaterThan(240));
+        }
+        for (var i = 1; i <= 15; i++) {
           final image = rotatedDecoder.getCached('v', i / 48)!;
           expect([image.width, image.height], [128, 192]);
           final pixels = (await image.toByteData())!;
@@ -439,7 +588,16 @@ void main() {
         await rotatedDecoder.dispose();
       }
       if (Platform.isMacOS || Platform.isWindows) {
-        expect(rotatedDecoder.textureFrames, 3);
+        final frames = Platform.isWindows ? 9 : 8;
+        expect(rotatedDecoder.textureFrames, frames);
+        final timings = rotatedDecoder.textureTimings(128, 192);
+        expect(timings['nativeFrames'], frames);
+        expect(timings['snapshotCount'], frames);
+        if (Platform.isWindows) {
+          expect(timings['nativeScaledFrames'], 1);
+          expect(timings['resizeCount'], isNull);
+          expect(timings['fenceCount'], 4);
+        }
       } else if (Platform.isLinux) {
         expect(rotatedDecoder.textureFrames, 0);
       }
@@ -486,10 +644,11 @@ void main() {
           expect((await outgoing.toByteData())!.getUint8(0), closeTo(10, 3));
           await textures.activatePrimedTexture();
           expect(textures.activeTextures, 1);
+          // 候播首帧参与首槽采样，随后第一次回绕不会覆盖缓存中的入点。
           await textures.preload({
-            'ramp': [entry, 18 / 24],
+            'ramp': [entry, 18 / 24, 19 / 24, 20 / 24],
           }, MediaCancellation());
-          for (final frame in [17, 18]) {
+          for (final frame in [17, 18, 19, 20]) {
             final incoming = textures.getCached('ramp', frame / 24)!;
             expect(
               (await incoming.toByteData())!.getUint8(0),
@@ -503,6 +662,12 @@ void main() {
         }
         await textures.preload({}, MediaCancellation());
         expect(textures.activeTextures, 0);
+        if (native && (Platform.isMacOS || Platform.isWindows)) {
+          final timings = textures.textureTimings(192, 128);
+          expect(timings['openCount'], 2);
+          expect(timings['nativeFrames'], textures.textureFrames);
+          expect(timings['snapshotCount'], textures.textureFrames);
+        }
       } finally {
         await textures.dispose();
       }

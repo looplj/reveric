@@ -67,6 +67,30 @@ void main() {
         );
       }
 
+      test('empty-stream rejection does not leak to later commands', () async {
+        const empty = [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=red:s=16x16:d=0.04',
+          '-vf',
+          'select=0',
+          '-f',
+          'null',
+          '-',
+        ];
+        await run(
+          [
+            empty,
+            ['-xerror', '-abort_on', 'empty_output_stream', ...empty],
+            empty,
+          ],
+          [0, 1, 0],
+        );
+      });
+
       for (final flags in [
         ['-y', '-n', '-n'],
         ['-n', '-y', '-n'],

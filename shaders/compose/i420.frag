@@ -2,6 +2,7 @@
 precision highp float;
 
 uniform vec4 uSize;
+uniform float uNv12;
 uniform sampler2D uImage;
 out vec4 fragColor;
 
@@ -20,6 +21,10 @@ float sampleByte(float index, float offset) {
   float chromaIndex = (index - area) + offset;
   bool u = chromaIndex < area * 0.25;
   float pos = u ? chromaIndex : chromaIndex - area * 0.25;
+  if (uNv12 > 0.5) {
+    u = mod(chromaIndex, 2.0) == 0.0;
+    pos = floor(chromaIndex * 0.5);
+  }
   float width = size.x * 0.5;
   vec2 p = 2.0 * vec2(mod(pos, width), floor(pos / width)) + 0.5;
   vec3 weights = u ? vec3(-0.114572, -0.385428, 0.5) : vec3(0.5, -0.454153, -0.045847);
@@ -29,7 +34,17 @@ float sampleByte(float index, float offset) {
 void main() {
   vec2 dst = floor(FlutterFragCoord().xy);
   if (mod(uSize.x, 8.0) == 0.0 && mod(uSize.y, 4.0) == 0.0) {
-    fragColor = packI420(dst);
+    if (uNv12 > 0.5 && dst.y >= uSize.y) {
+      // Two interleaved UV pairs per target pixel; the Y plane is unchanged.
+      vec2 p = vec2(dst.x * 4.0, (dst.y - uSize.y) * 2.0) + 0.5;
+      vec3 u = vec3(-0.114572, -0.385428, 0.5);
+      vec3 v = vec3(0.5, -0.454153, -0.045847);
+      vec2 q = p + vec2(2.0, 0.0);
+      fragColor = (128.0 + 224.0 * vec4(chroma(p,u), chroma(p,v),
+                                         chroma(q,u), chroma(q,v))) / 255.0;
+    } else {
+      fragColor = packI420(dst);
+    }
   } else {
     float index = (dst.y * uSize.x * 0.5 + dst.x) * 4.0;
     fragColor = vec4(sampleByte(index,0.0), sampleByte(index,1.0),

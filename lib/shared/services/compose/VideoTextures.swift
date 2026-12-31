@@ -116,7 +116,36 @@ private actor VideoReader {
     return buffers
   }
 
+  // Measure wall time on the reader actor without adding GPU fences. Core Image
+  // evaluates conversion and Lanczos together, so report scaled renders separately.
+  private var seekNs: UInt64 = 0, sampleNs: UInt64 = 0, setupNs: UInt64 = 0
+  private var renderNs: UInt64 = 0, scaleRenderNs: UInt64 = 0
+  private var seeks: Int64 = 0, samples: Int64 = 0, frames: Int64 = 0, scaledFrames: Int64 = 0
+
+  func timings() -> [String: Int64] {
+    [
+      "nativeSeekUs": Int64(seekNs / 1000), "nativeSeekCount": seeks,
+      "nativeSampleUs": Int64(sampleNs / 1000), "nativeSampleCount": samples,
+      "nativeSetupUs": Int64(setupNs / 1000), "nativeRenderUs": Int64(renderNs / 1000),
+      "nativeScaleRenderUs": Int64(scaleRenderNs / 1000),
+      "nativeScaledFrames": scaledFrames, "nativeFrames": frames,
+    ]
+  }
+
+  private func nextSample() -> CMSampleBuffer? {
+    let start = DispatchTime.now().uptimeNanoseconds
+    let sample = output?.copyNextSampleBuffer()
+    sampleNs += DispatchTime.now().uptimeNanoseconds - start
+    samples += 1
+    return sample
+  }
+
   private func seek(_ timeUs: Int) throws {
+    let start = DispatchTime.now().uptimeNanoseconds
+    defer {
+      seekNs += DispatchTime.now().uptimeNanoseconds - start
+      seeks += 1
+    }
     reader?.cancelReading()
     pending = nil
     current = nil
@@ -146,7 +175,7 @@ private actor VideoReader {
     if output == nil || timeUs <= positionUs || Double(timeUs - positionUs) * fps > 12_000_000 {
       try seek(timeUs)
     }
-    while let sample = pending ?? output?.copyNextSampleBuffer() {
+    while let sample = pending ?? nextSample() {
       pending = nil
       if sample.numSamples == 0 { continue }
       let pts = sample.presentationTimeStamp.seconds
@@ -180,16 +209,20 @@ private actor VideoReader {
             CVPixelBufferGetPixelFormatType(pixel) == pixelFormat,
             CVPixelBufferGetWidth(pixel) == width, CVPixelBufferGetHeight(pixel) == height
       else { throw TextureFailure("Incompatible surface at frame \(frame), expected \(width)x\(height) format=\(pixelFormat)") }
+      let setupStart = DispatchTime.now().uptimeNanoseconds
       var rgb: CVPixelBuffer?
       let pool = try surfacePool(targetWidth, targetHeight)
       guard let context = Self.context,
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &rgb) == kCVReturnSuccess, let rgb
       else { throw TextureFailure("Cannot allocate Metal surface") }
+      let renderStart = DispatchTime.now().uptimeNanoseconds
+      setupNs += renderStart - setupStart
       CVBufferSetAttachment(pixel, kCVImageBufferYCbCrMatrixKey, matrix, .shouldPropagate)
       var image = CIImage(cvPixelBuffer: pixel, options: [.colorSpace: NSNull()])
       // Filter on Metal before allocating the Flutter snapshot. Clamp edges so Lanczos
       // does not sample transparent pixels at the edge of a full-bleed shot.
-      if targetWidth != width || targetHeight != height {
+      let scaled = targetWidth != width || targetHeight != height
+      if scaled {
         let scaleX = Double(targetWidth) / Double(width)
         let scaleY = Double(targetHeight) / Double(height)
         image = image.clampedToExtent().applyingFilter("CILanczosScaleTransform", parameters: [
@@ -198,6 +231,14 @@ private actor VideoReader {
       }
       context.render(image, to: rgb, bounds: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight),
                      colorSpace: nil)
+      let elapsed = DispatchTime.now().uptimeNanoseconds - renderStart
+      if scaled {
+        scaleRenderNs += elapsed
+        scaledFrames += 1
+      } else {
+        renderNs += elapsed
+      }
+      frames += 1
       surface.publish(rgb)
       positionUs = timeUs
     }
@@ -293,7 +334,11 @@ final class ComposeVideoTextures {
               #if os(macOS)
               updateActivity()
               #endif
-              result(nil)
+              if args["timings"] as? Bool == true {
+                result(await reader.timings())
+              } else {
+                result(nil)
+              }
             } else {
               result(FlutterMethodNotImplemented)
             }

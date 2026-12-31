@@ -11,9 +11,11 @@ import 'package:reveric/shared/services/compose/frame_decoder.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 
 class _Runner extends FfmpegRunner {
-  _Runner(this.codec);
+  _Runner(this.codec, {this.pixelFormat = 'unknown', this.rate = 60});
 
   final String codec;
+  final String pixelFormat;
+  final int rate;
   final commands = <List<String>>[];
   int probes = 0;
 
@@ -26,14 +28,19 @@ class _Runner extends FfmpegRunner {
     if (probe) {
       probes++;
       return '''{"streams":[{"codec_type":"video","width":2,"height":2,
-        "codec_name":"$codec","avg_frame_rate":"24/1","r_frame_rate":"60/1",
+        "codec_name":"$codec","pix_fmt":"$pixelFormat",
+        "avg_frame_rate":"24/1","r_frame_rate":"$rate/1",
         "start_time":"0","duration":"12","nb_frames":"288"}],
         "format":{"duration":"12","start_time":"0"}}''';
     }
     commands.add(arguments);
     if (arguments.last.endsWith('.rgba')) {
       final count = int.parse(arguments[arguments.indexOf('-frames:v') + 1]);
-      await File(arguments.last).writeAsBytes(Uint8List(16 * count));
+      final data = Uint8List(16 * count);
+      for (int i = 3; i < data.length; i += 4) {
+        data[i] = codec == 'h264' ? 255 : 128;
+      }
+      await File(arguments.last).writeAsBytes(data);
     } else {
       await File(arguments.last).create();
     }
@@ -44,18 +51,48 @@ class _Runner extends FfmpegRunner {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<ComposeFrameDecoder> decoderFor(_Runner runner) async {
+  Future<ComposeFrameDecoder> decoderFor(
+    _Runner runner, {
+    bool proxy = true,
+  }) async {
     final dir = await Directory.systemTemp.createTemp('compose_decode_test_');
     addTearDown(() => dir.delete(recursive: true));
     final decoder = ComposeFrameDecoder(
       runner: runner,
       tempDir: dir,
       sources: {'v': await File('${dir.path}/video.mp4').create()},
-      enableIntraProxy: true,
+      enableTextures: false,
+      enableIntraProxy: proxy,
     );
     addTearDown(decoder.dispose);
     return decoder;
   }
+
+  test(
+    'only cached video with a known opaque format can replace a composed frame',
+    () async {
+      for (final (codec, format, eligible) in [
+        ('h264', 'yuv420p', true),
+        ('prores', 'yuva444p10le', false),
+        ('vp9', 'yuv420p', false), // WebM 可以另带透明通道。
+        ('h264', 'unknown', false),
+      ]) {
+        final runner = _Runner(codec, pixelFormat: format, rate: 24);
+        final decoder = await decoderFor(runner, proxy: false);
+        await decoder.preload({
+          'v': [0],
+        }, MediaCancellation());
+        final cached = decoder.getCached('v', 0)!;
+        expect(
+          decoder.getOpaqueVideo('v', 0),
+          eligible ? same(cached) : isNull,
+        );
+        expect(decoder.getOpaqueVideo('v', 1), isNull);
+        expect(runner.probes, 1);
+        expect(runner.commands, hasLength(1));
+      }
+    },
+  );
 
   test(
     'H264 batches preserve VFR resampling without starting a hardware session',

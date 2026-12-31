@@ -14,6 +14,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:fvp/mdk.dart' as mdk;
 import 'package:path/path.dart' as p;
@@ -108,8 +109,16 @@ class ComposeFrameDecoder {
   final bool enableTextures;
   final _textures = <String, _TextureSource>{};
   final _unsupportedTextures = <String>{};
+  final _timings = <(int, int), _TextureTimings>{};
+
+  @visibleForTesting
+  Map<String, int> textureTimings(int width, int height) => Map.unmodifiable(
+    _timings[(width, height)]?.values ?? const <String, int>{},
+  );
+
   int _textureFrames = 0;
   int _decodeUs = 0;
+  int _overlapUs = 0;
   int _preloadBatches = 0;
   int get textureFrames => _textureFrames;
   int get activeTextures => _textures.length + (_standby == null ? 0 : 1);
@@ -157,6 +166,17 @@ class ComposeFrameDecoder {
       _cache[key] = image;
     }
     return image;
+  }
+
+  /// 返回不带透明通道的缓存视频帧。它可能已经降采样，调用方还须校验裁剪和输出尺寸。
+  ui.Image? getOpaqueVideo(String sourceKey, double timeSec) {
+    final meta = _meta[sourceKey];
+    // 原生纹理白名单限于无 alpha 的 H.264 / HEVC YUV 4:2:0。图片和其他
+    // 格式即使被脚本用 drawVideo 引用，也需要正常绘制以保留背景混合。
+    if (meta == null || !meta.textureEligible) {
+      return null;
+    }
+    return getCached(sourceKey, timeSec);
   }
 
   void _putCached(String key, ui.Image image) {
@@ -562,6 +582,114 @@ class ComposeFrameDecoder {
     MediaCancellation cancellation, {
     double scale = 1,
   }) async* {
+    await for (final group in _planBatches(plans, cancellation)) {
+      await _preload(
+        collectFrameMediaRequests(group),
+        cancellation,
+        _textureSizes(group, scale),
+      );
+      yield group;
+    }
+  }
+
+  /// 导出时让单路连续视频提前取一帧。整批沿用同一采样尺寸，当前帧和下一帧
+  /// 已同时计入缓存预算，取下一帧不会驱逐或以更大的纹理替换正在绘制的图像。
+  Future<void> encodeBatches(
+    List<ComposeFramePlan> plans,
+    MediaCancellation cancellation, {
+    required double scale,
+    required int end,
+    required Future<void> Function(ComposeFramePlan plan, int repeat) encode,
+  }) async {
+    var index = 0;
+    Future<void> draw(int count) async {
+      for (var i = 0; i < count; i++) {
+        if (cancellation.cancelled) {
+          throw const MediaException(MediaFailure.cancelled);
+        }
+        final plan = plans[index++];
+        final next = index < plans.length ? plans[index].frame : end;
+        await encode(plan, next - plan.frame);
+      }
+    }
+
+    await for (final group in _planBatches(plans, cancellation)) {
+      final sizes = _textureSizes(group, scale);
+      final requests = collectFrameMediaRequests(group);
+      final slices = _sequentialSamples(group, requests);
+      if (slices == null) {
+        await _preload(requests, cancellation, sizes);
+        await draw(group.length);
+        continue;
+      }
+      final key = requests.keys.single;
+      var first = 0;
+      Future<void> load(int from, int to) => _preload(
+        collectFrameMediaRequests(group.getRange(from, to)),
+        cancellation,
+        sizes,
+      );
+      await load(0, slices.first);
+      for (var i = 1; i < slices.length; i++) {
+        final split = slices[i - 1];
+        // 硬件会话若中途关闭，余下的请求仍应由 FFmpeg 整批处理。
+        if (!_textures.containsKey(key)) {
+          await draw(split - first);
+          await load(split, group.length);
+          first = split;
+          break;
+        }
+        // 任一端抛错也必须等另一端结束，才能让外层释放缓存和编码器。
+        // 先完成的一端停止计时，记录两条异步操作重叠的时间。
+        final overlap = Stopwatch()..start();
+        await Future.wait([
+          load(split, slices[i]).whenComplete(overlap.stop),
+          draw(split - first).whenComplete(overlap.stop),
+        ]);
+        _overlapUs += overlap.elapsedMicroseconds;
+        first = split;
+      }
+      await draw(group.length - first);
+    }
+  }
+
+  // 只拆已经成功打开原生纹理的单源顺播批次。多路、逆序和软件解码保持
+  // 原本的排序与批量读取。倍帧时让同一源帧的多个时间戳共享一次取样。
+  List<int>? _sequentialSamples(
+    List<ComposeFramePlan> group,
+    Map<String, List<double>> requests,
+  ) {
+    if (requests.length != 1 || group.length < 2) {
+      return null;
+    }
+    final key = requests.keys.single;
+    final texture = _textures[key];
+    if (texture == null) {
+      return null;
+    }
+    final ends = <int>[];
+    int? previous;
+    for (final (i, plan) in group.indexed) {
+      final times = collectFrameMediaRequests([plan])[key];
+      if (times == null || times.length != 1) {
+        return null;
+      }
+      final position = _texturePosition(times.single, texture.meta);
+      if (previous != null && position != previous) {
+        if (position < previous) {
+          return null;
+        }
+        ends.add(i);
+      }
+      previous = position;
+    }
+    return ends.isEmpty ? null : (ends..add(group.length));
+  }
+
+  Stream<List<ComposeFramePlan>> _planBatches(
+    List<ComposeFramePlan> plans,
+    MediaCancellation cancellation,
+  ) async* {
     var first = 0;
     var bytes = 0;
     final keys = <String>{};
@@ -593,13 +721,7 @@ class ComposeFrameDecoder {
         }
       }
       if (keys.length > maxCachedImages || bytes > _maxBytes) {
-        final group = plans.sublist(first, i);
-        await _preload(
-          collectFrameMediaRequests(group),
-          cancellation,
-          _textureSizes(group, scale),
-        );
-        yield group;
+        yield plans.sublist(first, i);
         first = i;
         keys
           ..clear()
@@ -608,13 +730,7 @@ class ComposeFrameDecoder {
       }
     }
     if (first < plans.length) {
-      final group = first == 0 ? plans : plans.sublist(first);
-      await _preload(
-        collectFrameMediaRequests(group),
-        cancellation,
-        _textureSizes(group, scale),
-      );
-      yield group;
+      yield first == 0 ? plans : plans.sublist(first);
     }
   }
 
@@ -629,7 +745,7 @@ class ComposeFrameDecoder {
     MediaCancellation cancellation,
     Map<String, (int, int)> textureSizes,
   ) async {
-    // 只计入本批实际预取，不把 yield 后的合成、回读和编码时间算进解码。
+    // 只计入实际预取，导出时与绘制重叠的部分另计 overlapUs。
     final watch = Stopwatch()..start();
     try {
       await _loadRequests(requests, cancellation, textureSizes);
@@ -817,6 +933,17 @@ class ComposeFrameDecoder {
     }
   }
 
+  Future<_TextureSource> _openTexture(_SourceMeta meta) async {
+    final size = (meta.width, meta.height);
+    final timings = _timings.putIfAbsent(size, _TextureTimings.new);
+    final watch = Stopwatch()..start();
+    try {
+      return await _TextureSource.open(meta, timings);
+    } finally {
+      timings.record('open', watch);
+    }
+  }
+
   /// 预览期间允许一个候播源独立完成首帧定位。调用方在该源进入正式批次前等待准备结束。
   Future<void> primeTexture(
     String key,
@@ -835,7 +962,7 @@ class ComposeFrameDecoder {
     if (!meta.textureEligible || token.cancelled) {
       return;
     }
-    final source = await _TextureSource.open(meta);
+    final source = await _openTexture(meta);
     try {
       if (!token.cancelled) {
         await source.prime(_texturePosition(time, meta));
@@ -884,7 +1011,7 @@ class ComposeFrameDecoder {
         if (_textures.length >= _streamLimit) {
           await _closeStream(_textures.keys.first);
         }
-        source = await _TextureSource.open(meta);
+        source = await _openTexture(meta);
       }
       _textures[key] = source;
       source.target = size;
@@ -1268,7 +1395,7 @@ class ComposeFrameDecoder {
   Future<void> dispose() async {
     if (_preloadBatches > 0) {
       _log.info(
-        'platform=${Platform.operatingSystem} decodeUs=$_decodeUs '
+        'platform=${Platform.operatingSystem} decodeUs=$_decodeUs overlapUs=$_overlapUs '
         'batches=$_preloadBatches textureFrames=$_textureFrames '
         'unsupportedSources=${_unsupportedTextures.length}',
       );
@@ -1282,5 +1409,15 @@ class ComposeFrameDecoder {
       _discardStandby(),
       ...{..._streams.keys, ..._textures.keys}.map(_closeStream),
     ]);
+    // 等最后一个会话归还原生统计。预热与关闭也计入各阶段，可能在 decodeUs 区间之外。
+    for (final entry in _timings.entries) {
+      final (width, height) = entry.key;
+      final fields = entry.value.values.entries.map(
+        (e) => '${e.key}=${e.value}',
+      );
+      _log.info(
+        'platform=${Platform.operatingSystem} sourceSize=${width}x$height ${fields.join(' ')}',
+      );
+    }
   }
 }

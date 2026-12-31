@@ -493,6 +493,17 @@ renderFrame(c){c.drawInput('from');c.drawInput('to',{opacity:c.progress});}});
             progress: (_, _) {},
           );
           try {
+            // 真实端到端回归额外解码整片，覆盖导出抽检点之间的帧。
+            await run([
+              '-v',
+              'error',
+              '-xerror',
+              '-i',
+              film.file.path,
+              '-f',
+              'null',
+              '-',
+            ]);
             expect(film.info.frameCount, 192);
             expect(film.info.width, 1280);
             expect(film.info.height, 720);

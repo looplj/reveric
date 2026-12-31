@@ -21,12 +21,15 @@ import 'runtime.dart';
 
 final _log = AppLogger.forModule('Media');
 
-/// FFmpegKit retains thread-local overwrite flags between executions. Reset
-/// both through FFmpeg's boolean negation options before applying this call's
-/// policy. FFprobe has no overwrite options and must not use this prefix.
+/// FFmpegKit retains thread-local overwrite and validation flags. Clear them
+/// before applying this call's policy, including after a failed validation.
+/// FFprobe does not support this prefix.
 List<String> ffmpegSessionArguments(List<String> arguments) => [
   '-noy',
   '-non',
+  '-noxerror',
+  '-abort_on',
+  '0',
   ...arguments,
 ];
 

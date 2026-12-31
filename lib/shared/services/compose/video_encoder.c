@@ -328,6 +328,47 @@ VIDEO_API int reveric_video_push(VideoEncoder *video, AVBufferRef **slot,
   return push_frames(video, frame, repetitions);
 }
 
+// 直接引用发送端的 AVBufferRef，异步编码器仍持有帧时发送端会换用新缓冲区。
+static int push_packed(VideoEncoder *video, AVBufferRef **slot, int repetitions) {
+  AVFrame *frame = video->frame;
+  const int width = frame->width, height = frame->height;
+  const int area = width * height;
+  uint8_t *bytes = (*slot)->data;
+  AVFrame *input = video->input;
+  av_frame_unref(input);
+  input->format = frame->format;
+  input->width = width;
+  input->height = height;
+  CHECK(av_frame_copy_props(input, frame));
+  input->buf[0] = av_buffer_ref(*slot);
+  if (!input->buf[0]) return AVERROR(ENOMEM);
+  input->data[0] = bytes;
+  input->data[1] = bytes + area;
+  input->linesize[0] = width;
+  if (frame->format == AV_PIX_FMT_NV12) {
+    input->linesize[1] = width;
+  } else {
+    input->data[2] = bytes + area + area / 4;
+    input->linesize[1] = input->linesize[2] = width / 2;
+  }
+  int status = push_frames(video, input, repetitions);
+  av_frame_unref(input);
+  return status;
+}
+
+#ifdef _WIN32
+VIDEO_API int reveric_video_push_nv12(VideoEncoder *video, AVBufferRef **slot,
+                                      int repetitions) {
+  if (!video || !slot || !*slot || repetitions < 1 || repetitions > 3600 ||
+      video->frame->format != AV_PIX_FMT_NV12 ||
+      (*slot)->size < (size_t)video->frame->width * video->frame->height * 3 / 2 +
+                          AV_INPUT_BUFFER_PADDING_SIZE) {
+    return AVERROR(EINVAL);
+  }
+  return push_packed(video, slot, repetitions);
+}
+#endif
+
 VIDEO_API int reveric_video_push_i420(VideoEncoder *video, AVBufferRef **slot,
                                       int repetitions) {
   if (!video || !slot || !*slot || repetitions < 1 || repetitions > 3600)
@@ -342,22 +383,7 @@ VIDEO_API int reveric_video_push_i420(VideoEncoder *video, AVBufferRef **slot,
   if (video->hardware) return reveric_hw_push(video->hardware, bytes, bytes + area, bytes + area + area / 4, repetitions);
 #endif
   if (frame->format == AV_PIX_FMT_YUV420P) {
-    AVFrame *input = video->input;
-    av_frame_unref(input);
-    input->format = frame->format;
-    input->width = width;
-    input->height = height;
-    CHECK(av_frame_copy_props(input, frame));
-    input->buf[0] = av_buffer_ref(*slot);
-    if (!input->buf[0]) return AVERROR(ENOMEM);
-    input->data[0] = bytes;
-    input->data[1] = bytes + area;
-    input->data[2] = bytes + area + area / 4;
-    input->linesize[0] = width;
-    input->linesize[1] = input->linesize[2] = width / 2;
-    int status = push_frames(video, input, repetitions);
-    av_frame_unref(input);
-    return status;
+    return push_packed(video, slot, repetitions);
   }
   int64_t start = av_gettime_relative();
   CHECK(av_frame_make_writable(frame));

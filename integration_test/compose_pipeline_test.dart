@@ -26,6 +26,14 @@ import 'package:reveric/shared/services/production/runtime.dart';
 
 class _PlanarCapture extends Fake implements ComposeVideoEncoder {
   late Uint8List pixels;
+  @override
+  bool prefersNV12 = false;
+
+  @override
+  Future<void> addNV12Frame(Uint8List bytes, int repeat) async {
+    expect(prefersNV12, isTrue);
+    pixels = bytes;
+  }
 
   @override
   Future<void> addI420Frame(Uint8List bytes, int repeat) async {
@@ -51,7 +59,7 @@ void main() {
       addTearDown(renderer.releaseTextures);
       final capture = _PlanarCapture();
       for (final (width, height) in [(160, 160), (854, 480), (162, 162)]) {
-        await renderer.encodeFrame(
+        Future<void> captureFrame() => renderer.encodeFrame(
           ComposeFramePlan(
             frame: 0,
             ops: [
@@ -69,6 +77,8 @@ void main() {
           encoder: capture,
           repeat: 1,
         );
+        capture.prefersNV12 = false;
+        await captureFrame();
         final pixels = capture.pixels;
         final y = width * height;
         final uv = y ~/ 4;
@@ -82,7 +92,39 @@ void main() {
           expect(pixels[start + length - row], closeTo(last, 2));
           expect(pixels[start + length - 1], closeTo(last, 2));
         }
+        capture.prefersNV12 = true;
+        await captureFrame();
+        final nv12 = capture.pixels;
+        expect(nv12.length, pixels.length);
+        expect(nv12.sublist(0, y), pixels.sublist(0, y));
+        for (var i = 0; i < uv; i++) {
+          if (nv12[y + i * 2] != pixels[y + i] ||
+              nv12[y + i * 2 + 1] != pixels[y + uv + i]) {
+            fail('NV12 chroma mismatch at $width x $height pair $i');
+          }
+        }
       }
+    },
+  );
+
+  test(
+    'fast validation retains the last frame with fractional audio samples',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('compose_fraction_');
+      addTearDown(() => dir.delete(recursive: true));
+      final result = await ComposeRenderOrchestrator().renderVideo(
+        source: r"""
+        compose({
+          config: {width:160,height:160,fps:59,durationFrames:13},
+          renderFrame(ctx, f) { ctx.clear(f == 12 ? '#fff' : '#000'); },
+          renderAudio(a) { a.addTap(0, {gain:0.3, pitchHz:640}); }
+        });
+      """,
+        resolveSources: (_) async => const {},
+        outputFile: File('${dir.path}/short.mp4'),
+      );
+      expect(result.frameCount, 13);
+      expect(result.hasAudio, isTrue);
     },
   );
 
@@ -204,6 +246,7 @@ void main() {
           await runner.execute(
             [
               '-y',
+              '-xerror',
               '-i',
               result.file.path,
               '-map',

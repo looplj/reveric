@@ -200,29 +200,25 @@ class _RenderTask {
           plans.add(plan);
         }
       }
-      var i = 0;
-      await for (final group in _decoder.preparedBatches(
+      final scale = math.min(size.$1, size.$2) / 1080;
+      await _decoder.encodeBatches(
         plans,
         token,
-        scale: math.min(size.$1, size.$2) / 1080,
-      )) {
-        for (final plan in group) {
-          i++;
-          final next = i == plans.length ? end : plans[i].frame;
-          _check();
+        scale: scale,
+        end: end,
+        encode: (plan, repeat) async {
           await _canvas.encodeFrame(
             plan,
             width: _timeline.size.$1,
             height: _timeline.size.$2,
             decoder: _decoder,
-            scale: math.min(size.$1, size.$2) / 1080,
+            scale: scale,
             encoder: encoder,
-            repeat: next - plan.frame,
+            repeat: repeat,
           );
-
-          progress((next - start) / count);
-        }
-      }
+          progress((plan.frame + repeat - start) / count);
+        },
+      );
       await Future<void>.delayed(Duration.zero);
     }
   }

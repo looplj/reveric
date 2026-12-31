@@ -29,6 +29,7 @@ import '../compose/frame_decoder.dart';
 import '../compose/video_encoder.dart';
 import '../production/runtime.dart';
 import '../production/ffmpeg_runner.dart';
+import '../production/export_validation.dart';
 import '../production/media_service.dart';
 import '../production/contact_sheet.dart';
 import '../production/audio_inspection.dart';
@@ -1078,28 +1079,24 @@ class EditingRenderService implements EditingRenderer {
         probe: false,
         cancellation: token,
       );
+      token.onProgress = null;
       progress('validate', .95);
       final info = await projects.library.media.probe(
         output.path,
         cancellation: token,
       );
-      _validate(
+      await validateVideoExport(
         info,
-        size,
-        doc.totalFrames,
-        doc.fps,
+        runner: runner,
+        cancellation: token,
+        path: output.path,
+        size: size,
+        frames: doc.totalFrames,
+        fps: doc.fps,
         videoCodec: videoCodec,
         audio: true,
+        preview: preview,
       );
-      // 预览马上就会被播放器读到，不再额外整片解码一遍。
-      if (!preview) {
-        await runner.execute(
-          ['-v', 'error', '-xerror', '-i', output.path, '-f', 'null', '-'],
-          probe: false,
-          cancellation: token,
-        );
-      }
-      _check(token);
       progress('done', 1);
       return EncodedMedia(output, info, temporary);
     } catch (error, stack) {
@@ -1160,11 +1157,15 @@ class EditingRenderService implements EditingRenderer {
           output.path,
           cancellation: token,
         );
-        _validate(
+        await validateVideoExport(
           info,
-          range.size,
-          range.count,
-          task.document.fps,
+          runner: runner,
+          cancellation: token,
+          path: output.path,
+          size: range.size,
+          frames: range.count,
+          fps: task.document.fps,
+          preview: true,
           videoCodec: task.videoCodec,
           audio: false,
         );
@@ -1200,29 +1201,6 @@ class EditingRenderService implements EditingRenderer {
       rest /= .5;
     }
     return [...stages, rest].map((s) => 'atempo=$s,').join();
-  }
-
-  void _validate(
-    MediaInfo info,
-    (int, int) size,
-    int frames,
-    int fps, {
-    required bool audio,
-    required String videoCodec,
-  }) {
-    if (info.width != size.$1 ||
-        info.height != size.$2 ||
-        info.frameRate != fps ||
-        info.videoCodec != videoCodec ||
-        info.pixelFormat != 'yuv420p' ||
-        info.frameCount != frames ||
-        info.timeBase != '1/${fps * 1000}' ||
-        (info.duration.inMicroseconds - editingMicroseconds(frames, fps))
-                .abs() >
-            1000000 / fps ||
-        (audio && (!info.hasAudio || info.audioCodec != 'aac'))) {
-      throw const MediaException(MediaFailure.encoding_failed);
-    }
   }
 
   /// 同一块可能被另一个实例抢先写入缓存，此时丢掉自己这份。

@@ -19,6 +19,8 @@ import '../../models/production/media.dart';
 import '../production/ffmpeg_runner.dart';
 import 'draw_list.dart';
 
+enum _Pixels { rgba, i420, nv12 }
+
 /// 一次导出独占一个编码器。调用方顺序等待 addFrame，成功时 finish，
 /// 并在 finally 中等待 dispose 后再清理临时目录。
 class ComposeVideoEncoder {
@@ -30,6 +32,9 @@ class ComposeVideoEncoder {
   final _ready = Completer<void>();
   final _buffers = <Pointer<_Video>>[];
   late final int backend;
+  // 与 video_encoder.c 的 MF 模式一致。实际打开软件后端时仍使用 I420。
+  static const _mediaFoundation = 4;
+  bool get prefersNV12 => backend == _mediaFoundation;
   static const _names = [
     'software',
     'VideoToolbox',
@@ -113,7 +118,7 @@ class ComposeVideoEncoder {
         : [
             if (Platform.isMacOS || Platform.isIOS) 1,
             if (Platform.isLinux) ...[2, 3],
-            if (Platform.isWindows) 4,
+            if (Platform.isWindows) _mediaFoundation,
             if (Platform.isAndroid) 5,
             0,
           ];
@@ -231,14 +236,21 @@ class ComposeVideoEncoder {
 
   /// 一次颜色转换后编码 repeat 帧，以保留时间线上的静止画面。
   Future<void> addFrame(Uint8List rgba, int repeat) =>
-      _push(rgba, repeat, false);
+      _push(rgba, repeat, _Pixels.rgba);
 
   Future<void> addI420Frame(Uint8List bytes, int repeat) =>
-      _push(bytes, repeat, true);
+      _push(bytes, repeat, _Pixels.i420);
 
-  Future<void> _push(Uint8List bytes, int repeat, bool planar) async {
+  Future<void> addNV12Frame(Uint8List bytes, int repeat) =>
+      _push(bytes, repeat, _Pixels.nv12);
+
+  Future<void> _push(Uint8List bytes, int repeat, _Pixels layout) async {
+    final packed = layout != _Pixels.rgba;
+    if (layout == _Pixels.nv12 && !prefersNV12) {
+      throw StateError('NV12 requires a Media Foundation encoder.');
+    }
     _checkActive();
-    if (bytes.length != (planar ? _frameBytes ~/ 8 * 3 : _frameBytes) ||
+    if (bytes.length != (packed ? _frameBytes ~/ 8 * 3 : _frameBytes) ||
         repeat < 1 ||
         repeat > composeMaxDurationFrames) {
       throw ArgumentError('Invalid video frame size or repeat count.');
@@ -263,10 +275,10 @@ class ComposeVideoEncoder {
     data.asTypedList(bytes.length).setAll(0, bytes);
     _copy.stop();
     _frames += repeat;
-    if (planar) {
+    if (packed) {
       _packed++;
     }
-    _commands!.send((index, buffer.address, repeat, planar));
+    _commands!.send((index, buffer.address, repeat, layout));
   }
 
   Future<void> finish() async {
@@ -362,6 +374,12 @@ Future<(int, int)> _startWorker(
           Int32 Function(_Video, Pointer<_Video>, Int32),
           int Function(_Video, Pointer<_Video>, int)
         >('reveric_video_push_i420');
+    final pushNV12 = Platform.isWindows
+        ? lib.lookupFunction<
+            Int32 Function(_Video, Pointer<_Video>, Int32),
+            int Function(_Video, Pointer<_Video>, int)
+          >('reveric_video_push_nv12')
+        : null;
     final finish = lib
         .lookupFunction<Int32 Function(_Video), int Function(_Video)>(
           'reveric_video_finish',
@@ -433,16 +451,17 @@ Future<(int, int)> _startWorker(
           }
           break;
         }
-        final (index, address, repeat, planar) =
-            command as (int, int, int, bool);
+        final (index, address, repeat, layout) =
+            command as (int, int, int, _Pixels);
+        final submit = switch (layout) {
+          _Pixels.rgba => push,
+          _Pixels.i420 => pushI420,
+          _Pixels.nv12 => pushNV12!,
+        };
         work.start();
         check(
           'push',
-          (planar ? pushI420 : push)(
-            video,
-            Pointer<_Video>.fromAddress(address),
-            repeat,
-          ),
+          submit(video, Pointer<_Video>.fromAddress(address), repeat),
         );
         work.stop();
         events.send(index);

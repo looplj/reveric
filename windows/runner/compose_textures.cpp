@@ -1,4 +1,4 @@
-// 职责: 用 Media Foundation 按展示时间取帧，在 D3D11 转色后向 Flutter 发布共享纹理。
+// 职责: 用 Media Foundation 按展示时间取帧，在 D3D11 转色并缩放后向 Flutter 发布共享纹理。
 // 关联文件:
 //   windows/runner/compose_textures.h
 //   lib/shared/services/compose/texture_source.dart
@@ -18,6 +18,8 @@
 #include <flutter/standard_method_codec.h>
 #include <flutter_texture_registrar.h>
 
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -115,10 +117,11 @@ struct MediaFoundation {
   }
 };
 
-// 普通播放器继续由 FVP 驱动。剪辑只需要确定的 PTS 和一张可快照的图像，
-// 保留 Flutter 的 GPU 快照和 Compose 绘制，避免每帧在 CPU 上搬运 BGRA。
-// Dart 在快照采样完成后才请求下一帧，因此同一源可以复用共享句柄。
+// 每槽固定一个 Flutter 纹理 ID 和 DXGI 句柄，避免在同一个 EGL surface
+// 上换绑。Dart 在复用一组槽之前统一确认采样完成。普通播放仍由 FVP 驱动。
 struct Surface {
+  int64_t id = -1;
+  ComPtr<ID3D11VideoProcessorOutputView> output;
   ComPtr<ID3D11Texture2D> texture;
   FlutterDesktopGpuSurfaceDescriptor info{};
 
@@ -137,19 +140,18 @@ struct Surface {
   }
 };
 
+using Clock = std::chrono::steady_clock;
+
+int64_t Micros(Clock::duration duration) {
+  return std::chrono::duration_cast<std::chrono::microseconds>(duration).count();
+}
+
 class Decoder {
  public:
   explicit Decoder(Registrar registrar) : registrar_(registrar) {}
-  ~Decoder() {
-    // Flutter 可能仍在 raster 线程打开句柄，等待异步注销再释放它。
-    if (id_ >= 0) {
-      FlutterDesktopTextureRegistrarUnregisterExternalTexture(
-          registrar_, id_, [](void* data) { delete static_cast<Surface*>(data); },
-          surface_.release());
-    }
-  }
+  ~Decoder() { ReleaseSlots(); }
 
-  int64_t id() const { return id_; }
+  int64_t texture_id() const { return slots_[active_]->id; }
 
   HRESULT Open(const MediaFoundation& mf, IDXGIAdapter* adapter, const Args& args) {
     if (!adapter) return DXGI_ERROR_UNSUPPORTED;
@@ -171,6 +173,8 @@ class Decoder {
     width_ = static_cast<UINT>(rotation % 180 ? height : width);
     height_ = static_cast<UINT>(rotation % 180 ? width : height);
     vfr_ = Argument<bool>(args, "vfr");
+    bt709_ = Argument<bool>(args, "bt709");
+    full_range_ = Argument<bool>(args, "fullRange");
     frame_ticks_ = std::llround(10000000.0 / fps);
     const bool ten_bit = Argument<bool>(args, "tenBit");
     format_ = ten_bit ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12;
@@ -202,15 +206,44 @@ class Decoder {
     CHECK_HR(type->SetGUID(MF_MT_SUBTYPE, ten_bit ? MFVideoFormat_P010
                                                  : MFVideoFormat_NV12));
     CHECK_HR(reader_->SetCurrentMediaType(kVideo, nullptr, type.Get()));
-    CHECK_HR(CreateOutput(args));
-    id_ = surface_->Register(registrar_);
-    return id_ < 0 ? DXGI_ERROR_UNSUPPORTED : S_OK;
+    D3D11_TEXTURE2D_DESC sync{};
+    sync.Width = sync.Height = sync.ArraySize = sync.MipLevels = sync.SampleDesc.Count = 1;
+    sync.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    CHECK_HR(device_->CreateTexture2D(&sync, nullptr, &sync_pixel_));
+    const D3D11_QUERY_DESC event{D3D11_QUERY_EVENT, 0};
+    return device_->CreateQuery(&event, &ready_);
   }
 
-  HRESULT Read(int64_t time_us) {
-    if (time_us < 0 || time_us > INT64_MAX / 10) return E_INVALIDARG;
+  HRESULT Read(const Args& args) {
+    const auto time_us = Integer(args, "timeUs");
+    const auto slot = Integer(args, "slot");
+    const auto width = Integer(args, "targetWidth");
+    const auto height = Integer(args, "targetHeight");
+    if (time_us < 0 || time_us > INT64_MAX / 10 || slot < 0 ||
+        slot >= static_cast<int64_t>(slots_.size()) ||
+        width <= 0 || width > width_ || height <= 0 || height > height_) {
+      return E_INVALIDARG;
+    }
+    const auto index = static_cast<size_t>(slot);
+    const bool resize = width != output_width_ || height != output_height_;
+    if (resize || !slots_[index]) {
+      const auto start = Clock::now();
+      // 尺寸切换前 Dart 已等旧组采样完成。仅重建输出，保留解码游标、
+      // 当前样本和 VFR 预读样本，使同一时间戳也能重新按目标尺寸发布。
+      if (resize) {
+        if (index != 0) {
+          return E_INVALIDARG;
+        }
+        ReleaseSlots();
+        CHECK_HR(CreateOutput(static_cast<UINT>(width), static_cast<UINT>(height)));
+      }
+      CHECK_HR(CreateSlot(index));
+      setup_ += Clock::now() - start;
+    }
+    active_ = index;
     const int64_t target = time_us * 10;
-    if (target == last_request_) return S_OK;
+    if (target == last_request_) return Publish(current_.Get());
+    if (!vfr_) current_.Reset();
     const auto deadline = GetTickCount64() + 10000;
     // Dart 只让起点为零的素材走该通道。MF 读取含 B 帧的 MP4 时可能保留
     // 重排延迟，例如 24 fps 的首帧 PTS 为 833333 个 100 ns。第一次
@@ -223,17 +256,19 @@ class Decoder {
     }
     if (target < last_request_ || target - last_request_ > frame_ticks_ * 12) {
       pending_.Reset();
+      current_.Reset();
       PROPVARIANT position{};
       position.vt = VT_I8;
       // SetCurrentPosition 接收剪辑时间。把样本偏移也加进来会让末帧越界。
       position.hVal.QuadPart = target;
+      const auto start = Clock::now();
       CHECK_HR(reader_->SetCurrentPosition(GUID_NULL, position));
-      current_pts_ = -1;
+      seek_ += Clock::now() - start;
+      ++seeks_;
       ended_ = false;
     }
     // VFR 使用下一帧的 PTS 划分展示区间，保留该样本供后续请求消费。
     // CFR 容忍封装时基的量化误差，不能把跳过目标的下一帧写入缓存。
-    ComPtr<IMFSample> selected;
     while (!ended_ || pending_) {
       CHECK_HR(NextSample(deadline));
       if (!pending_) break;
@@ -242,29 +277,48 @@ class Decoder {
         return MF_E_INVALID_TIMESTAMP;
       }
       if (vfr_ || target - pending_pts_ <= frame_ticks_ / 3) {
-        selected = std::move(pending_);
-        current_pts_ = pending_pts_;
-        if (!vfr_ || current_pts_ >= target) break;
+        current_ = std::move(pending_);
+        if (!vfr_ || pending_pts_ >= target) break;
       } else {
         pending_.Reset();
       }
     }
-    if (selected) {
-      CHECK_HR(Publish(selected.Get()));
-    } else if (!vfr_ || current_pts_ < 0) {
-      return MF_E_INVALID_TIMESTAMP;
-    }
+    // VFR 的多次请求能命中同一帧。仍写入指定槽，避免跨组读取旧槽。
+    if (!current_) return MF_E_INVALID_TIMESTAMP;
+    CHECK_HR(Publish(current_.Get()));
     last_request_ = target;
     return S_OK;
   }
 
+  // 仅在关闭时汇总工作线程上的耗时。setup 计入 read 期间按需创建的
+  // 视频处理器和共享槽，wait 复用原有跨设备同步。
+  Value Timings() const {
+    return Value(Args{
+        {Value("nativeSeekUs"), Value(Micros(seek_))},
+        {Value("nativeSeekCount"), Value(seeks_)},
+        {Value("nativeSampleUs"), Value(Micros(sample_time_))},
+        {Value("nativeSampleCount"), Value(samples_)},
+        {Value("nativeSetupUs"), Value(Micros(setup_))},
+        {Value("nativeSubmitUs"), Value(Micros(submit_))},
+        {Value("nativeWaitUs"), Value(Micros(wait_))},
+        {Value("nativeScaledFrames"), Value(scaled_frames_)},
+        {Value("nativeFrames"), Value(frames_)},
+    });
+  }
+
  private:
+  Clock::duration seek_{}, sample_time_{}, setup_{}, submit_{}, wait_{};
+  int64_t seeks_ = 0, samples_ = 0, frames_ = 0, scaled_frames_ = 0;
+
   HRESULT NextSample(ULONGLONG deadline) {
     while (!pending_ && !ended_) {
       if (GetTickCount64() >= deadline) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
       DWORD flags = 0;
+      const auto start = Clock::now();
       CHECK_HR(reader_->ReadSample(kVideo, 0, nullptr, &flags, &pending_pts_,
                                    &pending_));
+      sample_time_ += Clock::now() - start;
+      ++samples_;
       if (flags & MF_SOURCE_READERF_ERROR) return E_FAIL;
       ended_ = (flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0;
       pending_pts_ -= origin_;
@@ -272,38 +326,57 @@ class Decoder {
     return S_OK;
   }
 
-  HRESULT CreateOutput(const Args& args);
+  void ReleaseSlots() {
+    // Flutter 可能仍在 raster 线程打开句柄，等待异步注销再释放它。
+    for (auto& slot : slots_) {
+      if (!slot) {
+        continue;
+      }
+      const auto texture_id = slot->id;
+      FlutterDesktopTextureRegistrarUnregisterExternalTexture(
+          registrar_, texture_id,
+          [](void* data) { delete static_cast<Surface*>(data); }, slot.release());
+    }
+  }
+
+  HRESULT CreateOutput(UINT width, UINT height);
+  HRESULT CreateSlot(size_t index);
   HRESULT Publish(IMFSample* sample);
 
   static constexpr DWORD kVideo =
       static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
   Registrar registrar_;
-  int64_t id_ = -1;
+  size_t active_ = 0;
   UINT width_ = 0, height_ = 0;
+  UINT output_width_ = 0, output_height_ = 0;
   DXGI_FORMAT format_ = DXGI_FORMAT_UNKNOWN;
   bool vfr_ = false, ended_ = false;
-  int64_t frame_ticks_ = 0, last_request_ = -1, current_pts_ = -1;
+  bool bt709_ = false, full_range_ = false;
+  int64_t frame_ticks_ = 0, last_request_ = -1;
   LONGLONG origin_ = 0, pending_pts_ = 0;
-  std::unique_ptr<Surface> surface_ = std::make_unique<Surface>();
+  std::array<std::unique_ptr<Surface>, 3> slots_{};
   ComPtr<ID3D11Device> device_;
   ComPtr<ID3D11DeviceContext> context_;
   ComPtr<ID3D11VideoDevice> video_;
   ComPtr<ID3D11VideoContext> processor_context_;
   ComPtr<ID3D11VideoProcessorEnumerator> formats_;
   ComPtr<ID3D11VideoProcessor> processor_;
-  ComPtr<ID3D11VideoProcessorOutputView> output_;
   ComPtr<ID3D11Texture2D> sync_pixel_;
   ComPtr<ID3D11Query> ready_;
   ComPtr<IMFDXGIDeviceManager> manager_;
   ComPtr<IMFSourceReader> reader_;
-  ComPtr<IMFSample> pending_;
+  ComPtr<IMFSample> pending_, current_;
 };
 
-HRESULT Decoder::CreateOutput(const Args& args) {
+HRESULT Decoder::CreateOutput(UINT width, UINT height) {
+  processor_.Reset();
+  formats_.Reset();
   D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc{};
   desc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
-  desc.InputWidth = desc.OutputWidth = width_;
-  desc.InputHeight = desc.OutputHeight = height_;
+  desc.InputWidth = width_;
+  desc.InputHeight = height_;
+  desc.OutputWidth = width;
+  desc.OutputHeight = height;
   desc.InputFrameRate = desc.OutputFrameRate = {
       10000000, static_cast<UINT>(frame_ticks_)};
   desc.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
@@ -324,12 +397,12 @@ HRESULT Decoder::CreateOutput(const Args& args) {
       processor, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
   const RECT crop{0, 0, static_cast<LONG>(width_), static_cast<LONG>(height_)};
   processor_context_->VideoProcessorSetStreamSourceRect(processor, 0, TRUE, &crop);
-  processor_context_->VideoProcessorSetStreamDestRect(processor, 0, TRUE, &crop);
+  const RECT dest{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
+  processor_context_->VideoProcessorSetStreamDestRect(processor, 0, TRUE, &dest);
   D3D11_VIDEO_PROCESSOR_COLOR_SPACE input{};
-  input.YCbCr_Matrix = Argument<bool>(args, "bt709") ? 1 : 0;
-  input.Nominal_Range = Argument<bool>(args, "fullRange")
-                            ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255
-                            : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+  input.YCbCr_Matrix = bt709_ ? 1 : 0;
+  input.Nominal_Range = full_range_ ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255
+                                    : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
   processor_context_->VideoProcessorSetStreamColorSpace(processor, 0, &input);
   D3D11_VIDEO_PROCESSOR_COLOR_SPACE output{};
   output.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
@@ -337,35 +410,43 @@ HRESULT Decoder::CreateOutput(const Args& args) {
   processor_context_->VideoProcessorSetOutputAlphaFillMode(
       processor, D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_OPAQUE, 0);
 
+  output_width_ = width;
+  output_height_ = height;
+  return S_OK;
+}
+
+HRESULT Decoder::CreateSlot(size_t index) {
+  auto slot = std::make_unique<Surface>();
   D3D11_TEXTURE2D_DESC texture{};
-  texture.Width = width_;
-  texture.Height = height_;
+  texture.Width = output_width_;
+  texture.Height = output_height_;
   texture.MipLevels = texture.ArraySize = texture.SampleDesc.Count = 1;
-  texture.Format = bgra;
+  texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
   texture.Usage = D3D11_USAGE_DEFAULT;
   texture.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
   texture.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
-  CHECK_HR(device_->CreateTexture2D(&texture, nullptr, &surface_->texture));
+  CHECK_HR(device_->CreateTexture2D(&texture, nullptr, &slot->texture));
   D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view{};
   view.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
   CHECK_HR(video_->CreateVideoProcessorOutputView(
-      surface_->texture.Get(), formats_.Get(), &view, &output_));
+      slot->texture.Get(), formats_.Get(), &view, &slot->output));
   ComPtr<IDXGIResource> resource;
-  CHECK_HR(surface_->texture.As(&resource));
-  auto& info = surface_->info;
+  CHECK_HR(slot->texture.As(&resource));
+  auto& info = slot->info;
   info.struct_size = sizeof(info);
-  info.width = info.visible_width = width_;
-  info.height = info.visible_height = height_;
+  info.width = info.visible_width = output_width_;
+  info.height = info.visible_height = output_height_;
   info.format = kFlutterDesktopPixelFormatBGRA8888;
   CHECK_HR(resource->GetSharedHandle(&info.handle));
-  texture.Width = texture.Height = 1;
-  texture.BindFlags = texture.MiscFlags = 0;
-  CHECK_HR(device_->CreateTexture2D(&texture, nullptr, &sync_pixel_));
-  const D3D11_QUERY_DESC event{D3D11_QUERY_EVENT, 0};
-  return device_->CreateQuery(&event, &ready_);
+  slot->id = slot->Register(registrar_);
+  if (slot->id < 0) return DXGI_ERROR_UNSUPPORTED;
+  slots_[index] = std::move(slot);
+  return S_OK;
 }
 
 HRESULT Decoder::Publish(IMFSample* sample) {
+  const auto submit_start = Clock::now();
+  auto& slot = slots_[active_];
   ComPtr<IMFMediaBuffer> buffer;
   CHECK_HR(sample->GetBufferByIndex(0, &buffer));
   ComPtr<IMFDXGIBuffer> gpu;
@@ -389,16 +470,19 @@ HRESULT Decoder::Publish(IMFSample* sample) {
   stream.Enable = TRUE;
   stream.pInputSurface = input.Get();
   CHECK_HR(processor_context_->VideoProcessorBlt(
-      processor_.Get(), output_.Get(), 0, 1, &stream));
+      processor_.Get(), slot->output.Get(), 0, 1, &stream));
 
   // Flutter/ANGLE 在另一个设备上读取共享纹理。Intel Iris Xe 和 MX330
   // 实测只在 VideoProcessorBlt 后查询 EVENT 仍可能读到旧帧。用一次
   // GPU 内的单像素复制让查询依赖转色结果，无需回读 CPU 或复制整帧。
   const D3D11_BOX pixel{0, 0, 0, 1, 1, 1};
   context_->CopySubresourceRegion(sync_pixel_.Get(), 0, 0, 0, 0,
-                                  surface_->texture.Get(), 0, &pixel);
+                                  slot->texture.Get(), 0, &pixel);
+  // 每个解码器的写入是串行的，一个查询即可保护全部槽的转色完成。
   context_->End(ready_.Get());
   context_->Flush();
+  const auto wait_start = Clock::now();
+  submit_ += wait_start - submit_start;
   const auto start = GetTickCount64();
   HRESULT result;
   while ((result = context_->GetData(ready_.Get(), nullptr, 0,
@@ -411,9 +495,14 @@ HRESULT Decoder::Publish(IMFSample* sample) {
       SwitchToThread();
     }
   }
+  wait_ += Clock::now() - wait_start;
   CHECK_HR(result);
+  ++frames_;
+  if (width_ != output_width_ || height_ != output_height_) {
+    ++scaled_frames_;
+  }
   return FlutterDesktopTextureRegistrarMarkExternalTextureFrameAvailable(
-             registrar_, id_) ? S_OK : E_FAIL;
+             registrar_, slot->id) ? S_OK : E_FAIL;
 }
 
 struct Request {
@@ -511,29 +600,34 @@ struct ComposeTextures::State {
             Fail(reply, method, hr);
             continue;
           }
-          const auto id = decoder->id();
-          decoders.emplace(id, std::move(decoder));
+          // 共享槽在首次 read 时创建，尺寸改变也会更换纹理 ID。
+          // 独立的会话 ID 保持请求路由稳定。
+          int64_t id;
           {
             std::lock_guard<std::mutex> guard(mutex);
+            id = next_session++;
             owners.emplace(id, worker);
           }
+          decoders.emplace(id, std::move(decoder));
           reply->Success(Value(id));
           continue;
         }
         const auto id = Integer(args, "id");
+        auto it = decoders.find(id);
         if (method == "close") {
+          Value timings;
+          if (it != decoders.end() && Argument<bool>(args, "timings")) {
+            timings = it->second->Timings();
+          }
           decoders.erase(id);
-          reply->Success();
+          reply->Success(timings);
           continue;
         }
-        auto it = decoders.find(id);
-        const HRESULT hr = it == decoders.end()
-                               ? E_HANDLE
-                               : it->second->Read(Integer(args, "timeUs"));
+        const HRESULT hr = it == decoders.end() ? E_HANDLE : it->second->Read(args);
         if (FAILED(hr)) {
           Fail(reply, method, hr);
         } else {
-          reply->Success();
+          reply->Success(Value(it->second->texture_id()));
         }
       }
     }
@@ -546,6 +640,7 @@ struct ComposeTextures::State {
   std::mutex mutex;
   Worker workers[2];
   size_t next_worker = 0;
+  int64_t next_session = 1;
   std::map<int64_t, Worker*> owners;
   bool stop = false;
 };
