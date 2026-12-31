@@ -94,6 +94,19 @@ void main() {
         },
       ];
       final progress = <double>[];
+      if (!Platform.isWindows) {
+        // 非法输出后继续运行，验证解析失败不会等到推理结束。
+        final invalid = await File(
+          p.join(work.path, 'invalid'),
+        ).writeAsString('#!/bin/sh\necho malformed\nexec sleep 60\n');
+        await Process.run('chmod', ['+x', invalid.path]);
+        await expectLater(
+          TrackingOrchestrator.forTest(invalid.path, cache)
+              .run(input: input, ffmpeg: runner, token: token, keys: keys)
+              .timeout(const Duration(seconds: 15)),
+          throwsFormatException,
+        );
+      }
       final result = await command.run(
         input: input,
         ffmpeg: runner,
@@ -176,7 +189,20 @@ void main() {
         command.inspect(input: raw.path, id: result.id, token: token),
         throwsFormatException,
       );
+      final pages = TrackingPages();
+      addTearDown(pages.dispose);
+      Future<TrackingResult> page(int offset) => pages.read(
+        command,
+        input: input,
+        id: result.id,
+        offset: offset,
+        limit: 1,
+        token: token,
+      );
+      final first = await page(0);
+      expect(await page(1), same(first));
       await result.mask.writeAsBytes([0]);
+      await expectLater(page(2), throwsFormatException);
       await expectLater(
         command.inspect(input: input, id: result.id, token: token),
         throwsFormatException,

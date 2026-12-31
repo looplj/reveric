@@ -60,7 +60,13 @@ typedef _Snapshot = ({
 });
 
 class NestedTimelineOrchestrator {
-  NestedTimelineOrchestrator(this.projects, this.token, {this.progress});
+  NestedTimelineOrchestrator(
+    this.projects,
+    this.token, {
+    this.progress,
+    this.resolution = '1080p',
+  });
+  final String resolution;
   final EditingService projects;
   final MediaCancellation token;
   final EditingProgress? progress;
@@ -150,8 +156,18 @@ class NestedTimelineOrchestrator {
       final doc = await freeze(
         await row.document.pinned(() => projects.composeLibrary),
       );
+      // 只保留影响渲染的状态。下级快照已解析为素材，来源版本只用于追溯。
+      final content = doc.toJson()..remove('markers');
+      for (final track in content['tracks'] as List) {
+        track.remove('name');
+        track.remove('locked');
+      }
+      for (final clip in content['clips'] as List) {
+        clip.remove('name');
+        clip.remove('origin');
+      }
       final digest = sha256
-          .convert(utf8.encode(jsonEncode(doc.toJson())))
+          .convert(utf8.encode(jsonEncode([resolution, content])))
           .toString();
       final origin = EditingOrigin(
         type: 'timeline',
@@ -179,7 +195,7 @@ class NestedTimelineOrchestrator {
       final result = await renderer.render(
         doc,
         cancellation: token,
-        resolution: '1080p',
+        resolution: resolution,
         progress: progress ?? (_, _) {},
       );
       try {

@@ -58,15 +58,13 @@ Floats copy(const Ort::Value& value, size_t count) {
     return Floats(ptr, ptr + count);
 }
 
-Floats sequence(const Ort::Value& value) {
+void sequence(const Ort::Value& value, Floats& out) {
     const auto* data = floats(value, 1024 * 256);
-    Floats out(1024 * 256);
     for (int i = 0; i < 1024; ++i) {
         for (int j = 0; j < 256; ++j) {
             out[256 * i + j] = data[1024 * j + i];
         }
     }
-    return out;
 }
 
 struct Tracker {
@@ -74,6 +72,9 @@ struct Tracker {
     Floats bias;
     Memory anchor;
     std::deque<Memory> history;
+    // Each call overwrites all entries before the synchronous attention run.
+    Floats memory = Floats(7232 * 64), position = Floats(7232 * 64);
+    Floats image = Floats(1024 * 256), pos = Floats(1024 * 256);
 
     // The position table is indexed from oldest to newest. Missing
     // references reuse the selection frame, including on reverse passes.
@@ -81,7 +82,7 @@ struct Tracker {
         auto previous = [&](size_t age) -> const Memory& {
             return age == 0 || age > history.size() ? anchor : history[age - 1];
         };
-        Floats memory(7232 * 64), position(7232 * 64), deltas(16);
+        Floats deltas(16);
         for (int i = 0; i < 7; ++i) {
             auto& entry = previous(i == 0 ? 0 : 7 - i);
             std::copy(entry.tokens.begin(), entry.tokens.end(), memory.begin() + i * spatial);
@@ -99,7 +100,8 @@ struct Tracker {
         for (int i = 0; i < 16 * 256; ++i) {
             position[spatial * 7 + i] = relative[(i / 256) * 64 + i % 64];
         }
-        auto image = sequence(features[2]), pos = sequence(features[4]);
+        sequence(features[2], image);
+        sequence(features[4], pos);
         auto output = infer(attention, {"current_vision_features", "current_vision_position_embeddings",
                                        "memory", "memory_pos"}, {"conditioned_feats"},
                             tensor(image, {1024, 1, 256}), tensor(pos, {1024, 1, 256}),
@@ -202,11 +204,14 @@ int track(const char* model_dir, const char* job_dir) {
             tracker.frame(input, step, step ? absent : keys.at(index), folder, index);
         };
         const int first = keys.begin()->first;
+        process(first, 0);
         if (first > 0) {
-            for (int i = first; i >= 0; --i) { process(i, first - i); }
+            for (int i = first - 1; i >= 0; --i) { process(i, first - i); }
+            // Forward propagation starts with only the selection frame in memory.
+            tracker.history.assign(1, tracker.anchor);
         }
         int start = first;
-        for (int i = first; i < frames; ++i) {
+        for (int i = first + 1; i < frames; ++i) {
             if (keys.count(i)) { start = i; }
             process(i, i - start);
         }

@@ -137,7 +137,17 @@ void main() {
         await root.delete(recursive: true);
       });
       await manager.initialize(level: Level.off);
-      return File(manager.logFilePath!).writeAsString(content);
+      // logger 初始化只把启动头排入 IOSink。等末尾空行落盘后再覆盖测试样本。
+      final file = File(manager.logFilePath!);
+      final elapsed = Stopwatch()..start();
+      while (!await file.exists() ||
+          !(await file.readAsString()).endsWith('\n\n')) {
+        if (elapsed.elapsed > const Duration(seconds: 5)) {
+          fail('Timed out waiting for the log header');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      return file.writeAsString(content);
     }
 
     Future<Map<String, dynamic>> runDebugLog(Map<String, dynamic> options) =>
@@ -545,6 +555,16 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           sessionId: 'owner',
           sourceTurnId: 'turn',
         );
+        final missingAsset = await toolManager.executeTool(
+          name: 'Run',
+          context: context,
+          input: {
+            'command': 'videos',
+            'subcommand': 'inspect_track',
+            'options': {'track_id': 'test'},
+          },
+        );
+        expect(missingAsset.toString(), contains('Tracking requires asset_id'));
         Future<Map<String, dynamic>> frames(Map<String, dynamic> options) =>
             toolManager.executeTool(
               name: 'Run',

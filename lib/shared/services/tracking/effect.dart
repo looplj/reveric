@@ -7,6 +7,7 @@
 import 'dart:io';
 import 'dart:convert';
 import 'package:path/path.dart' as p;
+import '../../database/app_database.dart' show AssetRow;
 import '../../models/editing/document.dart';
 import '../../models/asset_purpose.dart';
 import '../../models/production/media.dart';
@@ -58,25 +59,39 @@ Future<EditingDocument> applySubjectEffect(
           progress: progress,
         )
       : await tracker.inspect(input: input, id: trackId, token: token);
-  Future<String> register(File file, String kind) async =>
-      (await projects.library.importFile(
+  Future<AssetRow> register(File file, String kind) =>
+      projects.library.importFile(
         file,
         name: '$kind-${track.id}.mp4',
         novelId: projects.work.workId,
         purpose: AssetPurpose.production_video_tool,
         cancellation: token,
-      )).id;
+      );
   final mask = video.subject?.trackId == track.id
       ? video.subject!.maskId
-      : await register(track.mask, 'mask');
+      : (await register(track.mask, 'mask')).id;
   String? visual;
   if (effect != 'mask' && effect != 'cutout') {
-    final encoded = await renderSubject(input, track, effect, token, ffmpeg);
-    try {
-      visual = await register(encoded.file, effect);
-    } finally {
-      await encoded.dispose();
-    }
+    visual = await projects.subjectVisual(
+      trackId: track.id,
+      maskId: mask,
+      effect: effect,
+      token: token,
+      render: () async {
+        final encoded = await renderSubject(
+          input,
+          track,
+          effect,
+          token,
+          ffmpeg,
+        );
+        try {
+          return await register(encoded.file, effect);
+        } finally {
+          await encoded.dispose();
+        }
+      },
+    );
   }
   final subject = EditingSubject(track.id, effect, mask, visual);
   return EditingCommands.update(

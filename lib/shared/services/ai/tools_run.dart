@@ -207,6 +207,7 @@ Map<String, dynamic> _normalizeRunIds(
 
 mixin _AiToolManagerRunMixin
     on _AiToolManagerImageMixin, _AiToolManagerAgentRulesRunMixin {
+  final _trackingPages = TrackingPages();
   bool get _mediaOperations => operationHost?.media == true;
   bool _mediaAvailable(String command, String action) =>
       _mediaOperations ||

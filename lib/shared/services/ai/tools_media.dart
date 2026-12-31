@@ -62,6 +62,9 @@ extension _MediaCommands on _AiToolManagerRunMixin {
       }
     }
     final assetInput = options.containsKey('asset_id');
+    if (tracking && !assetInput) {
+      throw const FormatException('Tracking requires asset_id.');
+    }
     if (assetInput == options.containsKey('path')) {
       throw const FormatException('Specify exactly one of asset_id or path.');
     }
@@ -142,7 +145,8 @@ extension _MediaCommands on _AiToolManagerRunMixin {
             throw const ToolOperationException('conflict', 'Video changed.');
           }
         },
-        execute: (op) => runTrackingAction(action, options, file, op),
+        execute: (op) =>
+            runTrackingAction(action, options, file, op, pages: _trackingPages),
       );
     }
     final files = SessionFiles(

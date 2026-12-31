@@ -39,6 +39,7 @@ import '../../models/storyboard/prompt.dart';
 import '../../models/production/panorama.dart';
 import 'media/editing.dart';
 import 'media/tracking.dart';
+import '../tracking/orchestrator.dart' show TrackingPages;
 import 'files/reader.dart';
 import 'files/session_files.dart';
 import '../production/ffmpeg_runner.dart';
@@ -4322,8 +4323,9 @@ class AiToolManager extends _AiToolManagerBase
     ).then(prepareToolResult);
   }
 
-  /// 释放本会话持有的跨作品只读内容库 lease。同步且幂等。
+  /// 释放本会话的追踪分页和跨作品只读内容库 lease。同步且幂等。
   void dispose() {
+    _trackingPages.dispose();
     _disposeCrossWork();
   }
 

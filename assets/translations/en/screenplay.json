@@ -531,7 +531,6 @@
   "screenplay.editing.autoMixFailed": "Unable to analyze the tracks. Check your media and try again.",
   "screenplay.editing.projectFormat": "Export format",
   "screenplay.editing.projectJianying": "Jianying draft",
-  "screenplay.editing.projectSummary": "{count} editable clips. {issues} items need rendering or conversion. See the export report.",
   "screenplay.editing.projectDelivered": "Project exported",
   "screenplay.editing.nest": "Insert timeline",
   "screenplay.editing.nestFollow": "Use latest version for preview and export",

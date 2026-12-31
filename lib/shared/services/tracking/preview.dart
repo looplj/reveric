@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/production/subject_dialog.dart
 //   lib/shared/services/production/ffmpeg_runner.dart
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:path/path.dart' as p;
@@ -16,13 +17,45 @@ Future<({Uint8List bytes, double aspect, int count})> subjectPreview(
   String input,
   FfmpegRunner runner,
   int index,
-  MediaCancellation token,
-) async {
+  MediaCancellation token, {
+  int? knownCount,
+}) async {
   final folder = await Directory.systemTemp.createTemp(
     'reveric_subject_preview_',
   );
   try {
-    final info = await MediaService(runner).probe(input, cancellation: token);
+    var count =
+        knownCount ??
+        (await MediaService(
+          runner,
+        ).probe(input, cancellation: token)).frameCount;
+    if (count == null || count <= 0) {
+      // 容器未声明帧数时按实际解码帧计数，避免用平均帧率估算变帧率素材。
+      final report = await runner.execute(
+        [
+          '-v',
+          'error',
+          '-select_streams',
+          'v:0',
+          '-count_frames',
+          '-show_entries',
+          'stream=nb_read_frames',
+          '-of',
+          'json',
+          input,
+        ],
+        probe: true,
+        cancellation: token,
+      );
+      final streams = jsonDecode(report)['streams'] as List;
+      count = int.tryParse('${streams.firstOrNull?['nb_read_frames']}');
+      if (count == null || count <= 0) {
+        throw const FormatException(
+          'Cannot determine subject video frame count',
+        );
+      }
+    }
+    RangeError.checkValueInInterval(index, 0, count - 1, 'index');
     final frame = File(p.join(folder.path, 'frame.png'));
     await runner.execute(
       [
@@ -49,7 +82,7 @@ Future<({Uint8List bytes, double aspect, int count})> subjectPreview(
     return (
       bytes: bytes,
       aspect: data.getUint32(16) / data.getUint32(20),
-      count: info.frameCount ?? 1,
+      count: count,
     );
   } catch (error, stack) {
     if (!token.cancelled) {

@@ -578,7 +578,11 @@ class EditingToolHost {
                 ),
               );
               final doc = service is EditingService
-                  ? await service.pinCompose(frozen, cancellation: token)
+                  ? await service.pinCompose(
+                      frozen,
+                      cancellation: token,
+                      resolution: resolution,
+                    )
                   : frozen;
               final report = await EditingProjectExportOrchestrator().export(
                 document: doc,

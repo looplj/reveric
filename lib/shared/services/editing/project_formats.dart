@@ -377,23 +377,43 @@ class ProjectFormats {
     };
   }
 
-  // 草稿不存在跨轨道避让规则，将合成增益写为可编辑关键帧，恒定区间只保留端点。
+  // 草稿按线性音量插值。每个样本约束从上个保留点出发的斜率，
+  // 超过 0.1 dB 时在前一帧结束线段，手动关键帧始终保留。
   EditingClip _mixKeys(EditingClip c, EditingMixEnvelope mix) {
     final original = c.media!.gainDb;
-    final points = <EditingKeyframe>[];
-    for (var i = 0; i < c.durationFrames; i++) {
-      final db =
-          c.valueAt('gain_db', i, original) + mix.gainDb(c, c.startFrame + i);
-      if (points.length >= 2 &&
-          points.last.value == db &&
-          points[points.length - 2].value == db) {
-        points.removeLast();
+    final manual = c.keyframes['gain_db']?.map((k) => k.frame).toSet();
+    final tolerance = math.pow(10, .1 / 20).toDouble();
+    double sample(int i) =>
+        c.valueAt('gain_db', i, original) + mix.gainDb(c, c.startFrame + i);
+    double volume(double db) => math.pow(10, db / 20).toDouble();
+    var previous = sample(0);
+    final points = [EditingKeyframe(frame: 0, value: previous)];
+    var start = volume(previous);
+    var lower = double.negativeInfinity, upper = double.infinity;
+    var constant = true;
+    for (var i = 1; i < c.durationFrames; i++) {
+      final db = sample(i);
+      constant = constant && db == previous;
+      final value = volume(db);
+      final slope = (value - start) / (i - points.last.frame);
+      if (slope < lower || slope > upper || manual?.contains(i - 1) == true) {
+        if (points.last.frame != i - 1) {
+          points.add(EditingKeyframe(frame: i - 1, value: previous));
+          start = volume(previous);
+          lower = double.negativeInfinity;
+          upper = double.infinity;
+        }
       }
-      points.add(EditingKeyframe(frame: i, value: db));
+      final distance = i - points.last.frame;
+      lower = math.max(lower, (value / tolerance - start) / distance);
+      upper = math.min(upper, (value * tolerance - start) / distance);
+      previous = db;
     }
-    if (points.every((p) => p.value == points.first.value) &&
-        !c.keyframes.containsKey('gain_db')) {
+    if (constant && manual == null) {
       return c;
+    }
+    if (c.durationFrames > 1) {
+      points.add(EditingKeyframe(frame: c.durationFrames - 1, value: previous));
     }
     return c.copyWith(keyframes: {...c.keyframes, 'gain_db': points});
   }

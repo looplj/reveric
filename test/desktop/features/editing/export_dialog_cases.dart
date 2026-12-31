@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/widgets/editing/export_dialog.dart';
+import 'package:reveric/shared/widgets/editing/project_delivery.dart';
 import 'package:reveric/shared/widgets/editing/support.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_select.dart';
@@ -46,6 +47,8 @@ class _SavePanel extends FileSelectorPlatform {
     return path == null ? null : FileSaveLocation(path!);
   }
 }
+
+class _ProjectRenderer extends Fake implements EditingRenderService {}
 
 class _Renderer implements EditingRenderer {
   _Renderer(this.output);
@@ -124,6 +127,36 @@ void main() {
       directory.deleteSync(recursive: true);
     }
   });
+
+  testWidgets(
+    'draft picker keeps the export action without a compatibility summary',
+    (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          const Locale('zh', 'CN'),
+          EditingProjectDelivery(
+            renderer: _ProjectRenderer(),
+            document: fixture(),
+            title: 'Test',
+            platform: const DesktopEditingPlatform(),
+            movie: (picker) => Center(child: picker),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MP4'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('剪映草稿'));
+      await tester.pumpAndSettle();
+      expect(find.text('剪映草稿'), findsOneWidget);
+      expect(find.textContaining('可编辑'), findsNothing);
+      expect(find.textContaining('兼容处理'), findsNothing);
+      expect(find.widgetWithText(RevericButton, '导出'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
   for (final platform in [
     TargetPlatform.macOS,

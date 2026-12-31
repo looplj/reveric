@@ -486,6 +486,16 @@ class ComposeFrameDecoder {
         (meta.width == image.width && meta.height == image.height)) {
       return rect;
     }
+    // 整帧直接映射到纹理边界，避免除法再乘回原尺寸导致整帧判断失效。
+    if (rect ==
+        ui.Rect.fromLTWH(0, 0, meta.width.toDouble(), meta.height.toDouble())) {
+      return ui.Rect.fromLTWH(
+        0,
+        0,
+        image.width.toDouble(),
+        image.height.toDouble(),
+      );
+    }
     final sx = image.width / meta.width, sy = image.height / meta.height;
     return ui.Rect.fromLTRB(
       rect.left * sx,
@@ -582,9 +592,9 @@ class ComposeFrameDecoder {
     MediaCancellation cancellation, {
     double scale = 1,
   }) async* {
-    await for (final group in _planBatches(plans, cancellation)) {
+    await for (final (group, requests) in _planBatches(plans, cancellation)) {
       await _preload(
-        collectFrameMediaRequests(group),
+        _mergeRequests(requests),
         cancellation,
         _textureSizes(group, scale),
       );
@@ -613,10 +623,10 @@ class ComposeFrameDecoder {
       }
     }
 
-    await for (final group in _planBatches(plans, cancellation)) {
+    await for (final (group, samples) in _planBatches(plans, cancellation)) {
       final sizes = _textureSizes(group, scale);
-      final requests = collectFrameMediaRequests(group);
-      final slices = _sequentialSamples(group, requests);
+      final requests = _mergeRequests(samples);
+      final slices = _sequentialSamples(samples, requests);
       if (slices == null) {
         await _preload(requests, cancellation, sizes);
         await draw(group.length);
@@ -625,7 +635,9 @@ class ComposeFrameDecoder {
       final key = requests.keys.single;
       var first = 0;
       Future<void> load(int from, int to) => _preload(
-        collectFrameMediaRequests(group.getRange(from, to)),
+        to == from + 1
+            ? samples[from]
+            : _mergeRequests(samples.getRange(from, to)),
         cancellation,
         sizes,
       );
@@ -656,10 +668,10 @@ class ComposeFrameDecoder {
   // 只拆已经成功打开原生纹理的单源顺播批次。多路、逆序和软件解码保持
   // 原本的排序与批量读取。倍帧时让同一源帧的多个时间戳共享一次取样。
   List<int>? _sequentialSamples(
-    List<ComposeFramePlan> group,
+    List<Map<String, List<double>>> samples,
     Map<String, List<double>> requests,
   ) {
-    if (requests.length != 1 || group.length < 2) {
+    if (requests.length != 1 || samples.length < 2) {
       return null;
     }
     final key = requests.keys.single;
@@ -669,8 +681,8 @@ class ComposeFrameDecoder {
     }
     final ends = <int>[];
     int? previous;
-    for (final (i, plan) in group.indexed) {
-      final times = collectFrameMediaRequests([plan])[key];
+    for (final (i, sample) in samples.indexed) {
+      final times = sample[key];
       if (times == null || times.length != 1) {
         return null;
       }
@@ -683,14 +695,31 @@ class ComposeFrameDecoder {
       }
       previous = position;
     }
-    return ends.isEmpty ? null : (ends..add(group.length));
+    return ends.isEmpty ? null : (ends..add(samples.length));
   }
 
-  Stream<List<ComposeFramePlan>> _planBatches(
+  Map<String, List<double>> _mergeRequests(
+    Iterable<Map<String, List<double>>> samples,
+  ) {
+    final bySource = <String, Set<double>>{};
+    for (final sample in samples) {
+      for (final entry in sample.entries) {
+        (bySource[entry.key] ??= {}).addAll(entry.value);
+      }
+    }
+    return {
+      for (final entry in bySource.entries)
+        entry.key: entry.value.toList()..sort(),
+    };
+  }
+
+  Stream<(List<ComposeFramePlan>, List<Map<String, List<double>>>)>
+  _planBatches(
     List<ComposeFramePlan> plans,
     MediaCancellation cancellation,
   ) async* {
     var first = 0;
+    var samples = <Map<String, List<double>>>[];
     var bytes = 0;
     final keys = <String>{};
     for (var i = 0; i < plans.length; i++) {
@@ -721,16 +750,18 @@ class ComposeFrameDecoder {
         }
       }
       if (keys.length > maxCachedImages || bytes > _maxBytes) {
-        yield plans.sublist(first, i);
+        yield (plans.sublist(first, i), samples);
+        samples = [];
         first = i;
         keys
           ..clear()
           ..addAll(sizes.keys);
         bytes = frameBytes;
       }
+      samples.add(requests);
     }
     if (first < plans.length) {
-      yield first == 0 ? plans : plans.sublist(first);
+      yield (first == 0 ? plans : plans.sublist(first), samples);
     }
   }
 

@@ -12,6 +12,7 @@ import 'package:reveric/shared/models/editing/subject.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/tracking/effect.dart';
 import 'package:reveric/shared/services/tracking/orchestrator.dart';
+import 'package:reveric/shared/services/tracking/preview.dart';
 
 import '../../production/depth_native_cases.dart' show binary, DepthTestFfmpeg;
 
@@ -22,7 +23,87 @@ const _right = [.8, .4, 1.0, .6];
 TrackingResult _track(File mask, List<List<double>?> boxes) =>
     TrackingResult('test', mask, const [], _times, boxes, false);
 
+class _PreviewRunner extends DepthTestFfmpeg {
+  int probes = 0;
+  int counts = 0;
+
+  @override
+  Future<String> execute(
+    List<String> arguments, {
+    required bool probe,
+    required MediaCancellation cancellation,
+  }) {
+    if (probe) {
+      probes++;
+      if (arguments.contains('-count_frames')) {
+        counts++;
+      }
+    }
+    return super.execute(arguments, probe: probe, cancellation: cancellation);
+  }
+}
+
 void main() {
+  test('malformed subject assets report a format error', () {
+    for (final visual in [
+      true,
+      'bad',
+      [1],
+      {'asset_id': 5},
+      {},
+    ]) {
+      expect(
+        () => EditingSubject.fromJson({
+          ...const EditingSubject('id', 'blur', 'mask', 'visual').toJson(),
+          'visual': visual,
+        }),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test(
+    'preview counts frames when the container has no nb_frames',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('subject_count_');
+      addTearDown(() => temp.delete(recursive: true));
+      final runner = _PreviewRunner();
+      final token = MediaCancellation();
+      final path = p.join(temp.path, 'sample.mkv');
+      await runner.execute(
+        [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=s=32x32:r=10:d=0.5',
+          '-c:v',
+          'ffv1',
+          path,
+        ],
+        probe: false,
+        cancellation: token,
+      );
+      final first = await subjectPreview(path, runner, 0, token);
+      expect(first.count, 5);
+      expect(runner.counts, 1);
+      final probes = runner.probes;
+      expect(
+        (await subjectPreview(
+          path,
+          runner,
+          4,
+          token,
+          knownCount: first.count,
+        )).bytes,
+        isNotEmpty,
+      );
+      expect(runner.probes, probes);
+    },
+    skip: binary.isEmpty,
+  );
+
   test(
     'follow holds the previous crop over a missing detection and rejects an empty track',
     () {

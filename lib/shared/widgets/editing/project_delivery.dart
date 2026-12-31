@@ -1,4 +1,4 @@
-// 职责: 管理剪辑工程格式选择、兼容性摘要及跨平台交付操作。
+// 职责: 管理剪辑工程格式选择、跨平台交付操作。
 // 关联文件:
 //   lib/shared/widgets/editing/export_dialog.dart
 //   lib/shared/widgets/editing/host.dart
@@ -55,12 +55,6 @@ class EditingProjectDelivery extends HookWidget {
     final result = useState<EditingDelivery?>(null);
     final busy = run.value != null;
     final mobile = platform.presentPanel != null;
-    final plan = useMemoized(
-      () => format.value == 'mp4'
-          ? null
-          : EditingProjectPlan(document, format.value),
-      [document, format.value],
-    );
     useEffect(() {
       final token = run.value;
       return () {
@@ -109,7 +103,7 @@ class EditingProjectDelivery extends HookWidget {
         ],
       ),
     );
-    if (plan == null) {
+    if (format.value == 'mp4') {
       return movie(picker);
     }
 
@@ -182,16 +176,6 @@ class EditingProjectDelivery extends HookWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!busy && result.value == null) picker,
-        Text(
-          context.t(
-            LocaleKeys.editingProjectSummary,
-            namedArgs: {
-              'count': '${plan.editable}',
-              'issues': '${plan.warnings.length}',
-            },
-          ),
-          style: typo.uiSmall.copyWith(color: colors.textSecondary),
-        ),
         if (busy) ...[
           const SizedBox(height: RevericSpacing.sm),
           LinearProgressIndicator(value: progress.value),

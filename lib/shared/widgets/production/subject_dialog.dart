@@ -56,6 +56,7 @@ class _SubjectDialog extends HookWidget {
     final effect = useState('cutout');
     final point = useState<Offset?>(null);
     final selected = useState(0);
+    final frameCount = useRef<int?>(null);
     final dragging = useState<int?>(null);
     final token = useMemoized(MediaCancellation.new, [input, selected.value]);
     useEffect(
@@ -64,12 +65,16 @@ class _SubjectDialog extends HookWidget {
       [token],
     );
     final frame = useFuture(
-      useMemoized(() => subjectPreview(input, runner, selected.value, token), [
-        input,
-        runner,
-        selected.value,
-        token,
-      ]),
+      useMemoized(
+        () => subjectPreview(
+          input,
+          runner,
+          selected.value,
+          token,
+          knownCount: frameCount.value,
+        ),
+        [input, runner, selected.value, token],
+      ),
       preserveState: false,
     );
     final data = frame.data;
@@ -152,6 +157,7 @@ class _SubjectDialog extends HookWidget {
                 onChangeEnd: (v) {
                   dragging.value = null;
                   if (v.round() != selected.value) {
+                    frameCount.value = data.count;
                     point.value = null;
                     selected.value = v.round();
                   }

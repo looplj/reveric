@@ -235,9 +235,10 @@ class _WindowsTexture extends _ChannelTexture {
   @override
   Future<ui.Image> snapshot({bool scaled = false}) async {
     final image = await super.snapshot(scaled: scaled);
+    ui.PictureRecorder? started;
     try {
       if (_used == 0) {
-        _recorder = ui.PictureRecorder();
+        _recorder = started = ui.PictureRecorder();
         _canvas = ui.Canvas(_recorder);
       }
       // 每帧使用不同目标像素，避免后一次绘制覆盖前一次依赖。
@@ -251,6 +252,10 @@ class _WindowsTexture extends _ChannelTexture {
       return image;
     } catch (_) {
       image.dispose();
+      // 已记录过的槽仍由 close 同步，只清理本次打开的空录制。
+      if (started != null && started.isRecording) {
+        started.endRecording().dispose();
+      }
       rethrow;
     }
   }

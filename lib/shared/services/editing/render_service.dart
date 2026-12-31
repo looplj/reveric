@@ -247,7 +247,10 @@ class EditingRenderService implements EditingRenderer {
     if (!const {360, 480, 720, 1080}.contains(resolution)) {
       throw ArgumentError.value(resolution, 'resolution');
     }
-    final doc = await projects.pinCompose(document);
+    final doc = await projects.pinCompose(
+      document,
+      resolution: resolution <= 480 ? '480p' : '${resolution}p',
+    );
     final temp = await Directory.systemTemp.createTemp('reveric_playback_');
     final task = _RenderTask(doc, projects, runner, temp, MediaCancellation());
     try {
@@ -296,7 +299,11 @@ class EditingRenderService implements EditingRenderer {
       _check(cancellation);
       return withVideoExportActivity(
         () async => _render(
-          await projects.pinCompose(document, cancellation: cancellation),
+          await projects.pinCompose(
+            document,
+            cancellation: cancellation,
+            resolution: preview ? '480p' : resolution,
+          ),
           (
             resolution: resolution,
             subtitles: subtitles,
@@ -381,6 +388,7 @@ class EditingRenderService implements EditingRenderer {
       final pinned = await projects.pinCompose(
         document,
         cancellation: cancellation,
+        resolution: resolution,
       );
       final size = ProductionSettings.dimensions(document.ratio, resolution);
       final temporary = await Directory.systemTemp.createTemp(
@@ -614,14 +622,13 @@ class EditingRenderService implements EditingRenderer {
     final result = _tail.then((_) async {
       document.validate();
       _check(cancellation);
+      final resolution = positions.length == 1 ? '1080p' : '480p';
       final pinned = await projects.pinCompose(
         document,
         cancellation: cancellation,
+        resolution: resolution,
       );
-      final size = ProductionSettings.dimensions(
-        document.ratio,
-        positions.length == 1 ? '1080p' : '480p',
-      );
+      final size = ProductionSettings.dimensions(document.ratio, resolution);
       final temporary = await Directory.systemTemp.createTemp(
         'reveric_editing_frames_',
       );
@@ -842,12 +849,20 @@ class EditingRenderService implements EditingRenderer {
                   for (final t in doc.tracks)
                     if (t.role == EditingRole.music ||
                         t.role == EditingRole.dialogue)
-                      t.toJson(),
+                      [t.id, t.role, t.muted],
                 ],
                 'dialogue': [
                   for (final c in doc.clips)
                     if (doc.track(c.trackId).role == EditingRole.dialogue)
-                      c.toJson(),
+                      [
+                        c.id,
+                        c.trackId,
+                        c.startFrame,
+                        c.durationFrames,
+                        c.media!.source.assetId,
+                        c.media!.sourceInUs,
+                        c.media!.speed,
+                      ],
                 ],
               },
               'fps': doc.fps,

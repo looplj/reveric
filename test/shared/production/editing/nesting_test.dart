@@ -39,6 +39,7 @@ EditingDocument timeline(String target, {bool follow = true}) =>
 
 class _Projects extends Fake implements EditingService {
   int reads = 0;
+  EditingDocument child = timeline('fixed', follow: false);
   @override
   Future<VideoEditingRow> read(String editingId) async {
     reads++;
@@ -47,7 +48,7 @@ class _Projects extends Fake implements EditingService {
       id: editingId,
       title: 'Intro',
       revision: 2,
-      document: timeline('fixed', follow: false),
+      document: child,
       createdAt: now,
       updatedAt: now,
       deletedAt: now,
@@ -72,6 +73,35 @@ class _Snapshots extends Fake implements Map<String, EditingSource> {
 }
 
 void main() {
+  test(
+    'live snapshot ignores labels but separates output sizes and edits',
+    () async {
+      final projects = _Projects();
+      Future<String?> digest(String resolution) async {
+        final doc = await NestedTimelineOrchestrator(
+          projects,
+          MediaCancellation(),
+          resolution: resolution,
+        ).freeze(timeline('intro'));
+        return doc.clips.single.origin!.digest;
+      }
+
+      final original = await digest('1080p');
+      final child = projects.child;
+      projects.child = child.copyWith(
+        clips: [child.clips.single.copyWith(name: 'Renamed')],
+        tracks: [for (final t in child.tracks) t.copyWith(name: 'Label')],
+        markers: const [EditingMarker(frame: 4)],
+      );
+      expect(await digest('1080p'), original);
+      expect(await digest('2160p'), isNot(original));
+      projects.child = child.copyWith(
+        clips: [child.clips.single.copyWith(durationFrames: 18)],
+      );
+      expect(await digest('1080p'), isNot(original));
+    },
+  );
+
   test(
     'follow refreshes once per dependency without changing parent clip placement',
     () async {

@@ -5,17 +5,24 @@
 
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/services/compose/frame_decoder.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 
 class _Runner extends FfmpegRunner {
-  _Runner(this.codec, {this.pixelFormat = 'unknown', this.rate = 60});
+  _Runner(
+    this.codec, {
+    this.pixelFormat = 'unknown',
+    this.rate = 60,
+    this.width = 2,
+    this.height = 2,
+  });
 
   final String codec;
   final String pixelFormat;
-  final int rate;
+  final int rate, width, height;
   final commands = <List<String>>[];
   int probes = 0;
 
@@ -27,7 +34,7 @@ class _Runner extends FfmpegRunner {
   }) async {
     if (probe) {
       probes++;
-      return '''{"streams":[{"codec_type":"video","width":2,"height":2,
+      return '''{"streams":[{"codec_type":"video","width":$width,"height":$height,
         "codec_name":"$codec","pix_fmt":"$pixelFormat",
         "avg_frame_rate":"24/1","r_frame_rate":"$rate/1",
         "start_time":"0","duration":"12","nb_frames":"288"}],
@@ -36,7 +43,7 @@ class _Runner extends FfmpegRunner {
     commands.add(arguments);
     if (arguments.last.endsWith('.rgba')) {
       final count = int.parse(arguments[arguments.indexOf('-frames:v') + 1]);
-      final data = Uint8List(16 * count);
+      final data = Uint8List(width * height * 4 * count);
       for (int i = 3; i < data.length; i += 4) {
         data[i] = codec == 'h264' ? 255 : 128;
       }
@@ -67,6 +74,34 @@ void main() {
     addTearDown(decoder.dispose);
     return decoder;
   }
+
+  test(
+    'full-frame scaling keeps exact bounds without widening a crop',
+    () async {
+      final decoder = await decoderFor(
+        _Runner('h264', width: 2144, height: 1206),
+      );
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder);
+      final picture = recorder.endRecording();
+      addTearDown(picture.dispose);
+      final image = await picture.toImage(1280, 720);
+      addTearDown(image.dispose);
+      await decoder.preload({
+        'v': [0],
+      }, MediaCancellation());
+      const full = ui.Rect.fromLTWH(0, 0, 1280, 720);
+      expect(
+        decoder.sourceRect(
+          'v',
+          const ui.Rect.fromLTWH(0, 0, 2144, 1206),
+          image,
+        ),
+        full,
+      );
+      expect(decoder.sourceRect('v', full, image), isNot(full));
+    },
+  );
 
   test(
     'only cached video with a known opaque format can replace a composed frame',

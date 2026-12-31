@@ -75,6 +75,7 @@ class _Projects extends Fake implements EditingService {
   Future<EditingDocument> pinCompose(
     EditingDocument document, {
     MediaCancellation? cancellation,
+    String resolution = '1080p',
   }) async => document;
 }
 
@@ -241,8 +242,21 @@ void main() {
       final shifted = doc.copyWith(
         clips: [_dialogue.copyWith(startFrame: 130), _bed],
       );
+      final renamed = doc.copyWith(
+        clips: [
+          _dialogue.copyWith(name: 'Voice'),
+          _bed,
+        ],
+        tracks: [
+          for (final t in doc.tracks) t.copyWith(name: 'Track', locked: true),
+        ],
+      );
       String key(EditingDocument d, EditingRenderPart part) =>
           EditingRenderService.cacheKey(d, 96, 4, (854, 480), part: part);
+      expect(
+        key(doc, EditingRenderPart.audio),
+        key(renamed, EditingRenderPart.audio),
+      );
       expect(
         key(doc, EditingRenderPart.audio),
         isNot(key(shifted, EditingRenderPart.audio)),

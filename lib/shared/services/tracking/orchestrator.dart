@@ -10,7 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../../logger/app_logger.dart';
@@ -60,6 +60,57 @@ String _id(String hash, List<Map<String, dynamic>> keys) => sha256
     .convert(utf8.encode(jsonEncode(['sam-v1', samRevision, hash, keys])))
     .toString();
 
+typedef _FileStamp = (int, DateTime, DateTime);
+
+/// 同一会话的连续只读翻页复用一次已验证的结果。纠正和应用效果始终重新校验。
+class TrackingPages {
+  ({String input, int next, TrackingResult result, List<_FileStamp> stamps})?
+  _last;
+  Timer? _expiry;
+  bool _disposed = false;
+
+  void dispose() {
+    _disposed = true;
+    _expiry?.cancel();
+    _last = null;
+  }
+
+  Future<TrackingResult> read(
+    TrackingOrchestrator tracker, {
+    required String input,
+    required String id,
+    required int offset,
+    required int limit,
+    required MediaCancellation token,
+  }) async {
+    checkDepthCancellation(token);
+    final previous = _last;
+    final stamps = await tracker._stamps(input, id);
+    checkDepthCancellation(token);
+    final reuse =
+        previous != null &&
+        previous.input == input &&
+        previous.next == offset &&
+        previous.result.id == id &&
+        listEquals(previous.stamps, stamps);
+    final result = reuse
+        ? previous.result
+        : await tracker.inspect(input: input, id: id, token: token);
+    _expiry?.cancel();
+    _last = null;
+    if (!_disposed && offset + limit < result.boxes.length) {
+      _last = (
+        input: input,
+        next: offset + limit,
+        result: result,
+        stamps: stamps,
+      );
+      _expiry = Timer(const Duration(minutes: 1), () => _last = null);
+    }
+    return result;
+  }
+}
+
 class TrackingOrchestrator {
   TrackingOrchestrator() : _executable = null, _testRoot = null;
 
@@ -74,14 +125,37 @@ class TrackingOrchestrator {
       _testRoot ??
       Directory(p.join(RevericPaths.supportRoot, 'cache', 'tracking'));
 
+  void _validateId(String id) {
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(id)) {
+      throw const FormatException('Invalid subject track id');
+    }
+  }
+
+  Future<List<_FileStamp>> _stamps(String input, String id) {
+    _validateId(id);
+    final folder = p.join(_root.path, id);
+    final paths = [
+      input,
+      p.join(folder, 'mask.mp4'),
+      p.join(folder, 'track.json'),
+    ];
+    return Future.wait(
+      paths.map((path) async {
+        final stat = await FileStat.stat(path);
+        if (stat.type != FileSystemEntityType.file) {
+          throw FileSystemException('Tracking file unavailable', path);
+        }
+        return (stat.size, stat.modified, stat.changed);
+      }),
+    );
+  }
+
   Future<TrackingResult> inspect({
     required String input,
     required String id,
     required MediaCancellation token,
   }) async {
-    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(id)) {
-      throw const FormatException('Invalid subject track id');
-    }
+    _validateId(id);
     return _read(id, await _digest(File(input), token), token);
   }
 
@@ -393,11 +467,17 @@ Future<List<List<double>?>> _infer(
       process.kill();
       await process.exitCode;
     });
-    await Future.wait([
-      records,
-      diagnostics,
-      process.exitCode.then<void>((_) {}),
-    ], eagerError: true);
+    try {
+      await Future.wait([
+        records,
+        diagnostics,
+        process.exitCode.then<void>((_) {}),
+      ], eagerError: true);
+    } catch (_) {
+      // 解析失败会停止消费管道，先终止推理再等待进程退出。
+      process.kill(ProcessSignal.sigkill);
+      rethrow;
+    }
     checkDepthCancellation(token);
     final code = await process.exitCode;
     if (code != 0 || seen.length != frames) {

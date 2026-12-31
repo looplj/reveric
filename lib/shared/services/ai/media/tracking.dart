@@ -16,8 +16,9 @@ Future<Map<String, dynamic>> runTrackingAction(
   String action,
   Map<String, dynamic> options,
   File input,
-  ToolOperationContext operation,
-) async {
+  ToolOperationContext operation, {
+  TrackingPages? pages,
+}) async {
   final token = MediaCancellation();
   final unlink = operation.cancellation.onCancel(
     () => unawaited(token.cancel()),
@@ -25,17 +26,29 @@ Future<Map<String, dynamic>> runTrackingAction(
   final tracker = TrackingOrchestrator();
   try {
     operation.checkCancelled();
-    final previous = action == 'track'
-        ? null
-        : await tracker.inspect(
-            input: input.path,
-            id: options['track_id'] as String,
-            token: token,
-          );
+    final offset = options['offset'] as int? ?? 0;
+    final limit = options['limit'] as int? ?? 16;
     final TrackingResult result;
     if (action == 'inspect_track') {
-      result = previous!;
+      final id = options['track_id'] as String;
+      result = pages == null
+          ? await tracker.inspect(input: input.path, id: id, token: token)
+          : await pages.read(
+              tracker,
+              input: input.path,
+              id: id,
+              offset: offset,
+              limit: limit,
+              token: token,
+            );
     } else {
+      final previous = action == 'track'
+          ? null
+          : await tracker.inspect(
+              input: input.path,
+              id: options['track_id'] as String,
+              token: token,
+            );
       final raw = options['keys'] as List;
       final updates = trackingKeys(
         raw.cast<Map<String, dynamic>>(),
@@ -53,8 +66,6 @@ Future<Map<String, dynamic>> runTrackingAction(
             operation.report(progress: {'stage': 'tracking', 'progress': v}),
       );
     }
-    final offset = options['offset'] as int? ?? 0;
-    final limit = options['limit'] as int? ?? 16;
     final end = (offset + limit).clamp(0, result.boxes.length);
     return {
       'ok': true,

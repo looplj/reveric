@@ -4,11 +4,13 @@
 //   lib/shared/services/editing/project_formats.dart
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/editing/project_export.dart';
+import 'package:reveric/shared/services/editing/auto_mix.dart';
 import 'package:reveric/shared/services/editing/render_service.dart';
 import 'package:reveric/shared/services/editing/service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -244,6 +246,9 @@ void main() {
             trackId: 'A3',
             startFrame: 0,
             durationFrames: 48,
+            keyframes: {
+              'gain_db': [EditingKeyframe(frame: 30, value: 0)],
+            },
             content: EditingAudioContent(source: _video, sourceInUs: 1000000),
           ),
         ],
@@ -259,6 +264,27 @@ void main() {
         closeTo(.31623, .0001),
       );
       expect(keys['keyframe_list'].last['values'].first, 1);
+      final curve = keys['keyframe_list'] as List;
+      expect(curve.length, lessThan(16));
+      final mix = EditingMixEnvelope(doc);
+      final music = doc.clips.last;
+      expect(
+        curve.map((k) => k['time_offset']),
+        contains(music.media!.sourceUsAt(30, doc.fps)),
+      );
+      for (var frame = 0; frame < music.durationFrames; frame++) {
+        final time = music.media!.sourceUsAt(frame, doc.fps);
+        final a = curve.lastWhere((k) => k['time_offset'] <= time);
+        final b = curve.firstWhere((k) => k['time_offset'] >= time);
+        final t = a == b
+            ? 0.0
+            : (time - a['time_offset']) / (b['time_offset'] - a['time_offset']);
+        final value = a['values'].first * (1 - t) + b['values'].first * t;
+        expect(
+          20 * math.log(value) / math.ln10,
+          closeTo(mix.gainDb(music, frame), .1001),
+        );
+      }
     },
   );
   test(

@@ -21,20 +21,27 @@ class EditingSubject {
     if (visualId != null) 'visual': {'asset_id': visualId},
   };
   factory EditingSubject.fromJson(Map<String, dynamic> data) {
-    final result = EditingSubject(
-      data['track_id'] as String,
-      data['effect'] as String,
-      data['asset_id'] as String,
-      data['visual']?['asset_id'] as String?,
-    );
-    if (result.maskId.isEmpty ||
-        result.trackId.isEmpty ||
-        !effects.contains(result.effect) ||
-        (result.visualId == null) !=
-            (result.effect == 'cutout' || result.effect == 'mask') ||
-        result.visualId == '') {
-      throw const FormatException('Invalid subject effect');
+    if (data case {
+      'track_id': final String trackId,
+      'effect': final String effect,
+      'asset_id': final String maskId,
+    }) {
+      final visualId = switch (data['visual']) {
+        null => null,
+        {'asset_id': final String id} => id,
+        _ => throw const FormatException('Invalid subject visual'),
+      };
+      final result = EditingSubject(trackId, effect, maskId, visualId);
+      if (result.maskId.isEmpty ||
+          result.trackId.isEmpty ||
+          !effects.contains(result.effect) ||
+          (result.visualId == null) !=
+              (result.effect == 'cutout' || result.effect == 'mask') ||
+          result.visualId == '') {
+        throw const FormatException('Invalid subject effect');
+      }
+      return result;
     }
-    return result;
+    throw const FormatException('Invalid subject effect');
   }
 }

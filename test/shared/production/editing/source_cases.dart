@@ -3,6 +3,7 @@
 //   lib/shared/services/editing/service.dart
 //   lib/shared/database/type_converters.dart
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:drift/drift.dart' show Value;
@@ -95,6 +96,7 @@ void main() {
       await app.assetDao.insertAsset(
         AssetsCompanion.insert(
           id: 'clip-asset',
+          sha256: Value(sha256.convert([1, 2, 3]).toString()),
           novelId: const Value('work'),
           type: 'video',
           purpose: 'general',
@@ -126,8 +128,35 @@ void main() {
           other.source('clip-asset'),
           throwsA(isA<EditingSourceProblem>()),
         );
+        final asset = (await app.assetDao.getAsset('clip-asset'))!;
+        final renders = <String>[];
+        Future<String> visual([String track = 'track']) =>
+            service.subjectVisual(
+              trackId: track,
+              maskId: 'mask',
+              effect: 'blur',
+              token: MediaCancellation(),
+              render: () async {
+                renders.add(track);
+                return asset;
+              },
+            );
+        await visual();
+        for (var i = 1; i < 32; i++) {
+          await visual('track-$i');
+        }
+        renders.clear();
+        await visual();
+        await visual('track-32');
+        await visual();
+        await visual('track-1');
+        expect(renders, ['track-32', 'track-1']);
+        renders.clear();
         final before = await service.fingerprints(doc, MediaCancellation());
         await file.writeAsBytes([3, 2, 1]);
+        await file.setLastModified(DateTime(2020));
+        await visual();
+        expect(renders, ['track']);
         await service.verify(doc, MediaCancellation());
         final after = await service.fingerprints(doc, MediaCancellation());
         expect(

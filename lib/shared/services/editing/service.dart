@@ -93,6 +93,15 @@ extension EditingCanvasId on EditingProjects {
       (await nodeForEditing(editingId)).canvasId;
 }
 
+typedef _SubjectVisual = ({
+  String id,
+  String path,
+  String? hash,
+  int size,
+  DateTime modified,
+  DateTime changed,
+});
+
 class EditingService implements EditingProjects {
   EditingService(this.database, this.library, {this.novelId});
   final NovelContentDatabase database;
@@ -354,9 +363,71 @@ class EditingService implements EditingProjects {
 
   final timelineSnapshots = <String, EditingSource>{};
 
+  // 已导入的派生视频只在当前作品内复用，命中时核对登记和文件状态。
+  final _subjectVisuals = <(String, String, String), _SubjectVisual>{};
+
+  Future<_SubjectVisual?> _visualStamp(AssetRow? asset) async {
+    final path = asset?.path;
+    if (asset == null || asset.novelId != novelId || path == null) {
+      return null;
+    }
+    final stat = await FileStat.stat(library.resolvePath(path));
+    if (stat.type != FileSystemEntityType.file || stat.size <= 0) {
+      return null;
+    }
+    return (
+      id: asset.id,
+      path: path,
+      hash: asset.sha256,
+      size: stat.size,
+      modified: stat.modified,
+      changed: stat.changed,
+    );
+  }
+
+  Future<String> subjectVisual({
+    required String trackId,
+    required String maskId,
+    required String effect,
+    required MediaCancellation token,
+    required Future<AssetRow> Function() render,
+  }) async {
+    void checkCancelled() {
+      if (token.cancelled) {
+        throw const MediaException(MediaFailure.cancelled);
+      }
+    }
+
+    checkCancelled();
+    final key = (trackId, maskId, effect);
+    final cached = _subjectVisuals[key];
+    if (cached != null) {
+      final asset = await library.database.assetDao.getAsset(cached.id);
+      final current = await _visualStamp(asset);
+      checkCancelled();
+      _subjectVisuals.remove(key);
+      if (current == cached) {
+        _subjectVisuals[key] = cached;
+        return cached.id;
+      }
+    }
+    final asset = await render();
+    final visual = await _visualStamp(asset);
+    checkCancelled();
+    if (visual == null) {
+      throw EditingSourceProblem([asset.id]);
+    }
+    _subjectVisuals[key] = visual;
+    if (_subjectVisuals.length > 32) {
+      _subjectVisuals.remove(_subjectVisuals.keys.first);
+    }
+    return asset.id;
+  }
+
   Future<EditingDocument> pinCompose(
     EditingDocument document, {
     MediaCancellation? cancellation,
+    String resolution = '1080p',
   }) async {
     final pinned = await document.pinned(() => composeLibrary);
     if (!pinned.clips.any((c) => c.origin?.follow == true)) {
@@ -365,6 +436,7 @@ class EditingService implements EditingProjects {
     return NestedTimelineOrchestrator(
       this,
       cancellation ?? MediaCancellation(),
+      resolution: resolution,
     ).freeze(pinned);
   }
 
